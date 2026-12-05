@@ -52,6 +52,15 @@ jobs:
           for file in Match.Client.dll Match.Local.dll Match.Core.dll coreclr.dll; do
             test -s "$data/$file"
           done
+          mkdir -p "$output/licenses"
+          godot_source="https://raw.githubusercontent.com/godotengine/godot/${GODOT_VERSION}-stable"
+          curl -fsSL --retry 3 "$godot_source/LICENSE.txt" -o "$output/licenses/Godot-LICENSE.txt"
+          curl -fsSL --retry 3 "$godot_source/COPYRIGHT.txt" -o "$output/licenses/Godot-COPYRIGHT.txt"
+          runtime=$(jq -er '.runtimeOptions.includedFrameworks[] | select(.name == "Microsoft.NETCore.App") | .version' "$data/Match.Client.runtimeconfig.json")
+          packages=$(dotnet nuget locals global-packages --list)
+          runtime_package="${packages#global-packages: }/microsoft.netcore.app.runtime.win-x64/$runtime"
+          cp "$runtime_package/LICENSE.TXT" "$output/licenses/dotnet-LICENSE.txt"
+          cp "$runtime_package/THIRD-PARTY-NOTICES.TXT" "$output/licenses/dotnet-THIRD-PARTY-NOTICES.txt"
           (cd "$output" && zip -qr "$RUNNER_TEMP/reborn-windows-x64.zip" .)
       - uses: actions/upload-artifact@v6
         with:
