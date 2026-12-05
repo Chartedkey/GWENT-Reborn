@@ -1,6 +1,6 @@
 # Исторический корпус Open Beta
 
-Часть A [Issue #3](https://github.com/Chartedkey/GWENT-Reborn/issues/3). Этот срез расширяет [аудит LegacyGwent](../audit/LEGACY_AUDIT.md). Архив сообщества за май удалось сравнить с `master`. Целевой срез **0.9.24.3.432** остаётся открытым. Результаты мая не подтверждают историческую версию правил ядра.
+Часть A [Issue #3](https://github.com/Chartedkey/GWENT-Reborn/issues/3). Этот срез расширяет [аудит LegacyGwent](../audit/LEGACY_AUDIT.md). Архив сообщества за май удалось сравнить с `master`. Данные целевого среза **0.9.24.3.432** проверяются отдельно в [сверке GWENT.ONE](FINAL_BETA_AUDIT.md). Результаты мая не подтверждают историческую версию правил ядра.
 
 ## Источники и условия
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | [gwent-data-release @ d8c6bd32](https://github.com/GwentCommunityDevelopers/gwent-data-release/tree/d8c6bd32eef53476a226a91772e47c9c34136b70) | Коммит от 22 мая 2018, 22:05:09 +01:00, сообщение `v0.9.24`. В путях карт внутри JSON также указан `v0.9.24`. Артефакты не заявляют полный номер сборки `0.9.24.3.432`. В закреплённом дереве только три JSON. |
 | [README архива](https://github.com/GwentCommunityDevelopers/gwent-data-release/blob/1b280f9d3599bc1054af4b0b7f75b1e8da889488/README.md) | Более поздний README описывает происхождение данных из игровых файлов и использование с соблюдением Gwent Fan Content Guidelines. Отдельная лицензия в дереве майского среза отсутствует, GitHub License API возвращает 404. В репозитории GWENT-Reborn сохранены только карта ID, статусы полей и агрегаты. Тексты, полный JSON, URL ресурсов и медиа не копировались в PR. |
-| [GWENT.ONE EN](https://gwent.one/en/beta/) и [RU](https://gwent.one/ru/beta/) | Целевая версия по паспорту проекта и Issue #3. На обеих страницах CONNECT через облачный прокси вернул HTTP 403. [API](https://api.gwent.one/) также недоступен. Issue #3 указывает начало документированных версий с 1.0.0.15. Поддержка беты API не подтверждена. |
+| [GWENT.ONE EN](https://gwent.one/en/beta/) и [RU](https://gwent.one/ru/beta/) | Целевая версия по паспорту проекта и Issue #3. Во время майского исследования CONNECT к страницам и [API](https://api.gwent.one/) вернул HTTP 403. Позже полные HTML-ответы EN и RU стали доступны через GET. Issue #3 указывает начало документированных версий с 1.0.0.15. Поддержка беты API не подтверждена. |
 | [Igrozabor](https://igrozabor.com/gwent/) | Кандидат на дополнительную сверку 0.9.24. CONNECT вернул HTTP 403. Версия, состав данных и условия использования не проверены. |
 | [Somnia41205, README @ c11a65b](https://github.com/Somnia41205/Unofficial-Gwent-Beta-0.9.24.3.432-Private-Server/blob/c11a65b88c6fc35af01f5db10de397d1de3da2c2/README.md) | Документация явно требует собственный клиент точно 0.9.24.3.432. Это подтверждает назначение проекта, происхождение точного выгружаемого корпуса карт не установлено. [LICENSE](https://github.com/Somnia41205/Unofficial-Gwent-Beta-0.9.24.3.432-Private-Server/blob/c11a65b88c6fc35af01f5db10de397d1de3da2c2/LICENSE) содержит текст MIT для авторского ПО и оговорку о правах CD Projekt RED на ресурсы. Использована только документация. |
 | [LegacyGwent master](https://github.com/LegacyGwent/LegacyGwent/tree/3740a7750f8f083286eaa76e1cf0fbfb0215f916) | 516 записей, извлечённых в PR #2. Неопределённость версии и границ GPL, зафиксированная аудитом, сохраняется. Код LegacyGwent не переносился. |
@@ -53,4 +53,4 @@ python3 docs/research/compare_archive.py "$tmp_dir" docs/audit/CARD_COVERAGE.csv
 cmp "$tmp_dir/map.csv" docs/research/MAY_2018_ID_MAP.csv
 ```
 
-Для продолжения точной сверки нужен доступ облачной среды к `gwent.one` или разрешённая версия выгрузки 0.9.24.3.432 с метаданными, источником и контрольной суммой.
+Сверка доступных карточек целевой версии и пробелы в доказательствах описаны в [отдельном отчёте](FINAL_BETA_AUDIT.md).
