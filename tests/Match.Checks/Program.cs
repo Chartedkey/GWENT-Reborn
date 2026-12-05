@@ -195,6 +195,9 @@ static async Task<string> ReadPerspective(FixtureMatch match, Seat seat)
         using var first = await Connect(server.Endpoint, deadline.Token);
         Require((await first.ExchangeAsync(new("view"), deadline.Token)).Status == "waiting", "Wait for opponent");
         using var second = await Connect(server.Endpoint, deadline.Token);
+        // Connecting can finish before the server assigns the second seat.
+        var joined = await second.ExchangeAsync(new("view"), deadline.Token);
+        Require(joined is { Status: "ok", View.Seat: Seat.Second }, "Second seat was not ready");
         var client = seat == Seat.First ? first : second;
         return await client.ExchangeRawAsync("""{"op":"view"}""", deadline.Token);
     }
@@ -214,7 +217,10 @@ static async Task TcpMatch()
     try
     {
         using var first = await Connect(server.Endpoint, token);
+        Require((await first.ExchangeAsync(new("view"), token)).Status == "waiting", "Wait for opponent");
         using var second = await Connect(server.Endpoint, token);
+        Require(await second.ExchangeAsync(new("view"), token) is { Status: "ok", View.Seat: Seat.Second },
+            "Second seat was not ready");
         using var third = await Connect(server.Endpoint, token);
         var spectator = await third.ReceiveAsync(token);
         Require(spectator is { Status: "rejected", Error: "table_full", View: null }, "Third connection gets a view");
