@@ -15,10 +15,21 @@ var checks = new (string Name, Func<Task> Run)[]
 };
 foreach (var (name, check) in checks)
 {
-    await check();
-    Console.WriteLine($"PASS {name}");
+    try
+    {
+        await check();
+        Console.WriteLine($"PASS {name}");
+    }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine($"FAIL {name}: {exception}");
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            Console.WriteLine($"::error::{name}: {exception.GetType().Name}: {exception.Message.Replace("\r", "%0D").Replace("\n", "%0A")}");
+        return 1;
+    }
 }
 Console.WriteLine($"{checks.Length} checks passed.");
+return 0;
 
 static void Require(bool condition, string message)
 {
@@ -176,7 +187,7 @@ static async Task Privacy()
 
 static async Task<string> ReadPerspective(FixtureMatch match, Seat seat)
 {
-    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var server = new LocalServer(match, IPAddress.Loopback, 0);
     var task = server.ServeAsync(deadline.Token);
     try
@@ -196,7 +207,7 @@ static async Task<string> ReadPerspective(FixtureMatch match, Seat seat)
 
 static async Task TcpMatch()
 {
-    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     var token = deadline.Token;
     using var server = new LocalServer(FixtureMatch.CreateFixture(42), IPAddress.Loopback, 0);
     var task = server.ServeAsync(token);

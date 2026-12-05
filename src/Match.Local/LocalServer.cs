@@ -25,10 +25,20 @@ public static class Wire
         ?? throw new JsonException("Object required.");
 }
 
-internal sealed class Connection(TcpClient client) : IDisposable
+internal sealed class Connection : IDisposable
 {
-    private readonly StreamReader reader = new(client.GetStream(), Encoding.UTF8, false, leaveOpen: true);
-    private readonly StreamWriter writer = new(client.GetStream(), new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+    private readonly TcpClient client;
+    private readonly StreamReader reader;
+    private readonly StreamWriter writer;
+
+    public Connection(TcpClient client)
+    {
+        this.client = client;
+        client.NoDelay = true;
+        var stream = client.GetStream();
+        reader = new(stream, Encoding.UTF8, false, leaveOpen: true);
+        writer = new(stream, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+    }
 
     public Task WriteAsync<T>(T value, CancellationToken token) =>
         writer.WriteLineAsync(Wire.Write(value).AsMemory(), token);
