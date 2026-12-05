@@ -1,0 +1,60 @@
+name: Graphical client
+
+on:
+  pull_request:
+    paths:
+      - 'src/Match.Client/**'
+      - 'src/Match.Local/**'
+      - 'src/Match.Core/**'
+      - 'global.json'
+      - 'Directory.Build.props'
+      - '.github/workflows/graphical-client.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_SILENCE_ROOT_WARNING: 1
+
+jobs:
+  smoke-and-export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Install Godot .NET and Windows templates
+        run: |
+          release="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          editor="Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64"
+          curl -fsSL --retry 3 "$release/$editor.zip" -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "GODOT=$RUNNER_TEMP/$editor/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 "$release/Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          templates="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/${GODOT_VERSION}.stable.mono"
+          mkdir -p "$templates"
+          unzip -j "$RUNNER_TEMP/templates.tpz" 'templates/windows_release_x86_64*.exe' -d "$templates"
+      - name: Build and exercise both local modes
+        run: |
+          dotnet build src/Match.Client/Match.Client.csproj
+          "$GODOT" --headless --path src/Match.Client -- --smoke
+          "$GODOT" --headless --path src/Match.Client -- --smoke-two-client
+      - name: Export Windows x64
+        run: |
+          output="$RUNNER_TEMP/client-windows-x64"
+          mkdir -p "$output"
+          "$GODOT" --headless --path src/Match.Client --export-release "Windows x64" "$output/RebornLocalMatch.exe"
+          test -s "$output/RebornLocalMatch.exe"
+          data="$output/data_Match.Client_windows_x86_64"
+          for file in Match.Client.dll Match.Local.dll Match.Core.dll coreclr.dll; do
+            test -s "$data/$file"
+          done
+          (cd "$output" && zip -qr "$RUNNER_TEMP/reborn-windows-x64.zip" .)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: reborn-windows-x64
+          path: ${{ runner.temp }}/reborn-windows-x64.zip
+          if-no-files-found: error
