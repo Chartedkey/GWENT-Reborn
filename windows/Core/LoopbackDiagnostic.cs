@@ -14,15 +14,7 @@ public static class LoopbackDiagnostic
         using var trusted = Certificate();
         using var unexpected = Certificate();
         await Probe(trusted, trusted, cancellationToken);
-        try
-        {
-            await Probe(trusted, unexpected, cancellationToken);
-        }
-        catch (AuthenticationException)
-        {
-            return;
-        }
-        throw new InvalidDataException("Unexpected local server certificate was accepted.");
+        await Probe(trusted, unexpected, cancellationToken, expectRejection: true);
     }
 
     private static X509Certificate2 Certificate()
@@ -32,10 +24,21 @@ public static class LoopbackDiagnostic
         var names = new SubjectAlternativeNameBuilder();
         names.AddDnsName("localhost");
         request.CertificateExtensions.Add(names.Build());
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(10));
+        var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(10));
+        if (!OperatingSystem.IsWindows())
+            return certificate;
+        // Schannel needs a usable key container. Loading the PFX without
+        // PersistKeySet lets Windows clean up the temporary user key on disposal.
+        using (certificate)
+        {
+            var pfx = certificate.Export(X509ContentType.Pfx);
+            try { return X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.UserKeySet); }
+            finally { CryptographicOperations.ZeroMemory(pfx); }
+        }
     }
 
-    private static async Task Probe(X509Certificate2 expected, X509Certificate2 presented, CancellationToken token)
+    private static async Task Probe(X509Certificate2 expected, X509Certificate2 presented, CancellationToken token,
+        bool expectRejection = false)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -46,16 +49,30 @@ public static class LoopbackDiagnostic
             {
                 using var socket = new TcpClient();
                 await socket.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port, token);
+                var sawUnexpected = false;
                 using var connection = new SslStream(socket.GetStream(), false, (_, cert, _, errors) =>
-                    cert is not null &&
-                    (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == SslPolicyErrors.None &&
-                    CryptographicOperations.FixedTimeEquals(cert.GetCertHash(HashAlgorithmName.SHA256),
-                        expected.GetCertHash(HashAlgorithmName.SHA256)));
-                await connection.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
                 {
-                    TargetHost = "localhost",
-                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
-                }, token);
+                    if (cert is null || (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) != SslPolicyErrors.None)
+                        return false;
+                    sawUnexpected = !CryptographicOperations.FixedTimeEquals(cert.GetCertHash(HashAlgorithmName.SHA256),
+                        expected.GetCertHash(HashAlgorithmName.SHA256));
+                    return !sawUnexpected;
+                });
+                try
+                {
+                    await connection.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                    {
+                        TargetHost = "localhost",
+                        EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+                    }, token);
+                }
+                catch (Exception error) when (expectRejection && sawUnexpected &&
+                    error is AuthenticationException or IOException)
+                {
+                    return;
+                }
+                if (expectRejection)
+                    throw new InvalidDataException("Unexpected local server certificate was accepted.");
                 var response = new byte[1];
                 await connection.ReadExactlyAsync(response, token);
                 if (response[0] != 1)
