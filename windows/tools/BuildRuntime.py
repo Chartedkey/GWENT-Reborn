@@ -88,13 +88,15 @@ def assemble(root, cache):
         "python313.zip\n.\nsite-packages\n../ai/scripts\n../ai\n", encoding="ascii"
     )
     patch = BASE / "security/gwent-ai-v0.5.0-windows.patch"
-    subprocess.run(["git", "init", "--quiet"], cwd=ai, check=True)
-    subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=ai, check=True)
-    shutil.rmtree(ai / ".git")
-
     paths = ai / "scripts/windows_paths.py"
     play = ai / "scripts/windows_play.py"
     session = ai / "scripts/windows_session.py"
+    for script in (paths, play, session):
+        script.write_bytes(script.read_bytes().replace(b"\r\n", b"\n"))
+    subprocess.run(["git", "init", "--quiet"], cwd=ai, check=True)
+    subprocess.run(["git", "apply", "--whitespace=nowarn", "-"], cwd=ai, check=True,
+                   input=patch.read_bytes().replace(b"\r\n", b"\n"))
+    shutil.rmtree(ai / ".git")
     replace(paths, 'VENV_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"',
             'VENV_PYTHON = ROOT.parent / "python" / "python.exe"')
     replace(play, '    if not paths.VENV_PYTHON.is_file():\n'
