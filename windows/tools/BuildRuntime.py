@@ -1,0 +1,157 @@
+"""Assemble the x64 offline runtime from hash-pinned distribution files."""
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+
+BASE = Path(__file__).resolve().parents[1]
+LOCK = json.loads((BASE / "security/runtime-lock.json").read_text(encoding="utf-8"))
+
+def fetch(item, cache):
+    target = cache / item["file"]
+    if not target.is_file():
+        with urllib.request.urlopen(item["url"], timeout=60) as response, target.open("xb") as output:
+            shutil.copyfileobj(response, output)
+    with target.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != item["sha256"]:
+            raise ValueError(f"SHA-256 mismatch: {target.name}")
+    return target
+
+def destination(root, name):
+    parts = PurePosixPath(name).parts
+    if not parts or PurePosixPath(name).is_absolute() or any(
+        p in {"..", "."} or ":" in p or "\\" in p for p in parts
+    ):
+        raise ValueError(f"Unsafe runtime archive entry: {name}")
+    return root.joinpath(*parts)
+
+def expand(archive, root, prefix="", wheel=False):
+    with zipfile.ZipFile(archive) as source:
+        for entry in source.infolist():
+            if entry.is_dir():
+                continue
+            if (entry.external_attr >> 16) & 0xF000 == stat.S_IFLNK:
+                raise ValueError(f"Unexpected symlink in {archive.name}")
+            if not entry.filename.startswith(prefix):
+                raise ValueError(f"Missing prefix in {archive.name}")
+            name = entry.filename[len(prefix):]
+            head, _, tail = name.partition("/")
+            if wheel and head.endswith(".data"):
+                kind, _, relative = tail.partition("/")
+                if kind not in {"purelib", "platlib"}:
+                    raise ValueError(f"Unsupported wheel layout in {archive.name}: {name}")
+                name = relative
+            path = destination(root, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with source.open(entry) as data, path.open("xb") as output:
+                shutil.copyfileobj(data, output)
+
+def extract_tpk(archive, site):
+    with tarfile.open(archive, "r:gz") as source:
+        for entry in source.getmembers():
+            _, _, name = entry.name.partition("/")
+            if not entry.isfile():
+                continue
+            if name == "LICENSE":
+                name = "tpk_ar/LICENSE"
+            if not name.startswith("tpk_ar/"):
+                continue
+            path = destination(site, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with source.extractfile(entry) as data, path.open("xb") as output:
+                shutil.copyfileobj(data, output)
+
+def replace(path, old, new):
+    text = path.read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        raise ValueError(f"Upstream anchor changed in {path.name}")
+    path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+def assemble(root, cache):
+    python = root / "python"
+    site = python / "site-packages"
+    ai = root / "ai"
+    expand(fetch(LOCK["python"], cache), python)
+    expand(fetch(LOCK["dotnet"], cache), root / "dotnet")
+    expand(fetch(LOCK["ai"], cache), ai, "gwent-ai/")
+    for item in LOCK["wheels"]:
+        expand(fetch(item, cache), site, wheel=True)
+    extract_tpk(fetch(LOCK["tpk"], cache), site)
+    (python / "python313._pth").write_text(
+        "python313.zip\n.\nsite-packages\n../ai/scripts\n../ai\n", encoding="ascii"
+    )
+    patch = BASE / "security/gwent-ai-v0.5.0-windows.patch"
+    subprocess.run(["git", "init", "--quiet"], cwd=ai, check=True)
+    subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=ai, check=True)
+    shutil.rmtree(ai / ".git")
+
+    paths = ai / "scripts/windows_paths.py"
+    play = ai / "scripts/windows_play.py"
+    session = ai / "scripts/windows_session.py"
+    replace(paths, 'VENV_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"',
+            'VENV_PYTHON = ROOT.parent / "python" / "python.exe"')
+    replace(play, '    if not paths.VENV_PYTHON.is_file():\n'
+            '        subprocess.run([sys.executable, "-m", "venv", str(ROOT / ".venv")], check=True)\n'
+            '    try:\n'
+            '        venv_run("-m", "pip", "install", "--quiet", "--disable-pip-version-check",\n'
+            '                 "--only-binary", "lz4", "-r", ROOT / "server" / "requirements.txt", *paths.UNITYPY,\n'
+            '                 capture_output=True, text=True)\n'
+            '    except subprocess.CalledProcessError as error:\n'
+            '        say("A prebuilt lz4 wheel for this Python was not found. Use Python 3.10 to 3.14 (64-bit): "\n'
+            '            + WINGET_PYTHON)\n'
+            '        say(error.stdout + error.stderr)\n'
+            '        raise\n'
+            '    say("  .venv: ready")',
+            '    if not paths.VENV_PYTHON.is_file():\n'
+            '        raise SystemExit("Packaged Python runtime is missing.")')
+    for script, anchor in (
+        ("pinned.py", '    say(f"  downloading {url}")\n'),
+        ("host_core_deps.py", '    say(f"  downloading {url}")\n'),
+    ):
+        # Keep upstream verification of downloaded-package and member hashes.
+        path = ai / "scripts" / script
+        text = path.read_text(encoding="utf-8")
+        start = text.index(anchor)
+        end = text.find("\n\ndef ", start)
+        if end == -1:
+            end = len(text)
+        path.write_text(text[:start] + '    raise SystemExit(f"Absent or invalid offline dependency: {path.name}")\n'
+                        + text[end:], encoding="utf-8", newline="\n")
+    replace(session, '    env.update(playtest)', '''
+    # Launcher choices take precedence over a previously saved F9 setting.
+    playtest.update({key: value for key, value in env.items()
+                     if key in {"GWENT_AI_TIER", "GWENT_AI_DEAL"}})
+    env.update(playtest)'''.lstrip("\n"))
+    replace(session, '        games = paths.ROOT / "data" / "human-games"',
+            '        games = Path(os.environ["REBORN_MATCHES"])')
+    replace(session, '        game_exe = os.environ.get("GWENT_GAME_EXE") or str(client / "Gwent.exe")',
+            '        game_exe = str(client / "Gwent.exe")')
+    replace(session, '''                print(
+                    "PASS: a search worker answers"
+                    if endpoints
+                    else "SKIP: search workers",
+                    flush=True,
+                )''', '''                if not endpoints:
+                    raise RuntimeError("Search worker did not answer.")
+                print("PASS: a search worker answers", flush=True)''')
+
+    downloads = ai / ".local/downloads"
+    nuget = downloads / "nuget"
+    nuget.mkdir(parents=True)
+    for name in ("melon", "nginx"):
+        source = fetch(LOCK[name], cache)
+        shutil.copyfile(source, downloads / source.name)
+    for item in LOCK["nuget"]:
+        source = fetch(item, cache)
+        shutil.copyfile(source, nuget / source.name)
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="reborn-runtime-") as directory:
+        assemble(Path(sys.argv[1]).resolve(), Path(directory))

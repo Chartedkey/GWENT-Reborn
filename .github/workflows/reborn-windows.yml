@@ -49,6 +49,25 @@ jobs:
             }
             if ($process.ExitCode -ne 0) { throw "Launcher failed $check." }
           }
+      - name: Validate signed Unity patch and offline runtime
+        run: |
+          $pins = Get-Content security/runtime-lock.json -Raw | ConvertFrom-Json
+          $patch = Join-Path $env:RUNNER_TEMP 'UnityPlayerP.dll'
+          Invoke-WebRequest $pins.unityPatch.url -OutFile $patch
+          if ((Get-FileHash $patch).Hash -ne $pins.unityPatch.sha256) { throw 'Unity patch digest mismatch.' }
+          $signature = Get-AuthenticodeSignature $patch
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Unity Technologies') {
+            throw "Unity Authenticode validation failed: $($signature.Status)"
+          }
+          $before = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
+          $serviceNames = @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)
+          ./smoke/runtime/python/python.exe ./smoke/runtime/ProbeRuntime.py
+          if ($LASTEXITCODE -ne 0) { throw 'Portable runtime smoke failed.' }
+          $after = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
+          if (Compare-Object $before $after) { throw 'Root store changed during the runtime probe.' }
+          if (Compare-Object $serviceNames @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)) {
+            throw 'Service list changed during the runtime probe.'
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: GWENT-Reborn-Windows-x64

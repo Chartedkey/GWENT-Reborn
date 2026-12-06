@@ -60,6 +60,27 @@ try
     Require(store.Verify() == 2, "recovery after interrupted directory swap");
     store.RemoveClient();
     Require(!Directory.Exists(store.Current) && File.Exists(userFile) && File.Exists(first.Path), "remove preserves data and ZIP");
+    var dummyDll = Path.Combine(root, "UnityPlayer.dll");
+    await File.WriteAllTextAsync(dummyDll, "original unity");
+    var originalHash = Digest(dummyDll);
+    var repaired = System.Text.Encoding.UTF8.GetBytes("patched unity");
+    var patchedHash = Convert.ToHexStringLower(SHA256.HashData(repaired));
+    try
+    {
+        await UnityPatch.ApplyAsync(dummyDll, new MemoryStream(repaired), originalHash, originalHash, CancellationToken.None);
+        throw new Exception("Expected incorrect patch bytes to fail.");
+    }
+    catch (InvalidDataException) { }
+    Require(Digest(dummyDll) == originalHash, "bad patch preserves input");
+    await UnityPatch.ApplyAsync(dummyDll, new MemoryStream(repaired), originalHash, patchedHash, CancellationToken.None);
+    Require(Digest(dummyDll) == patchedHash, "verified patch replaced the staging file");
+
+    var launch = OfflineRuntime.StartInfo(root, "windows_play.py", ["run", "--smoke", "--workers", "1"],
+        2, 1, Path.Combine(root, "matches"));
+    Require(launch.Environment["GWENT_AI_TIER"] == "hard", "Hard maps to upstream tier");
+    Require(launch.Environment["GWENT_AI_DEAL"] == "mirror", "Mirror maps to upstream deal");
+    Require(launch.ArgumentList.Contains("--smoke") && Path.IsPathFullyQualified(launch.FileName), "offline process arguments");
+
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     await LoopbackDiagnostic.CheckAsync(timeout.Token);
     Console.WriteLine("PASS: archive validation, missing/extra/tampered files, recovery, removal and loopback TLS.");

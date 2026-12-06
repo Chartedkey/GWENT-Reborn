@@ -12,7 +12,10 @@ try {
   New-Item -ItemType Directory -Force $bundle | Out-Null
   dotnet publish Launcher/Launcher.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -p:DebugType=None -o $bundle
   if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
-  Copy-Item README.md, security/dependencies.json $bundle
+  python tools/BuildRuntime.py (Join-Path $bundle 'runtime')
+  if ($LASTEXITCODE -ne 0) { throw 'Offline runtime assembly failed.' }
+  Copy-Item README.md, security/dependencies.json, security/runtime-lock.json $bundle
+  Copy-Item tools/ProbeRuntime.py (Join-Path $bundle 'runtime')
   $licenses = New-Item -ItemType Directory -Path (Join-Path $bundle 'licenses')
   Get-ChildItem -LiteralPath $cache -Recurse -File |
     Where-Object { $_.Name -match '^(LICENSE(\.TXT)?|THIRD-PARTY-NOTICES\.TXT)$' } |
@@ -30,7 +33,7 @@ try {
     } |
     Set-Content -Encoding ascii (Join-Path $bundle 'SHA256SUMS')
   $zip = Join-Path $Destination 'GWENT-Reborn-Windows-x64.zip'
-  Compress-Archive -Path "$bundle/*" -DestinationPath $zip
+  [IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip)
   "$((Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant())  GWENT-Reborn-Windows-x64.zip" |
     Set-Content -Encoding ascii "$zip.sha256"
 }

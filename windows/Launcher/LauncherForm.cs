@@ -8,6 +8,7 @@ internal sealed class LauncherForm : Form
     private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "GWENT-Reborn");
     private readonly ClientStore store;
+    private readonly OfflineRuntime offline;
     private readonly ComboBox difficulty = Picker("Easy", "Normal", "Hard", "Impossible");
     private readonly ComboBox deck = Picker("Historical roster", "Practice roster");
     private readonly ComboBox language = Picker("Русский", "English");
@@ -22,6 +23,7 @@ internal sealed class LauncherForm : Form
     public LauncherForm()
     {
         store = new ClientStore(Path.Combine(root, "installation"));
+        offline = new OfflineRuntime(Path.Combine(root, "offline-session"));
         preferences = LoadPreferences();
         Text = "GWENT: Reborn";
         ClientSize = new(610, 610);
@@ -52,10 +54,12 @@ internal sealed class LauncherForm : Form
             Font = new(Font.FontFamily, 27, FontStyle.Bold), ForeColor = Color.FromArgb(237, 199, 116) });
         table.Controls.Add(new Label { Text = T("Сервер остановлен. Доступна подготовка клиента.", "Server stopped. Client preparation is available."), AutoSize = true });
         table.Controls.Add(status);
-        AddButton("Играть", "Play", () => MessageBox.Show(this,
-            T("Игровой запуск заблокирован до проверки исправления Unity и полного автономного комплекта.",
-                "Game launch is blocked pending verification of the Unity fix and the complete offline runtime."), Text));
+        AddButton("Играть", "Play", () => { }).Enabled = false;
+        table.Controls.Add(new Label { AutoSize = true, Text =
+            T("Игровой запуск ожидает проверки исходящих подключений.",
+              "Game launch awaits outbound network validation.") });
         AddButton("Импортировать архив клиента", "Import client archive", Import);
+        AddButton("Подготовить окружение", "Prepare environment", () => Perform(Prepare));
         AddButton("Проверить целостность", "Verify integrity", () => Perform(() =>
         {
             var packageFiles = PackageIntegrity.Verify(AppContext.BaseDirectory);
@@ -74,7 +78,8 @@ internal sealed class LauncherForm : Form
         table.Controls.Add(difficulty);
         table.Controls.Add(new Label { Text = T("Колоды ИИ", "AI deck selection"), AutoSize = true });
         deck.Items.Clear();
-        deck.Items.AddRange([T("Историческая библиотека", "Historical roster"), T("Тренировочная библиотека", "Practice roster")]);
+        deck.Items.AddRange([T("Историческая библиотека", "Historical roster"), T("Зеркальная колода", "Mirror deck"),
+            T("Случайная фракция", "Surprise faction")]);
         table.Controls.Add(deck);
         windowed.Text = T("Оконный режим", "Windowed mode");
         table.Controls.Add(windowed);
@@ -87,7 +92,7 @@ internal sealed class LauncherForm : Form
         windowed.CheckedChanged -= SavePreferences;
         language.SelectedIndexChanged -= ChangeLanguage;
         difficulty.SelectedIndex = Math.Clamp(preferences.Difficulty, 0, 3);
-        deck.SelectedIndex = Math.Clamp(preferences.Deck, 0, 1);
+        deck.SelectedIndex = Math.Clamp(preferences.Deck, 0, 2);
         windowed.Checked = preferences.Windowed;
         language.SelectedIndex = preferences.Russian ? 0 : 1;
         difficulty.SelectedIndexChanged += SavePreferences;
@@ -106,12 +111,13 @@ internal sealed class LauncherForm : Form
         return picker;
     }
 
-    private void AddButton(string ru, string en, Action action)
+    private Button AddButton(string ru, string en, Action action)
     {
         var button = new Button { Text = T(ru, en), AutoSize = true, ForeColor = Color.WhiteSmoke,
             BackColor = Color.FromArgb(46, 53, 61), FlatStyle = FlatStyle.Flat };
         button.Click += (_, _) => action();
         table.Controls.Add(button);
+        return button;
     }
 
     private void Import()
@@ -127,10 +133,21 @@ internal sealed class LauncherForm : Form
             catch (Exception error)
             {
                 Log(error);
-                return T("Клиент импортирован. Ярлык не создан.", "Client imported. Shortcut creation failed.");
+                return Prepare() + " " + T("Ярлык не создан.", "Shortcut creation failed.");
             }
-            return T("Клиент импортирован. Исходный ZIP сохранён.", "Client imported. Original ZIP preserved.");
+            return Prepare();
         });
+    }
+
+    private string Prepare()
+    {
+        PackageIntegrity.Verify(AppContext.BaseDirectory);
+        store.Verify();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        offline.PrepareAsync(store.Current, AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
+            timeout.Token).GetAwaiter().GetResult();
+        return T("Unity исправлен. Локальный TLS и поисковый процесс проверены.",
+            "Unity patched. Local TLS and a search worker passed.");
     }
 
     private async void Perform(Func<string> action)
@@ -175,6 +192,7 @@ internal sealed class LauncherForm : Form
             Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         Perform(() =>
         {
+            offline.Remove();
             store.RemoveClient();
             Shortcut.Remove();
             return T("Рабочая копия удалена.", "Working copy removed.");
