@@ -25,6 +25,13 @@ jobs:
           global-json-file: windows/global.json
       - name: Test importer, rollback, removal and loopback TLS
         run: dotnet run --project Tests/Tests.csproj -c Release
+      - name: Test pinned nginx against trusted and unexpected local backends
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'reborn-nginx'
+          dotnet run --project Tests/Tests.csproj -c Release -- --nginx-fixtures $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'TLS fixture generation failed.' }
+          python tools/TestNginx.py $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'nginx TLS test failed.' }
       - name: Publish self-contained Windows x64 launcher
         run: ./tools/Publish.ps1
       - name: Verify package and exercise the executable

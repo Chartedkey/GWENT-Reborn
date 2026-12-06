@@ -1,5 +1,25 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
+
+if (args is ["--nginx-fixtures", var destination])
+{
+    Directory.CreateDirectory(destination);
+    foreach (var name in new[] { "local", "unexpected" })
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("localhost");
+        request.CertificateExtensions.Add(names.Build());
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(10));
+        File.WriteAllText(Path.Combine(destination, name + ".crt"), cert.ExportCertificatePem());
+        File.WriteAllText(Path.Combine(destination, name + ".key"), key.ExportPkcs8PrivateKeyPem());
+    }
+    return;
+}
 
 var root = Path.Combine(Path.GetTempPath(), "reborn-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
@@ -49,8 +69,7 @@ finally
     Directory.Delete(root, true);
 }
 
-void Add((string Path, string Hash, string Game) archive) => storeImport(archive);
-void storeImport((string Path, string Hash, string Game) archive) =>
+void Add((string Path, string Hash, string Game) archive) =>
     new ClientStore(Path.Combine(root, "managed")).Import(archive.Path, archive.Hash, archive.Game);
 
 (string Path, string Hash, string Game) Archive(string filename, string content, string? maliciousName = null)
