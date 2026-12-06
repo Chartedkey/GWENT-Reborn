@@ -82,7 +82,7 @@ public sealed class OfflineRuntime(string userRoot)
 
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token)
     {
-        var script = Path.Combine(Runtime, "ai", "scripts", "windows_play.py");
+        var script = Path.Combine(Runtime, "RunRuntime.py");
         using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches))
             ?? throw new IOException("Unable to start the local runtime.");
         var stdout = process.StandardOutput.ReadToEndAsync();
