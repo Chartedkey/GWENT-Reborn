@@ -32,10 +32,10 @@ public partial class Board : Control
     {
         var args = OS.GetCmdlineUserArgs();
         bool twoClients = args.Contains("--smoke-two-client");
-        if (twoClients || args.Contains("--smoke"))
+        if (DisplayServer.GetName() == "headless" && (twoClients || args.Contains("--smoke")))
         {
             var address = OS.GetEnvironment("REBORN_SMOKE_IPV4");
-            RunSmoke(twoClients, address);
+            RunSmoke(twoClients, address, args.Contains("--original"));
             return;
         }
 
@@ -121,7 +121,6 @@ public partial class Board : Control
     private void ShowMenu()
     {
         ResetLayout(T("Reborn · Local Match", "Reborn · Локальный матч"));
-        AddLabel(body, T("Fixture match", "Матч с тестовыми правилами"), 20);
         AddButton(body, T("Play against the bot", "Играть с ботом"), () => Start(true, true), !busy);
         var room = new HBoxContainer();
         body.AddChild(room);
@@ -411,6 +410,8 @@ public partial class Board : Control
             button.TooltipText = card.DefinitionId switch
             {
                 "fixture/beacon" => T("Light a row", "Осветить ряд"),
+                "original/surveyor" => T("Gains 1 per other occupied lane", "Получает 1 за каждый другой занятый ряд"),
+                "original/relay" => T("Gives 2 to the first unit in the next lane", "Даёт 2 первому отряду в следующем ряду"),
                 "fixture/lookout" or "fixture/porter" => T("Place a unit", "Поставить отряд"),
                 _ => ""
             };
@@ -460,6 +461,8 @@ public partial class Board : Control
 
     private string CardName(string definitionId) => definitionId switch
     {
+        "original/surveyor" => T("Surveyor", "Землемер"),
+        "original/relay" => T("Relay", "Ретранслятор"),
         "fixture/lookout" => T("Lookout", "Дозорный"),
         "fixture/porter" => T("Porter", "Носильщик"),
         "fixture/beacon" => T("Beacon", "Маяк"),
@@ -485,14 +488,14 @@ public partial class Board : Control
         return button;
     }
 
-    private async void RunSmoke(bool twoClients, string addressText)
+    private async void RunSmoke(bool twoClients, string addressText, bool originalScenario)
     {
         try
         {
             var address = string.IsNullOrEmpty(addressText) ? IPAddress.Loopback : IPAddress.Parse(addressText);
             await using var first = new MatchSession();
             await using var second = new MatchSession();
-            await first.OpenAsync(0, host: true, withBot: !twoClients, address);
+            await first.OpenSmokeHostAsync(withBot: !twoClients, address, originalScenario);
             if (twoClients)
                 await second.OpenAsync(first.LocalEndpoint.Port, host: false, withBot: false,
                     first.LocalEndpoint.Address, first.GuestInvitation);
@@ -503,6 +506,9 @@ public partial class Board : Control
                 PlayerView? own = response.View?.State;
                 if (own is not null)
                 {
+                    string expectedRules = originalScenario ? Reborn.Match.Match.OriginalRules : Reborn.Match.Match.Rules;
+                    if (own.Rules != expectedRules)
+                        throw new InvalidOperationException("The room is using the wrong ruleset.");
                     roomView = response.View;
                     ShowMatch(own);
                     if (own.Outcome != Outcome.InProgress)
