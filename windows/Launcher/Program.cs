@@ -1,3 +1,4 @@
+using System.Security.Principal;
 using System.Runtime.InteropServices;
 using Reborn;
 
@@ -11,8 +12,16 @@ internal static class Program
             try { PackageIntegrity.Verify(AppContext.BaseDirectory); return 0; }
             catch { return 1; }
         }
-        if (args is ["--tls-self-test"])
+        if (args is ["--tls-self-test"] or ["--standard-user-self-test"])
         {
+            if (args[0] == "--standard-user-self-test")
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                    return 3;
+                try { PackageIntegrity.Verify(AppContext.BaseDirectory); }
+                catch { return 4; }
+            }
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             try { LoopbackDiagnostic.CheckAsync(timeout.Token).GetAwaiter().GetResult(); return 0; }
             catch { return 1; }

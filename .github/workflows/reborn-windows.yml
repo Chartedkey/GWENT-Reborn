@@ -68,6 +68,23 @@ jobs:
           if (Compare-Object $serviceNames @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)) {
             throw 'Service list changed during the runtime probe.'
           }
+      - name: Run packaged launcher as a temporary standard user
+        run: |
+          $user = 'Reborn' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+          $password = ConvertTo-SecureString ('C!9' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+          $exe = Resolve-Path smoke/GWENT-Reborn.exe
+          try {
+            New-LocalUser -Name $user -Password $password | Out-Null
+            $credential = [PSCredential]::new("$env:COMPUTERNAME\$user", $password)
+            $process = Start-Process $exe -Credential $credential -LoadUserProfile -ArgumentList '--standard-user-self-test' -PassThru
+            if (!$process.WaitForExit(45000)) {
+              $process.Kill()
+              throw 'Standard-user probe timed out.'
+            }
+            if ($process.ExitCode -ne 0) { throw "Standard-user probe failed: $($process.ExitCode)." }
+          } finally {
+            if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $user }
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: GWENT-Reborn-Windows-x64
