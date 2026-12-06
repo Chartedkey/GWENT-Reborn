@@ -10,7 +10,7 @@ try {
   $bundle = Join-Path $Destination 'GWENT-Reborn-Windows-x64'
   if (Test-Path $bundle) { throw 'Choose an empty output directory.' }
   New-Item -ItemType Directory -Force $bundle | Out-Null
-  dotnet publish Launcher/Launcher.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:DebugType=None -o $bundle
+  dotnet publish Launcher/Launcher.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -p:DebugType=None -o $bundle
   if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
   Copy-Item README.md, security/dependencies.json $bundle
   $licenses = New-Item -ItemType Directory -Path (Join-Path $bundle 'licenses')
