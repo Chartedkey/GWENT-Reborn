@@ -10,12 +10,45 @@ public sealed class OfflineRuntime(string userRoot)
     private string Runtime => Path.Combine(userRoot, "runtime");
     private string Client => Path.Combine(userRoot, "client");
     private string Matches => Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "human-games");
-    private string Ready => Path.Combine(userRoot, "prepared");
+    private string Ready => Path.Combine(userRoot, "prepared.json");
+    private string SessionState => Path.Combine(Runtime, "ai", ".runtime", "windows.json");
+
+    public string? LaunchBlocker()
+    {
+        if (!File.Exists(Ready) || !File.Exists(SessionState))
+            return "preparation";
+        return OfflineNetwork.IsIsolated() ? null : "network";
+    }
+
+    public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token)
+    {
+        using var operation = Lock();
+        if (LaunchBlocker() is not null)
+            throw new InvalidOperationException("The prepared environment and an isolated Windows network are required.");
+
+        PackageIntegrity.Verify(package);
+        PreparedIntegrity.Verify(userRoot, Ready, Path.Combine(package, "SHA256SUMS"));
+        if (UnityPatch.Digest(Path.Combine(Client, "UnityPlayer.dll")) != UnityPatch.Patched ||
+            UnityPatch.Digest(Path.Combine(Client, "Gwent.exe")) != ClientStore.GameHash)
+            throw new InvalidDataException("Game or patched Unity checksum mismatch.");
+
+        using var state = System.Text.Json.JsonDocument.Parse(File.ReadAllText(SessionState));
+        if (!string.Equals(state.RootElement.GetProperty("client").GetString(), Client, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Prepared game path does not match the session copy.");
+
+        var previous = Directory.EnumerateFiles(Matches, "*.json").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await RunAsync(SessionArguments(windowed), difficulty, deal, token, isolated: true);
+        return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));
+    }
+
+    internal static string[] SessionArguments(bool windowed) =>
+        windowed ? ["run", "--workers", "1", "--windowed"] : ["run", "--workers", "1"];
 
     public async Task PrepareAsync(string imported, string package, int difficulty, int deal,
         CancellationToken token)
     {
-        Remove();
+        using var operation = Lock();
+        RemoveFiles();
         Directory.CreateDirectory(userRoot);
         try
         {
@@ -25,7 +58,7 @@ public sealed class OfflineRuntime(string userRoot)
             Directory.CreateDirectory(Matches);
             await RunAsync(["setup", "--client", Client], difficulty, deal, token);
             await RunAsync(["run", "--smoke", "--workers", "1"], difficulty, deal, token);
-            File.WriteAllText(Ready, "TLS and one search worker passed the local smoke test.");
+            PreparedIntegrity.Record(userRoot, Ready, Path.Combine(package, "SHA256SUMS"));
         }
         catch
         {
@@ -35,6 +68,18 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     public void Remove()
+    {
+        using var operation = Lock();
+        RemoveFiles();
+    }
+
+    private FileStream Lock()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(userRoot)!);
+        return new FileStream(userRoot + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    private void RemoveFiles()
     {
         if (!Directory.Exists(userRoot))
             return;
@@ -74,29 +119,45 @@ public sealed class OfflineRuntime(string userRoot)
         info.Environment["GWENT_AI_TIER"] = Tiers[difficulty];
         info.Environment["GWENT_AI_DEAL"] = Deals[deal];
         info.Environment["REBORN_MATCHES"] = matches;
+        info.ArgumentList.Add("-B");
         info.ArgumentList.Add(script);
         foreach (var argument in arguments)
             info.ArgumentList.Add(argument);
         return info;
     }
 
-    private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token)
+    private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
+        bool isolated = false)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
+        if (isolated && !OfflineNetwork.IsIsolated())
+            throw new InvalidOperationException("Non-loopback interfaces must be administratively disabled.");
         using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches))
             ?? throw new IOException("Unable to start the local runtime.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync(token); }
-        catch (OperationCanceledException)
+        try
+        {
+            var exit = process.WaitForExitAsync(token);
+            while (isolated && !exit.IsCompleted)
+            {
+                if (!OfflineNetwork.IsIsolated())
+                    throw new IOException("Network isolation changed. The session was stopped.");
+                await Task.WhenAny(exit, Task.Delay(250, token));
+            }
+            await exit;
+        }
+        finally
         {
             if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync(CancellationToken.None);
-            throw;
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
+            var log = new StringBuilder().AppendLine(await stdout).AppendLine(await stderr).ToString();
+            File.AppendAllText(Path.Combine(Path.GetDirectoryName(userRoot)!, "runtime.log"), log);
         }
-        var log = new StringBuilder().AppendLine(await stdout).AppendLine(await stderr).ToString();
-        File.AppendAllText(Path.Combine(Path.GetDirectoryName(userRoot)!, "runtime.log"), log);
         if (process.ExitCode != 0)
             throw new IOException($"Local runtime {arguments[0]} exited with {process.ExitCode}. See runtime.log.");
     }

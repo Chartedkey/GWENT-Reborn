@@ -16,6 +16,11 @@ internal sealed class LauncherForm : Form
     private readonly Label status = new() { AutoSize = true, ForeColor = Color.Gainsboro };
     private readonly TableLayoutPanel table = new() { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new(24),
         AutoScroll = true };
+    private Button? play;
+    private Label? gameGate;
+    private readonly System.Windows.Forms.Timer readiness = new() { Interval = 1000 };
+    private CancellationTokenSource? activeSession;
+    private bool closeAfterSession;
     private bool busy;
     private bool loading;
     private Preferences preferences;
@@ -34,7 +39,17 @@ internal sealed class LauncherForm : Form
         Font = new("Segoe UI", 10);
         Controls.Add(table);
         Build();
-        FormClosing += (_, e) => { if (busy) e.Cancel = true; };
+        readiness.Tick += (_, _) => RefreshPlay();
+        readiness.Start();
+        FormClosing += (_, e) =>
+        {
+            if (!busy) return;
+            e.Cancel = true;
+            if (activeSession is null) return;
+            closeAfterSession = true;
+            activeSession.Cancel();
+        };
+        FormClosed += (_, _) => readiness.Dispose();
     }
 
     private string T(string ru, string en) => preferences.Russian ? ru : en;
@@ -54,10 +69,9 @@ internal sealed class LauncherForm : Form
             Font = new(Font.FontFamily, 27, FontStyle.Bold), ForeColor = Color.FromArgb(237, 199, 116) });
         table.Controls.Add(new Label { Text = T("Сервер остановлен. Доступна подготовка клиента.", "Server stopped. Client preparation is available."), AutoSize = true });
         table.Controls.Add(status);
-        AddButton("Играть", "Play", () => { }).Enabled = false;
-        table.Controls.Add(new Label { AutoSize = true, Text =
-            T("Игровой запуск ожидает проверки исходящих подключений.",
-              "Game launch awaits outbound network validation.") });
+        play = AddButton("Играть", "Play", Play);
+        gameGate = new Label { AutoSize = true, MaximumSize = new(535, 0) };
+        table.Controls.Add(gameGate);
         AddButton("Импортировать архив клиента", "Import client archive", Import);
         AddButton("Подготовить окружение", "Prepare environment", () => Perform(Prepare));
         AddButton("Проверить целостность", "Verify integrity", () => Perform(() =>
@@ -71,6 +85,7 @@ internal sealed class LauncherForm : Form
         AddButton("Восстановить предыдущую копию", "Restore previous copy", () => Perform(() =>
         {
             store.Restore();
+            offline.Remove();
             return T("Копия восстановлена.", "Client copy restored.");
         }));
         AddButton("История матчей", "Match history", ShowHistory);
@@ -102,6 +117,34 @@ internal sealed class LauncherForm : Form
         status.Text = T("Приложение готово к диагностике.", "Diagnostics available.");
         table.ResumeLayout();
         loading = false;
+        RefreshPlay();
+    }
+
+    private void RefreshPlay()
+    {
+        if (play is null || gameGate is null || busy) return;
+        var blocker = offline.LaunchBlocker();
+        play.Enabled = blocker is null;
+        gameGate.Text = blocker switch
+        {
+            "preparation" => T("Сначала подготовьте игровое окружение.", "Prepare the game environment first."),
+            "network" => T("Играть можно в изолированной Windows-среде. Активны сетевые адаптеры.",
+                           "Use an isolated Windows environment. Non-loopback network interfaces are enabled."),
+            _ => T("Готово к локальному запуску.", "Ready for local play.")
+        };
+    }
+
+    private void Play()
+    {
+        if (busy || offline.LaunchBlocker() is not null) return;
+        var session = new CancellationTokenSource();
+        activeSession = session;
+        Perform(() =>
+        {
+            var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
+                preferences.Windowed, session.Token).GetAwaiter().GetResult();
+            return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
+        });
     }
 
     private static ComboBox Picker(params string[] values)
@@ -157,13 +200,25 @@ internal sealed class LauncherForm : Form
         table.Enabled = false;
         status.Text = T("Проверка…", "Working…");
         try { status.Text = await Task.Run(action); }
+        catch (OperationCanceledException) when (activeSession?.IsCancellationRequested == true)
+        {
+            status.Text = T("Игровой сеанс остановлен.", "Game session stopped.");
+        }
         catch (Exception error)
         {
             Log(error);
             status.Text = T("Операция завершилась ошибкой. См. журнал.", "Operation failed. See the local log.");
             MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
-        finally { table.Enabled = true; busy = false; }
+        finally
+        {
+            activeSession?.Dispose();
+            activeSession = null;
+            table.Enabled = true;
+            busy = false;
+            if (closeAfterSession) Close();
+            else RefreshPlay();
+        }
     }
 
     private void Diagnose() => Perform(() =>

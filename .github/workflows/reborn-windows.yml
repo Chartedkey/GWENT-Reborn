@@ -25,6 +25,12 @@ jobs:
           global-json-file: windows/global.json
       - name: Test importer, rollback, removal and loopback TLS
         run: dotnet run --project Tests/Tests.csproj -c Release
+      - name: Assert game launch interlock on a connected Windows runner
+        run: |
+          dotnet run --project Tests/Tests.csproj -c Release -- --connected-network-test
+          if ($LASTEXITCODE -ne 0) { throw 'Connected-runner interlock test failed.' }
+          Write-Host "OS: $((Get-CimInstance Win32_OperatingSystem).Caption)"
+          Write-Host "Windows Sandbox executable present: $(Test-Path "$env:SystemRoot/System32/WindowsSandbox.exe")"
       - name: Test pinned nginx against trusted and unexpected local backends
         run: |
           $fixture = Join-Path $env:RUNNER_TEMP 'reborn-nginx'

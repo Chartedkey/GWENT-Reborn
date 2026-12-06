@@ -148,6 +148,25 @@ def assemble(root, cache):
                     raise RuntimeError("Search worker did not answer.")
                 print("PASS: a search worker answers", flush=True)''')
 
+    replace(session,
+            '            if endpoints:\n                game_env["GWENT_SEARCH_WORKERS"] = endpoints',
+            '            if not endpoints:\n                raise RuntimeError("Search worker did not answer.")\n'
+            '            game_env["GWENT_SEARCH_WORKERS"] = endpoints')
+    replace(session, '        display = (', '''        import ssl
+        tls = ssl.create_default_context(cafile=str(paths.CERTS / "fake.crt"))
+        with socket.create_connection(("127.0.0.1", ls.HTTPS_PORT), timeout=5) as raw:
+            with tls.wrap_socket(raw, server_hostname="127.0.0.1"):
+                pass
+        pids = {process.pid for process in ls.PROCESSES} | {worker.process.pid for worker in ls.WORKERS}
+        listeners = tcp_listeners(pids | child_pids(pids))
+        if not listeners or not set(listeners) <= {"127.0.0.1", "[::1]"}:
+            raise RuntimeError("Local services did not bind exclusively to loopback.")
+        display = (''')
+    replace(session, '            print(f"Gwent exited with {game.returncode}", flush=True)',
+            '            raise RuntimeError(f"Gwent exited with {game.returncode}; see {ls.LOG_DIR}.")')
+    replace(session, '        elif game.returncode:', '            raise RuntimeError("Game network routing failed.")\n'
+            '        elif game.returncode:')
+
     downloads = ai / ".local/downloads"
     nuget = downloads / "nuget"
     nuget.mkdir(parents=True)
