@@ -52,6 +52,18 @@ static void DeckConstraints()
         is { Kind: DeckIssueKind.CardNotAllowed, Card: "lab/z" }, "Unknown definition");
     Require(DeckValidator.Check(new[] { "lab/a", "lab/a" }, 2, 4, Allowed, Copies)
         is { Kind: DeckIssueKind.CopyLimitExceeded, Card: "lab/a", Actual: 2, Limit: 1 }, "Per-definition cap");
+
+    DeckQuota<string>[] quotas = [new("primary", id => id == "lab/a", 1, 2), new("all", Allowed, 3, 4)];
+    Require(DeckValidator.Check(new[] { "lab/a", "lab/a", "lab/b" }, 2, 4, Allowed, quotas: quotas) is null,
+        "Expected overlapping quota boundaries to be valid");
+    Require(DeckValidator.Check(new[] { "lab/b", "lab/b", "lab/b" }, 2, 4, Allowed, quotas: quotas)
+        is { Kind: DeckIssueKind.QuotaOutOfRange, QuotaId: "primary", Actual: 0, Limit: 1 }, "Empty quota");
+    Require(DeckValidator.Check(new[] { "lab/a", "lab/a", "lab/a" }, 2, 4, Allowed, quotas: quotas)
+        is { Kind: DeckIssueKind.QuotaOutOfRange, QuotaId: "primary", Actual: 3, Limit: 2 }, "Exceeded quota");
+    Require(DeckValidator.Check(new[] { "lab/a", "lab/a" }, 2, 4, Allowed, quotas: quotas)
+        is { Kind: DeckIssueKind.QuotaOutOfRange, QuotaId: "all", Actual: 2, Limit: 3 }, "Second quota applies independently");
+    Require(DeckValidator.Check(new[] { "lab/a", "lab/a", "lab/a" }, 2, 4, Allowed, Copies, quotas)
+        is { Kind: DeckIssueKind.CopyLimitExceeded, Card: "lab/a" }, "Copy limit retains precedence");
 }
 
 static void Require(bool condition, string message)
