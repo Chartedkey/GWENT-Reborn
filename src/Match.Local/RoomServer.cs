@@ -41,10 +41,7 @@ public sealed class RoomServer : IDisposable
 
         this.match = match;
         projection = new(match);
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=Reborn Room", key, HashAlgorithmName.SHA256);
-        var now = DateTimeOffset.UtcNow;
-        certificate = request.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(1));
+        certificate = CreateRoomCertificate();
         fingerprint = certificate.GetCertHashString(HashAlgorithmName.SHA256);
         listener = new TcpListener(address, port);
         try
@@ -56,6 +53,30 @@ public sealed class RoomServer : IDisposable
             certificate.Dispose();
             stopping.Dispose();
             throw;
+        }
+    }
+
+    private static X509Certificate2 CreateRoomCertificate()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Reborn Room", key, HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, critical: true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
+            new OidCollection { new("1.3.6.1.5.5.7.3.1") }, critical: false));
+        var now = DateTimeOffset.UtcNow;
+        using var generated = request.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(1));
+        var pkcs12 = generated.Export(X509ContentType.Pkcs12);
+        try
+        {
+            // Schannel needs a key available through the Windows user key store.
+            var storage = OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet : X509KeyStorageFlags.EphemeralKeySet;
+            return X509CertificateLoader.LoadPkcs12(pkcs12, password: null, storage);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pkcs12);
         }
     }
 
