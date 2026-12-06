@@ -167,6 +167,25 @@ def assemble(root, cache):
     replace(session, '        elif game.returncode:', '            raise RuntimeError("Game network routing failed.")\n'
             '        elif game.returncode:')
 
+    replace(session, "def tcp_listeners(pids):", "def tcp_listeners(pids, *, peers=False):")
+    replace(session, "                TCP_TABLE_OWNER_PID_LISTENER,",
+            "                5 if peers else TCP_TABLE_OWNER_PID_LISTENER,")
+    replace(session, "                address = socket.inet_ntop(family, bytes(row.local_addr))",
+            "                raw = bytes(row.remote_addr if peers else row.local_addr)\n"
+            "                if peers and not any(raw):\n"
+            "                    continue\n"
+            "                address = socket.inet_ntop(family, raw)")
+    replace(session, "        while game.poll() is None:",
+            '''        while game.poll() is None:
+            members = {game.pid} | {process.pid for process in ls.PROCESSES} | {
+                worker.process.pid for worker in ls.WORKERS}
+            members |= child_pids(members)
+            for address in tcp_listeners(members, peers=True):
+                import ipaddress
+                peer = ipaddress.ip_address(address.strip("[]"))
+                if not (getattr(peer, "ipv4_mapped", None) or peer).is_loopback:
+                    raise RuntimeError("A session process opened a non-loopback TCP connection.")''')
+
     downloads = ai / ".local/downloads"
     nuget = downloads / "nuget"
     nuget.mkdir(parents=True)

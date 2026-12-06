@@ -36,6 +36,7 @@ public sealed class OfflineRuntime(string userRoot)
         if (!string.Equals(state.RootElement.GetProperty("client").GetString(), Client, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Prepared game path does not match the session copy.");
 
+        Directory.CreateDirectory(Matches);
         var previous = Directory.EnumerateFiles(Matches, "*.json").ToHashSet(StringComparer.OrdinalIgnoreCase);
         await RunAsync(SessionArguments(windowed), difficulty, deal, token, isolated: true);
         return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));

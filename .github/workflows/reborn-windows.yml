@@ -67,7 +67,11 @@ jobs:
           }
           $before = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
           $serviceNames = @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)
-          ./smoke/runtime/python/python.exe -B ./smoke/runtime/ProbeRuntime.py
+          $address = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
+            Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.IPAddress -notmatch '^169\.254\.' } |
+            Select-Object -First 1 -ExpandProperty IPAddress
+          if (!$address) { throw 'No IPv4 address for the local TCP ownership probe.' }
+          ./smoke/runtime/python/python.exe -B ./smoke/runtime/ProbeRuntime.py $address
           if ($LASTEXITCODE -ne 0) { throw 'Portable runtime smoke failed.' }
           $after = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
           if (Compare-Object $before $after) { throw 'Root store changed during the runtime probe.' }

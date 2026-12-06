@@ -4,6 +4,7 @@ from ctypes import wintypes
 import importlib
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -39,6 +40,20 @@ def job_cleanup(python):
             api.CloseHandle(child)
 
 
+def check_tcp_audit(address):
+    import os
+    from windows_session import tcp_listeners
+    for host in ("127.0.0.1", address):
+        with socket.socket() as listener:
+            listener.bind((host, 0))
+            listener.listen()
+            with socket.create_connection(listener.getsockname(), timeout=5) as outgoing:
+                with listener.accept()[0]:
+                    if host not in tcp_listeners({os.getpid()}, peers=True):
+                        raise RuntimeError("The session TCP probe missed an established connection.")
+    print("PASS: the session TCP probe sees loopback and non-loopback peers on actual Windows sockets.")
+
+
 def main():
     for name in ("websockets", "UnityPy", "TypeTreeGeneratorAPI", "tpk_ar", "PIL", "lz4"):
         importlib.import_module(name)
@@ -47,6 +62,8 @@ def main():
     python = str(root / "python/python.exe")
     subprocess.run([python, "-B", str(root / "RunRuntime.py"), "--help"], check=True)
     job_cleanup(python)
+    if len(sys.argv) > 1:
+        check_tcp_audit(sys.argv[1])
     import host_core_deps
     with TemporaryDirectory() as temp:
         host = Path(temp) / "host-core"
