@@ -9,6 +9,7 @@ var checks = new (string Name, Func<Task> Run)[]
 {
     ("turns, rejects, duplicates and detached views", () => { Commands(); return Task.CompletedTask; }),
     ("leader, row effect, round cleanup and win", () => { Effects(); return Task.CompletedTask; }),
+    ("configurable deck constraints with definition IDs", () => { DeckConstraints(); return Task.CompletedTask; }),
     ("original decks, queued triggers, draw schedule and replay", () => { OriginalChecks.Run(); return Task.CompletedTask; }),
     ("three tied rounds and serialized replay", () => { DrawAndReplay(); return Task.CompletedTask; }),
     ("both seats: paired hidden states and bot decisions over TCP", Privacy),
@@ -33,6 +34,25 @@ foreach (var (name, check) in checks)
 }
 Console.WriteLine($"{checks.Length} checks passed.");
 return 0;
+
+static void DeckConstraints()
+{
+    bool Allowed(string id) => id is "lab/a" or "lab/b";
+    int? Copies(string id) => id == "lab/a" ? 1 : null;
+
+    Require(DeckValidator.Check(new[] { "lab/a", "lab/b" }, 2, 4, Allowed, Copies) is null,
+        "Expected lower size boundary to be valid");
+    Require(DeckValidator.Check(new[] { "lab/a", "lab/b", "lab/b", "lab/b" }, 2, 4, Allowed, Copies) is null,
+        "Expected upper size boundary and uncapped definition to be valid");
+    Require(DeckValidator.Check(new[] { "lab/b" }, 2, 4, Allowed, Copies)
+        is { Kind: DeckIssueKind.SizeOutOfRange, Actual: 1, Limit: 2 }, "Undersized deck");
+    Require(DeckValidator.Check(Enumerable.Repeat("lab/b", 5).ToArray(), 2, 4, Allowed, Copies)
+        is { Kind: DeckIssueKind.SizeOutOfRange, Actual: 5, Limit: 4 }, "Oversized deck");
+    Require(DeckValidator.Check(new[] { "lab/a", "lab/z" }, 2, 4, Allowed, Copies)
+        is { Kind: DeckIssueKind.CardNotAllowed, Card: "lab/z" }, "Unknown definition");
+    Require(DeckValidator.Check(new[] { "lab/a", "lab/a" }, 2, 4, Allowed, Copies)
+        is { Kind: DeckIssueKind.CopyLimitExceeded, Card: "lab/a", Actual: 2, Limit: 1 }, "Per-definition cap");
+}
 
 static void Require(bool condition, string message)
 {

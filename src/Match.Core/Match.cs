@@ -103,9 +103,10 @@ public sealed class Match
     {
         var deck = cards.ToArray();
         var group = ruleset == Fixture ? CardGroup.Shared : seat == Seat.First ? CardGroup.Expedition : CardGroup.Foundry;
-        if (deck.Length != ruleset.DeckSize || deck.Any(card => !FixtureCatalogue.Allows(card, group)) ||
-            ruleset == Original && deck.GroupBy(card => card).Any(copies => copies.Count() > 3))
-            throw new ArgumentException($"Invalid deck for {ruleset.Id} and {seat}.", nameof(cards));
+        var issue = DeckValidator.Check(deck, ruleset.DeckSize, ruleset.DeckSize,
+            card => FixtureCatalogue.Allows(card, group), ruleset == Original ? _ => 3 : null);
+        if (issue is not null)
+            throw new ArgumentException($"Invalid deck for {ruleset.Id} and {seat}: {issue.Kind}.", nameof(cards));
         return deck;
     }
 
