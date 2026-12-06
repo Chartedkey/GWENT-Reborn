@@ -42,6 +42,10 @@ def expand(archive, root, prefix="", wheel=False):
             if not entry.filename.startswith(prefix):
                 raise ValueError(f"Missing prefix in {archive.name}")
             name = entry.filename[len(prefix):]
+            # UnityPy imports the MIT Python wrapper for audio conversion.
+            # The proprietary FMOD runtime is unnecessary for deck extraction.
+            if wheel and name.startswith("fmod_toolkit/libfmod/"):
+                continue
             head, _, tail = name.partition("/")
             if wheel and head.endswith(".data"):
                 kind, _, relative = tail.partition("/")

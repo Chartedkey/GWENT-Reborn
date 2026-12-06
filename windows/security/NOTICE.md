@@ -10,3 +10,9 @@ the runtime binaries.
 
 Somnia-derived code in Gwent AI is upstream MIT licensed. The patch changes
 Windows scripts maintained in Gwent AI and does not include that server code.
+
+The Windows Python runtime bundle retains license notices from the pinned
+distributions. The FMOD binary from the fmod-toolkit wheel is excluded.
+Its MIT Python wrapper remains importable. Audio conversion with UnityPy
+is outside the preparation flow. The original game's audio runtime is
+never copied to a public artifact.
