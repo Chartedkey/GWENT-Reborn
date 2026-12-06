@@ -61,7 +61,7 @@ jobs:
           }
           $before = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
           $serviceNames = @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)
-          ./smoke/runtime/python/python.exe ./smoke/runtime/ProbeRuntime.py
+          ./smoke/runtime/python/python.exe -B ./smoke/runtime/ProbeRuntime.py
           if ($LASTEXITCODE -ne 0) { throw 'Portable runtime smoke failed.' }
           $after = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
           if (Compare-Object $before $after) { throw 'Root store changed during the runtime probe.' }
@@ -72,7 +72,8 @@ jobs:
         run: |
           $user = 'Reborn' + [guid]::NewGuid().ToString('N').Substring(0, 10)
           $password = ConvertTo-SecureString ('C!9' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
-          $exe = Resolve-Path smoke/GWENT-Reborn.exe
+          Expand-Archive artifacts/GWENT-Reborn-Windows-x64.zip -DestinationPath standard-user-smoke
+          $exe = Resolve-Path standard-user-smoke/GWENT-Reborn.exe
           try {
             New-LocalUser -Name $user -Password $password | Out-Null
             $credential = [PSCredential]::new("$env:COMPUTERNAME\$user", $password)

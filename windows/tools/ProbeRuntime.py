@@ -21,7 +21,7 @@ def job_cleanup(python):
     api.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     api.WaitForSingleObject.restype = wintypes.DWORD
     api.CloseHandle.argtypes = [wintypes.HANDLE]
-    parent = subprocess.Popen([python, "-c", fixture], stdout=subprocess.PIPE, text=True)
+    parent = subprocess.Popen([python, "-B", "-c", fixture], stdout=subprocess.PIPE, text=True)
     child = None
     try:
         child = api.OpenProcess(0x00100000, False, int(parent.stdout.readline()))
@@ -45,7 +45,7 @@ def main():
     root = Path(sys.executable).resolve().parent.parent
     subprocess.run([str(root / "dotnet/dotnet.exe"), "--list-runtimes"], check=True)
     python = str(root / "python/python.exe")
-    subprocess.run([python, str(root / "RunRuntime.py"), "--help"], check=True)
+    subprocess.run([python, "-B", str(root / "RunRuntime.py"), "--help"], check=True)
     job_cleanup(python)
     import host_core_deps
     with TemporaryDirectory() as temp:

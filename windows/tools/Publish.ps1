@@ -14,7 +14,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
   python tools/BuildRuntime.py (Join-Path $bundle 'runtime')
   if ($LASTEXITCODE -ne 0) { throw 'Offline runtime assembly failed.' }
-  Copy-Item README.md, security/dependencies.json, security/runtime-lock.json $bundle
+  Copy-Item README.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   Copy-Item tools/ProbeRuntime.py, tools/RunRuntime.py (Join-Path $bundle 'runtime')
   $licenses = New-Item -ItemType Directory -Path (Join-Path $bundle 'licenses')
   Get-ChildItem -LiteralPath $cache -Recurse -File |
