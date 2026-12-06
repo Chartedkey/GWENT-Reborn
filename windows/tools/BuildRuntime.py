@@ -89,7 +89,7 @@ def assemble(root, cache):
         expand(fetch(item, cache), site, wheel=True)
     extract_tpk(fetch(LOCK["tpk"], cache), site)
     (python / "python313._pth").write_text(
-        "python313.zip\n.\nsite-packages\n../ai/scripts\n../ai\n", encoding="ascii"
+        "python313.zip\n.\nsite-packages\n../ai/scripts\n../ai/server/deploy\n../ai\n", encoding="ascii"
     )
     patch = BASE / "security/gwent-ai-v0.5.0-windows.patch"
     paths = ai / "scripts/windows_paths.py"

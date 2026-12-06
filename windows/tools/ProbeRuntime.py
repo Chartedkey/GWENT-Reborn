@@ -2,11 +2,14 @@
 import ctypes
 from ctypes import wintypes
 import importlib
+import os
 from pathlib import Path
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 
 def job_cleanup(python):
@@ -54,6 +57,49 @@ def check_tcp_audit(address):
     print("PASS: the session TCP probe sees loopback and non-loopback peers on actual Windows sockets.")
 
 
+def check_packaged_backend(root, python):
+    import selfsigned
+    from windows_session import tcp_listeners
+    with TemporaryDirectory() as temp:
+        temp = Path(temp)
+        data = temp / "data"
+        data.mkdir()
+        certs = temp / "certs"
+        selfsigned.write(certs)
+        env = dict(os.environ, GWENT_CERT_DIR=str(certs), GWENT_DATA_DIR=str(data),
+                   GWENT_BIND_HOST="127.0.0.1", GWENT_SERVER_IP="127.0.0.1", GWENT_USE_SQLITE="1")
+        script = root / "ai/server/deploy/server.py"
+        with (temp / "backend.log").open("w+", encoding="utf-8") as log:
+            backend = subprocess.Popen([python, "-B", str(script)], env=env, stdout=log, stderr=log)
+            try:
+                local_tls = ssl.create_default_context(cafile=str(certs / "fake.crt"))
+                for _ in range(60):
+                    if backend.poll() is not None:
+                        log.seek(0)
+                        raise RuntimeError(f"Packaged backend stopped: {log.read()}")
+                    try:
+                        with socket.create_connection(("127.0.0.1", 8443), 0.3) as sock:
+                            with local_tls.wrap_socket(sock, server_hostname="127.0.0.1"):
+                                break
+                    except ConnectionRefusedError:
+                        time.sleep(0.1)
+                else:
+                    raise RuntimeError("Packaged backend did not start.")
+                if not (data / "gwent.db").is_file() or set(tcp_listeners({backend.pid})) != {"127.0.0.1"}:
+                    raise RuntimeError("Packaged backend did not use SQLite and loopback.")
+                with socket.create_connection(("127.0.0.1", 8443), 1) as sock:
+                    try:
+                        with ssl.create_default_context().wrap_socket(sock, server_hostname="127.0.0.1"):
+                            raise RuntimeError("Untrusted server certificate was accepted.")
+                    except ssl.SSLCertVerificationError:
+                        pass
+            finally:
+                if backend.poll() is None:
+                    backend.terminate()
+                    backend.wait(timeout=10)
+        print("PASS: packaged Python started the real SQLite backend on Windows loopback and enforced TLS.")
+
+
 def main():
     for name in ("websockets", "UnityPy", "TypeTreeGeneratorAPI", "tpk_ar", "PIL", "lz4"):
         importlib.import_module(name)
@@ -62,6 +108,7 @@ def main():
     python = str(root / "python/python.exe")
     subprocess.run([python, "-B", str(root / "RunRuntime.py"), "--help"], check=True)
     job_cleanup(python)
+    check_packaged_backend(root, python)
     if len(sys.argv) > 1:
         check_tcp_audit(sys.argv[1])
     import host_core_deps
