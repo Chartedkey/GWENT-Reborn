@@ -1,6 +1,6 @@
 """Audit a pinned external roster and optional archived HTML. Output deck-level evidence only."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 import csv
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -113,6 +113,10 @@ def audit(args):
         raise ValueError("The roster differs from the pinned commit")
     base = {r["archive_id"]: r for r in csv.DictReader(verified(args.catalogue, CATALOGUE_SHA).decode().splitlines())}
     may = json.loads(verified(args.may_cards, DIGESTS["cards.json"]))
+    names = defaultdict(set)
+    for cid, row in base.items():
+        if row["en_page"] == "verified":
+            names[(norm(may[cid]["name"]["en-US"]), row["en_tier"], row["en_faction"])].add(cid)
     snapshot_archive = args.evidence / "aretuza.html"
     archived_snapshots = snapshot_lists(snapshot_archive)
     roster = {path.name: json.loads(path.read_bytes()) for path in sorted(roster_dir.glob("*.json"))}
@@ -123,6 +127,7 @@ def audit(args):
         issues = set()
         tiers = Counter()
         known = set()
+        aliases = []
         source_deck = deck["source"].split("/decks/", 1)[1].split("-", 1)[0] if "gwentdb.com/decks/" in deck["source"] else ""
         for entry in deck["cards"]:
             cid, count = str(entry["id"]), entry["count"]
@@ -139,8 +144,16 @@ def audit(args):
                 issues.add(f"unverified_catalogue:{cid}")
                 continue
             known.add(cid)
-            if norm(entry["name"]) != norm(may[cid]["name"]["en-US"]):
+            name = norm(entry["name"])
+            if name != norm(may[cid]["name"]["en-US"]):
                 issues.add(f"name_differs:{cid}")
+            if source_deck:
+                alternatives = names[(name, row["en_tier"], row["en_faction"])] - {cid}
+                if alternatives:
+                    aliases.append(f"{cid}=" + "+".join(sorted(alternatives)))
+                    if any(base[alias]["indexed_faction"] or base[alias]["may_kind"] != "unreleased"
+                           for alias in alternatives):
+                        issues.add(f"ambiguous_id:{cid}")
             if row["may_kind"] != ("released_leader" if entry is deck["leader"] else "released_collectible") or not row["indexed_faction"]:
                 issues.add(f"eligibility_open:{cid}")
             if faction(row["en_faction"]) not in ({faction(deck["faction"])} if entry is deck["leader"]
@@ -183,7 +196,8 @@ def audit(args):
                          size=ids.total(), unique=len(ids), bronze=tiers["Bronze"], silver=tiers["Silver"],
                          gold=tiers["Gold"], catalogue_verified=len(known), issues="|".join(sorted(issues)),
                          source_evidence=evidence, source_date=date, period=period, archive_sha256=archive_digest,
-                         variant_parent=parent, added=added, removed=removed, source=deck["source"]))
+                         variant_parent=parent, added=added, removed=removed,
+                         same_name_alternatives="|".join(sorted(aliases)), source=deck["source"]))
     with args.output.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0].keys(), lineterminator="\n")
         writer.writeheader()
