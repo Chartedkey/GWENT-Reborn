@@ -19,8 +19,15 @@ internal sealed class MatchSession : IAsyncDisposable
     public IPEndPoint LocalEndpoint => server?.Endpoint ?? throw new InvalidOperationException("No local host.");
     public RoomInvitation? GuestInvitation { get; private set; }
 
-    public async Task OpenAsync(int port, bool host, bool withBot, IPAddress? address = null,
-        RoomInvitation? invitation = null, bool original = false)
+    public Task OpenAsync(int port, bool host, bool withBot, IPAddress? address = null,
+        RoomInvitation? invitation = null) =>
+        OpenAsync(port, host, withBot, address, invitation, original: false);
+
+    public Task OpenSmokeHostAsync(bool withBot, IPAddress address, bool original) =>
+        OpenAsync(0, host: true, withBot, address, invitation: null, original);
+
+    private async Task OpenAsync(int port, bool host, bool withBot, IPAddress? address,
+        RoomInvitation? invitation, bool original)
     {
         address ??= IPAddress.Loopback;
         if (host)

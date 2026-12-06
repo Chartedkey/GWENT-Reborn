@@ -16,7 +16,6 @@ public partial class Board : Control
     private LineEdit? inviteInput;
     private string roomAddress = "127.0.0.1";
     private RoomView? roomView;
-    private bool original;
     private bool peerPaused;
     private bool reconnecting;
     private int port = 4242;
@@ -33,7 +32,7 @@ public partial class Board : Control
     {
         var args = OS.GetCmdlineUserArgs();
         bool twoClients = args.Contains("--smoke-two-client");
-        if (twoClients || args.Contains("--smoke"))
+        if (DisplayServer.GetName() == "headless" && (twoClients || args.Contains("--smoke")))
         {
             var address = OS.GetEnvironment("REBORN_SMOKE_IPV4");
             RunSmoke(twoClients, address, args.Contains("--original"));
@@ -122,13 +121,6 @@ public partial class Board : Control
     private void ShowMenu()
     {
         ResetLayout(T("Reborn · Local Match", "Reborn · Локальный матч"));
-        var scenario = new CheckButton
-        {
-            Text = T("Original scenario: Expedition and Foundry", "Авторский сценарий: Экспедиция и Литейная"),
-            ButtonPressed = original
-        };
-        scenario.Toggled += enabled => original = enabled;
-        body.AddChild(scenario);
         AddButton(body, T("Play against the bot", "Играть с ботом"), () => Start(true, true), !busy);
         var room = new HBoxContainer();
         body.AddChild(room);
@@ -195,7 +187,7 @@ public partial class Board : Control
         ShowWaiting();
         try
         {
-            await session.OpenAsync(port, host, withBot, address, invitation, original);
+            await session.OpenAsync(port, host, withBot, address, invitation);
             pollDelay = 0;
         }
         catch (Exception error) when (MatchSession.IsConnectionError(error))
@@ -503,7 +495,7 @@ public partial class Board : Control
             var address = string.IsNullOrEmpty(addressText) ? IPAddress.Loopback : IPAddress.Parse(addressText);
             await using var first = new MatchSession();
             await using var second = new MatchSession();
-            await first.OpenAsync(0, host: true, withBot: !twoClients, address, original: originalScenario);
+            await first.OpenSmokeHostAsync(withBot: !twoClients, address, originalScenario);
             if (twoClients)
                 await second.OpenAsync(first.LocalEndpoint.Port, host: false, withBot: false,
                     first.LocalEndpoint.Address, first.GuestInvitation);
