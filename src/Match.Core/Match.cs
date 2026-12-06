@@ -9,18 +9,28 @@ public sealed class Match
     private const int DeckSize = 6;
     private static readonly Reply Accepted = new(true, null);
 
+    private sealed record PlayedUnit(CardInstance Card, int Power);
+    private abstract record Effect;
+    private sealed record EnterRow(Row Row, CardInstance Card) : Effect;
+    private sealed record ChangePower(Row Row, int Target, int Delta) : Effect;
+    private sealed record UseLeader(Player Player) : Effect;
+
     private sealed class Row
     {
-        public bool Lit;
-        public List<Unit> Units { get; } = [];
-        public int Score => Units.Sum(unit => unit.Power) + (Lit ? Units.Count : 0);
+        public CardInstance? Beacon;
+        public List<PlayedUnit> Units { get; } = [];
+        public bool Lit => Beacon is not null;
+        public int Score => Units.Sum(unit => unit.Power) +
+            (Beacon is { } marker ? FixtureCatalogue.Get(marker.Definition).ScorePerUnit * Units.Count : 0);
+
+        public RowView View() => new(Lit, Units.Select(unit => new Unit(unit.Card.Definition, unit.Power)).ToArray(), Score);
     }
 
-    private sealed class Player(Card[] orderedDeck)
+    private sealed class Player(CardInstance[] orderedDeck)
     {
-        public Queue<Card> Deck { get; } = new(orderedDeck);
-        public List<Card> Hand { get; } = [];
-        public List<Card> Discard { get; } = [];
+        public Queue<CardInstance> Deck { get; } = new(orderedDeck);
+        public List<CardInstance> Hand { get; } = [];
+        public List<CardInstance> Discard { get; } = [];
         public Row[] Rows { get; } = [new(), new(), new()];
         public bool Passed;
         public bool LeaderAvailable = true;
@@ -33,8 +43,12 @@ public sealed class Match
                 Hand.Add(card);
         }
 
-        public SideView View() => new(Rows.Select(row => new RowView(row.Lit, row.Units.ToArray(), row.Score)).ToArray(),
-            Discard.ToArray(), Hand.Count, Deck.Count, Passed, LeaderAvailable, Wins);
+        public SideView View() => new(Rows.Select(row => row.View()).ToArray(),
+            Discard.Select(card => card.Definition).ToArray(), Hand.Count, Deck.Count, Passed, LeaderAvailable, Wins);
+
+        public VisibleSide Identities() => new(
+            Rows.Select(row => row.Units.Select(unit => unit.Card).ToArray()).ToArray(),
+            Discard.ToArray(), Rows.Select(row => row.Beacon).ToArray());
     }
 
     private readonly uint seed;
@@ -62,10 +76,12 @@ public sealed class Match
                 var other = random.Next(card + 1);
                 (shuffled[card], shuffled[other]) = (shuffled[other], shuffled[card]);
             }
-            players[index] = new Player(shuffled);
+            players[index] = new Player(shuffled.Select((card, slot) => new CardInstance(index * DeckSize + slot, card)).ToArray());
             players[index].Draw(StartingHand);
         }
     }
+
+    public static string DefinitionId(Card card) => FixtureCatalogue.Get(card).Id;
 
     public static Match CreateFixture(uint seed) => new(seed,
         [Card.Lookout, Card.Porter, Card.Beacon, Card.Lookout, Card.Porter, Card.Beacon],
@@ -74,7 +90,7 @@ public sealed class Match
     private static Card[] ValidateDeck(IEnumerable<Card> cards)
     {
         var deck = cards.ToArray();
-        if (deck.Length != DeckSize || deck.Any(card => card is not (Card.Lookout or Card.Porter or Card.Beacon)))
+        if (deck.Length != DeckSize || deck.Any(card => !FixtureCatalogue.Contains(card)))
             throw new ArgumentException("Expected six fixture cards.", nameof(cards));
         return deck;
     }
@@ -91,8 +107,12 @@ public sealed class Match
     {
         var own = At(seat);
         return new(Rules, seat, turn, commands.Count, rounds.Count + (outcome == Outcome.InProgress ? 1 : 0),
-            outcome, own.Hand.ToArray(), own.View(), At(Other(seat)).View(), rounds.ToArray(), Legal(seat).ToArray());
+            outcome, own.Hand.Select(card => card.Definition).ToArray(), own.View(), At(Other(seat)).View(),
+            rounds.ToArray(), Legal(seat).ToArray());
     }
+
+    public VisibleIdentities ObserveIdentities(Seat seat) =>
+        new(At(seat).Hand.ToArray(), At(seat).Identities(), At(Other(seat)).Identities());
 
     private IEnumerable<ActionChoice> Legal(Seat seat)
     {
@@ -109,7 +129,8 @@ public sealed class Match
             var lane = player.Rows[row];
             for (var hand = 0; hand < player.Hand.Count; hand++)
             {
-                bool fits = player.Hand[hand] == Card.Beacon ? !lane.Lit : lane.Units.Count < RowCapacity;
+                var definition = FixtureCatalogue.Get(player.Hand[hand].Definition);
+                bool fits = definition.Entry == FixtureEntry.RowMarker ? !lane.Lit : lane.Units.Count < RowCapacity;
                 if (fits)
                     yield return new(Move.Play, Hand: hand, Row: row);
             }
@@ -129,21 +150,24 @@ public sealed class Match
             return new(false, "illegal_action");
 
         var player = At(seat);
+        var pending = new Queue<Effect>();
         switch (action.Move)
         {
             case Move.Pass:
                 player.Passed = true;
                 break;
             case Move.Play:
-                Play(player, action.Hand!.Value, action.Row!.Value);
+                var hand = action.Hand!.Value;
+                pending.Enqueue(new EnterRow(player.Rows[action.Row!.Value], player.Hand[hand]));
+                player.Hand.RemoveAt(hand);
                 break;
             case Move.Lead:
-                var units = player.Rows[action.Row!.Value].Units;
-                int index = action.Target!.Value;
-                units[index] = units[index] with { Power = units[index].Power + 2 };
-                player.LeaderAvailable = false;
+                pending.Enqueue(new ChangePower(player.Rows[action.Row!.Value], action.Target!.Value, Delta: 2));
+                pending.Enqueue(new UseLeader(player));
                 break;
         }
+        while (pending.TryDequeue(out var effect))
+            Resolve(effect);
 
         commands.Add(new(seat, command));
         if (players.All(side => side.Passed))
@@ -154,15 +178,25 @@ public sealed class Match
         return Accepted;
     }
 
-    private static void Play(Player player, int hand, int row)
+    private static void Resolve(Effect effect)
     {
-        var card = player.Hand[hand];
-        player.Hand.RemoveAt(hand);
-        var lane = player.Rows[row];
-        if (card == Card.Beacon)
-            lane.Lit = true;
-        else
-            lane.Units.Add(new(card, card == Card.Lookout ? 2 : 3));
+        switch (effect)
+        {
+            case EnterRow enter:
+                var definition = FixtureCatalogue.Get(enter.Card.Definition);
+                if (definition.Entry == FixtureEntry.RowMarker)
+                    enter.Row.Beacon = enter.Card;
+                else
+                    enter.Row.Units.Add(new(enter.Card, definition.Power));
+                break;
+            case ChangePower change:
+                var unit = change.Row.Units[change.Target];
+                change.Row.Units[change.Target] = unit with { Power = unit.Power + change.Delta };
+                break;
+            case UseLeader use:
+                use.Player.LeaderAvailable = false;
+                break;
+        }
     }
 
     private void FinishRound()
@@ -180,9 +214,9 @@ public sealed class Match
             {
                 player.Discard.AddRange(row.Units.Select(unit => unit.Card));
                 row.Units.Clear();
-                if (row.Lit)
-                    player.Discard.Add(Card.Beacon);
-                row.Lit = false;
+                if (row.Beacon is { } beacon)
+                    player.Discard.Add(beacon);
+                row.Beacon = null;
             }
         }
 

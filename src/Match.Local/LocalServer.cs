@@ -63,6 +63,9 @@ public sealed class LocalServer : IDisposable
 
     public LocalServer(FixtureMatch match, IPAddress address, int port)
     {
+        if (!IPAddress.IsLoopback(address))
+            throw new ArgumentException("The legacy fixture server only supports loopback.", nameof(address));
+
         this.match = match;
         listener = new TcpListener(address, port);
         listener.Start();

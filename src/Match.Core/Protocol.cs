@@ -19,6 +19,10 @@ public sealed record PlayerView(string Rules, Seat Seat, Seat Turn, int Revision
     Outcome Outcome, Card[] Hand, SideView Own, SideView Opponent, RoundResult[] Rounds,
     ActionChoice[] LegalActions);
 
+public sealed record CardInstance(int Slot, Card Definition);
+public sealed record VisibleSide(CardInstance[][] Units, CardInstance[] Discard, CardInstance?[] RowMarkers);
+public sealed record VisibleIdentities(CardInstance[] Hand, VisibleSide Own, VisibleSide Opponent);
+
 internal struct MatchRandom(uint seed)
 {
     private uint state = seed;
