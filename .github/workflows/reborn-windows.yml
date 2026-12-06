@@ -41,7 +41,7 @@ jobs:
           if ((Get-FileHash $zip).Hash -ne $expected) { throw 'ZIP SHA-256 mismatch.' }
           Expand-Archive $zip -DestinationPath smoke
           $exe = Resolve-Path smoke/GWENT-Reborn.exe
-          foreach ($check in '--tls-self-test','--gui-self-test') {
+          foreach ($check in '--verify-package','--tls-self-test','--gui-self-test') {
             $process = Start-Process $exe -ArgumentList $check -PassThru
             if (!$process.WaitForExit(45000)) {
               $process.Kill()

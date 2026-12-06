@@ -6,6 +6,11 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--verify-package"])
+        {
+            try { PackageIntegrity.Verify(AppContext.BaseDirectory); return 0; }
+            catch { return 1; }
+        }
         if (args is ["--tls-self-test"])
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

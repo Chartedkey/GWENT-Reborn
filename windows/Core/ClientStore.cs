@@ -157,7 +157,7 @@ public sealed class ClientStore(string root)
         }
     }
 
-    private static string SafePath(string directory, string relative)
+    internal static string SafePath(string directory, string relative)
     {
         foreach (var segment in relative.Split('/'))
         {
@@ -170,7 +170,7 @@ public sealed class ClientStore(string root)
                 throw new InvalidDataException("Invalid Windows path in archive.");
         }
         var path = Path.GetFullPath(Path.Combine(directory, relative));
-        if (!path.StartsWith(Path.GetFullPath(directory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        if (!path.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Path outside staging folder.");
         return path;
     }

@@ -57,7 +57,12 @@ internal sealed class LauncherForm : Form
                 "Game launch is blocked pending verification of the Unity fix and the complete offline runtime."), Text));
         AddButton("Импортировать архив клиента", "Import client archive", Import);
         AddButton("Проверить целостность", "Verify integrity", () => Perform(() =>
-            T($"Проверено файлов: {store.Verify()}.", $"Files verified: {store.Verify()}.")));
+        {
+            var packageFiles = PackageIntegrity.Verify(AppContext.BaseDirectory);
+            var clientFiles = Directory.Exists(store.Current) ? store.Verify() : 0;
+            return T($"Файлы программы: {packageFiles}. Файлы клиента: {clientFiles}.",
+                $"Program files: {packageFiles}. Client files: {clientFiles}.");
+        }));
         AddButton("Диагностика локального TLS", "Local TLS diagnostics", Diagnose);
         AddButton("Восстановить предыдущую копию", "Restore previous copy", () => Perform(() =>
         {
@@ -116,6 +121,7 @@ internal sealed class LauncherForm : Form
         var path = picker.FileName;
         Perform(() =>
         {
+            PackageIntegrity.Verify(AppContext.BaseDirectory);
             store.Import(path);
             try { Shortcut.Create(); }
             catch (Exception error)
