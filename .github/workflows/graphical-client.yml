@@ -42,6 +42,8 @@ jobs:
           dotnet build src/Match.Client/Match.Client.csproj
           "$GODOT" --headless --path src/Match.Client -- --smoke
           "$GODOT" --headless --path src/Match.Client -- --smoke-two-client
+          "$GODOT" --headless --path src/Match.Client -- --smoke --original
+          "$GODOT" --headless --path src/Match.Client -- --smoke-two-client --original
       - name: Export Windows x64
         run: |
           output="$RUNNER_TEMP/client-windows-x64"
@@ -83,12 +85,15 @@ jobs:
           Expand-Archive download/reborn-windows-x64.zip windows-client
           $client = (Resolve-Path windows-client).Path
           $exe = Join-Path $client RebornLocalMatch.exe
-          foreach ($mode in @('--smoke', '--smoke-two-client')) {
-            $log = Join-Path $env:RUNNER_TEMP "$mode.log"
-            $process = Start-Process -FilePath $exe -WorkingDirectory $client -Wait -PassThru `
-              -ArgumentList @('--headless', '--log-file', ('"{0}"' -f $log), '--', $mode)
-            Get-Content $log
-            if ($process.ExitCode -ne 0 -or -not (Select-String -Quiet -SimpleMatch 'Fixture UI smoke finished' $log)) {
-              throw "Exported Windows client failed $mode (exit $($process.ExitCode))."
+          foreach ($original in @($false, $true)) {
+            foreach ($mode in @('--smoke', '--smoke-two-client')) {
+              $log = Join-Path $env:RUNNER_TEMP "$mode-$original.log"
+              $arguments = @('--headless', '--log-file', ('"{0}"' -f $log), '--', $mode)
+              if ($original) { $arguments += '--original' }
+              $process = Start-Process -FilePath $exe -WorkingDirectory $client -Wait -PassThru -ArgumentList $arguments
+              Get-Content $log
+              if ($process.ExitCode -ne 0 -or -not (Select-String -Quiet -SimpleMatch 'Fixture UI smoke finished' $log)) {
+                throw "Exported Windows client failed $mode (original=$original, exit $($process.ExitCode))."
+              }
             }
           }

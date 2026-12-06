@@ -5,13 +5,16 @@ public sealed class Match
     public const string Rules = "local-fixture-v1";
     private const int RowCount = 3;
     private const int RowCapacity = 3;
-    private const int StartingHand = 3;
-    private const int DeckSize = 6;
+    public const string OriginalRules = "original-expedition-v1";
+
+    private sealed record Ruleset(string Id, int DeckSize, int OpeningHand, int SecondDraw, int ThirdDraw);
+    private static readonly Ruleset Fixture = new(Rules, 6, 3, 1, 1);
+    private static readonly Ruleset Original = new(OriginalRules, 8, 4, 2, 1);
     private static readonly Reply Accepted = new(true, null);
 
     private sealed record PlayedUnit(CardInstance Card, int Power);
     private abstract record Effect;
-    private sealed record EnterRow(Row Row, CardInstance Card) : Effect;
+    private sealed record EnterRow(Player Player, int Lane, CardInstance Card) : Effect;
     private sealed record ChangePower(Row Row, int Target, int Delta) : Effect;
     private sealed record UseLeader(Player Player) : Effect;
 
@@ -51,6 +54,7 @@ public sealed class Match
             Discard.ToArray(), Rows.Select(row => row.Beacon).ToArray());
     }
 
+    private readonly Ruleset ruleset;
     private readonly uint seed;
     private readonly Card[][] decks;
     private readonly Player[] players;
@@ -61,9 +65,13 @@ public sealed class Match
     private Outcome outcome;
 
     public Match(uint seed, IEnumerable<Card> firstDeck, IEnumerable<Card> secondDeck)
+        : this(Fixture, seed, firstDeck, secondDeck) { }
+
+    private Match(Ruleset ruleset, uint seed, IEnumerable<Card> firstDeck, IEnumerable<Card> secondDeck)
     {
+        this.ruleset = ruleset;
         this.seed = seed;
-        decks = [ValidateDeck(firstDeck), ValidateDeck(secondDeck)];
+        decks = [ValidateDeck(ruleset, Seat.First, firstDeck), ValidateDeck(ruleset, Seat.Second, secondDeck)];
         var random = new MatchRandom(seed);
         opener = (Seat)random.Next(2);
         turn = opener;
@@ -76,8 +84,8 @@ public sealed class Match
                 var other = random.Next(card + 1);
                 (shuffled[card], shuffled[other]) = (shuffled[other], shuffled[card]);
             }
-            players[index] = new Player(shuffled.Select((card, slot) => new CardInstance(index * DeckSize + slot, card)).ToArray());
-            players[index].Draw(StartingHand);
+            players[index] = new Player(shuffled.Select((card, slot) => new CardInstance(index * ruleset.DeckSize + slot, card)).ToArray());
+            players[index].Draw(ruleset.OpeningHand);
         }
     }
 
@@ -87,11 +95,17 @@ public sealed class Match
         [Card.Lookout, Card.Porter, Card.Beacon, Card.Lookout, Card.Porter, Card.Beacon],
         [Card.Porter, Card.Beacon, Card.Lookout, Card.Porter, Card.Beacon, Card.Lookout]);
 
-    private static Card[] ValidateDeck(IEnumerable<Card> cards)
+    public static Match CreateOriginal(uint seed) => new(Original, seed,
+        [Card.Surveyor, Card.Surveyor, Card.Lookout, Card.Lookout, Card.Porter, Card.Porter, Card.Beacon, Card.Beacon],
+        [Card.Relay, Card.Relay, Card.Porter, Card.Porter, Card.Porter, Card.Lookout, Card.Beacon, Card.Beacon]);
+
+    private static Card[] ValidateDeck(Ruleset ruleset, Seat seat, IEnumerable<Card> cards)
     {
         var deck = cards.ToArray();
-        if (deck.Length != DeckSize || deck.Any(card => !FixtureCatalogue.Contains(card)))
-            throw new ArgumentException("Expected six fixture cards.", nameof(cards));
+        var group = ruleset == Fixture ? CardGroup.Shared : seat == Seat.First ? CardGroup.Expedition : CardGroup.Foundry;
+        if (deck.Length != ruleset.DeckSize || deck.Any(card => !FixtureCatalogue.Allows(card, group)) ||
+            ruleset == Original && deck.GroupBy(card => card).Any(copies => copies.Count() > 3))
+            throw new ArgumentException($"Invalid deck for {ruleset.Id} and {seat}.", nameof(cards));
         return deck;
     }
 
@@ -106,7 +120,7 @@ public sealed class Match
     public PlayerView Observe(Seat seat)
     {
         var own = At(seat);
-        return new(Rules, seat, turn, commands.Count, rounds.Count + (outcome == Outcome.InProgress ? 1 : 0),
+        return new(ruleset.Id, seat, turn, commands.Count, rounds.Count + (outcome == Outcome.InProgress ? 1 : 0),
             outcome, own.Hand.Select(card => card.Definition).ToArray(), own.View(), At(Other(seat)).View(),
             rounds.ToArray(), Legal(seat).ToArray());
     }
@@ -158,7 +172,7 @@ public sealed class Match
                 break;
             case Move.Play:
                 var hand = action.Hand!.Value;
-                pending.Enqueue(new EnterRow(player.Rows[action.Row!.Value], player.Hand[hand]));
+                pending.Enqueue(new EnterRow(player, action.Row!.Value, player.Hand[hand]));
                 player.Hand.RemoveAt(hand);
                 break;
             case Move.Lead:
@@ -167,7 +181,7 @@ public sealed class Match
                 break;
         }
         while (pending.TryDequeue(out var effect))
-            Resolve(effect);
+            Resolve(effect, pending);
 
         commands.Add(new(seat, command));
         if (players.All(side => side.Passed))
@@ -178,16 +192,34 @@ public sealed class Match
         return Accepted;
     }
 
-    private static void Resolve(Effect effect)
+    private static void Resolve(Effect effect, Queue<Effect> pending)
     {
         switch (effect)
         {
             case EnterRow enter:
                 var definition = FixtureCatalogue.Get(enter.Card.Definition);
+                var rows = enter.Player.Rows;
+                var row = rows[enter.Lane];
                 if (definition.Entry == FixtureEntry.RowMarker)
-                    enter.Row.Beacon = enter.Card;
-                else
-                    enter.Row.Units.Add(new(enter.Card, definition.Power));
+                {
+                    row.Beacon = enter.Card;
+                    break;
+                }
+                row.Units.Add(new(enter.Card, definition.Power));
+                switch (definition.OnDeploy)
+                {
+                    case DeployTrigger.SurveyRows:
+                        var occupied = rows.Where(other => other != row).Count(other => other.Units.Count > 0);
+                        if (occupied > 0)
+                            pending.Enqueue(new ChangePower(row, row.Units.Count - 1, occupied));
+                        break;
+                    case DeployTrigger.ChargeNeighbor:
+                        // Clockwise order wraps from the last lane to the first.
+                        var next = rows[(enter.Lane + 1) % rows.Length];
+                        if (next.Units.Count > 0)
+                            pending.Enqueue(new ChangePower(next, 0, Delta: 2));
+                        break;
+                }
                 break;
             case ChangePower change:
                 var unit = change.Row.Units[change.Target];
@@ -234,19 +266,25 @@ public sealed class Match
         foreach (var player in players)
         {
             player.Passed = false;
-            player.Draw(1);
+            player.Draw(rounds.Count == 1 ? ruleset.SecondDraw : ruleset.ThirdDraw);
         }
         turn = rounds.Count % 2 == 0 ? opener : Other(opener);
     }
 
     // Server-side only. It contains both deck lists and the shuffle seed.
-    public MatchJournal GetJournal() => new(Rules, seed, decks.Select(deck => deck.ToArray()).ToArray(), commands.ToArray());
+    public MatchJournal GetJournal() => new(ruleset.Id, seed, decks.Select(deck => deck.ToArray()).ToArray(), commands.ToArray());
 
     public static Match Replay(MatchJournal journal)
     {
-        if (journal.Rules != Rules || journal.Decks.Length != 2)
-            throw new ArgumentException("Unsupported journal.", nameof(journal));
-        var match = new Match(journal.Seed, journal.Decks[0], journal.Decks[1]);
+        var ruleset = journal.Rules switch
+        {
+            Rules => Fixture,
+            OriginalRules => Original,
+            _ => throw new ArgumentException("Unsupported journal rules.", nameof(journal))
+        };
+        if (journal.Decks.Length != 2)
+            throw new ArgumentException("Expected two decks.", nameof(journal));
+        var match = new Match(ruleset, journal.Seed, journal.Decks[0], journal.Decks[1]);
         foreach (var entry in journal.Commands)
             if (!Enum.IsDefined(entry.Seat) || !match.Apply(entry.Seat, entry.Command).Accepted)
                 throw new ArgumentException($"Replay rejected command at revision {match.commands.Count}.", nameof(journal));

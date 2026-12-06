@@ -20,12 +20,13 @@ internal sealed class MatchSession : IAsyncDisposable
     public RoomInvitation? GuestInvitation { get; private set; }
 
     public async Task OpenAsync(int port, bool host, bool withBot, IPAddress? address = null,
-        RoomInvitation? invitation = null)
+        RoomInvitation? invitation = null, bool original = false)
     {
         address ??= IPAddress.Loopback;
         if (host)
         {
-            server = new(FixtureMatch.CreateFixture(NewSeed()), address, withBot ? 0 : port);
+            var match = original ? FixtureMatch.CreateOriginal(NewSeed()) : FixtureMatch.CreateFixture(NewSeed());
+            server = new(match, address, withBot ? 0 : port);
             serverTask = server.ServeAsync(lifetime.Token);
             port = server.Endpoint.Port;
             invitation = server.Invitation(Seat.First);

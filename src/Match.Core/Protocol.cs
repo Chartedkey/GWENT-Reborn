@@ -3,7 +3,7 @@ namespace Reborn.Match;
 public enum Seat { First, Second }
 public enum Move { Invalid, Play, Lead, Pass }
 public enum Outcome { InProgress, FirstWins, SecondWins, Draw }
-public enum Card { Invalid, Lookout, Porter, Beacon }
+public enum Card { Invalid, Lookout, Porter, Beacon, Surveyor, Relay }
 
 public sealed record ActionChoice(Move Move, int? Hand = null, int? Row = null, int? Target = null);
 public sealed record Command(int? Revision, ActionChoice? Action);

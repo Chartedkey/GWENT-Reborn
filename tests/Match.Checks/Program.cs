@@ -9,6 +9,7 @@ var checks = new (string Name, Func<Task> Run)[]
 {
     ("turns, rejects, duplicates and detached views", () => { Commands(); return Task.CompletedTask; }),
     ("leader, row effect, round cleanup and win", () => { Effects(); return Task.CompletedTask; }),
+    ("original decks, queued triggers, draw schedule and replay", () => { OriginalChecks.Run(); return Task.CompletedTask; }),
     ("three tied rounds and serialized replay", () => { DrawAndReplay(); return Task.CompletedTask; }),
     ("both seats: paired hidden states and bot decisions over TCP", Privacy),
     ("full TCP match and spectator rejection", TcpMatch),
