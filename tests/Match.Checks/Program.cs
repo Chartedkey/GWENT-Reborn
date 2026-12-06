@@ -11,7 +11,9 @@ var checks = new (string Name, Func<Task> Run)[]
     ("leader, row effect, round cleanup and win", () => { Effects(); return Task.CompletedTask; }),
     ("three tied rounds and serialized replay", () => { DrawAndReplay(); return Task.CompletedTask; }),
     ("both seats: paired hidden states and bot decisions over TCP", Privacy),
-    ("full TCP match and spectator rejection", TcpMatch)
+    ("full TCP match and spectator rejection", TcpMatch),
+    ("authenticated room, stable IDs, reconnection and replay", RoomChecks.PlayAndResumeAsync),
+    ("room certificate pin and bounded frames", RoomChecks.TransportAsync)
 };
 foreach (var (name, check) in checks)
 {

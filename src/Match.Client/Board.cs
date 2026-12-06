@@ -1,7 +1,7 @@
 using Godot;
 using Reborn.Local;
 using Reborn.Match;
-using System.Net.Sockets;
+using System.Net;
 
 namespace Reborn.Client;
 
@@ -12,8 +12,14 @@ public partial class Board : Control
     private MatchSession? session;
     private PlayerView? view;
     private SpinBox? portInput;
+    private LineEdit? addressInput;
+    private LineEdit? inviteInput;
+    private string roomAddress = "127.0.0.1";
+    private RoomView? roomView;
+    private bool peerPaused;
+    private bool reconnecting;
     private int port = 4242;
-    private int? selectedCard;
+    private string? selectedCard;
     private bool selectedLeader;
     private bool russian;
     private bool busy;
@@ -28,7 +34,8 @@ public partial class Board : Control
         bool twoClients = args.Contains("--smoke-two-client");
         if (twoClients || args.Contains("--smoke"))
         {
-            RunSmoke(twoClients);
+            var address = OS.GetEnvironment("REBORN_SMOKE_IPV4");
+            RunSmoke(twoClients, address);
             return;
         }
 
@@ -77,10 +84,18 @@ public partial class Board : Control
         heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         AddButton(header, russian ? "EN" : "RU", () =>
         {
-            if (portInput is not null)
-                port = (int)portInput.Value;
-            russian = !russian;
-            Redraw();
+            if (!busy)
+            {
+                if (portInput is not null)
+                    port = (int)portInput.Value;
+                if (addressInput is not null)
+                    roomAddress = addressInput.Text;
+                var invitation = inviteInput?.Text;
+                russian = !russian;
+                Redraw();
+                if (inviteInput is not null)
+                    inviteInput.Text = invitation ?? "";
+            }
         });
         if (session is not null)
             AddButton(header, T("Menu", "Меню"), Leave, !busy);
@@ -89,6 +104,8 @@ public partial class Board : Control
         body.AddThemeConstantOverride("separation", 8);
         shell.AddChild(body);
         portInput = null;
+        addressInput = null;
+        inviteInput = null;
     }
 
     private void Redraw()
@@ -96,7 +113,7 @@ public partial class Board : Control
         if (session is null)
             ShowMenu();
         else if (view is not null)
-            ShowMatch(view);
+            ShowMatch(reconnecting ? view with { LegalActions = [] } : view);
         else
             ShowWaiting();
     }
@@ -108,11 +125,24 @@ public partial class Board : Control
         AddButton(body, T("Play against the bot", "Играть с ботом"), () => Start(true, true), !busy);
         var room = new HBoxContainer();
         body.AddChild(room);
-        AddLabel(room, T("Local port", "Локальный порт"));
+        AddLabel(room, T("IPv4 address", "IPv4-адрес"));
+        addressInput = new LineEdit { Text = roomAddress, CustomMinimumSize = new Vector2(150, 0) };
+        room.AddChild(addressInput);
+        AddLabel(room, T("Port", "Порт"));
         portInput = new SpinBox { MinValue = 1024, MaxValue = 65535, Value = port };
         room.AddChild(portInput);
         AddButton(room, T("Create room", "Создать комнату"), () => Start(true, false), !busy);
-        AddButton(room, T("Join room", "Подключиться"), () => Start(false, false), !busy);
+
+        var join = new HBoxContainer();
+        body.AddChild(join);
+        inviteInput = new LineEdit
+        {
+            PlaceholderText = T("Paste room invitation", "Вставьте приглашение в комнату"),
+            MaxLength = 97,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        join.AddChild(inviteInput);
+        AddButton(join, T("Join room", "Подключиться"), () => Start(false, false), !busy);
         if (notice is not null)
             AddLabel(body, notice);
     }
@@ -120,9 +150,15 @@ public partial class Board : Control
     private void ShowWaiting()
     {
         ResetLayout(T("Local room", "Локальная комната"));
-        AddLabel(body, waiting
-            ? T($"Waiting for second player on local port {port}", $"Ожидание второго игрока на локальном порту {port}")
-            : T("Connecting…", "Подключение…"), 22);
+        var status = reconnecting ? T("Reconnecting…", "Восстановление соединения…")
+            : waiting ? T($"Waiting for second player at {roomAddress}:{port}", $"Ожидание второго игрока на {roomAddress}:{port}")
+            : T("Connecting…", "Подключение…");
+        AddLabel(body, status, 22);
+        if (session?.GuestInvitation is { } invitation)
+        {
+            AddButton(body, T("Copy invitation", "Скопировать приглашение"),
+                () => DisplayServer.ClipboardSet(invitation.Export()));
+        }
     }
 
     private async void Start(bool host, bool withBot)
@@ -131,16 +167,31 @@ public partial class Board : Control
             return;
 
         port = (int)(portInput?.Value ?? port);
+        roomAddress = addressInput?.Text.Trim() ?? roomAddress;
+        IPAddress? address = IPAddress.Loopback;
+        RoomInvitation? invitation = null;
+        if (!withBot && (!IPAddress.TryParse(roomAddress, out address) || !RoomAddress.IsLocal(address)))
+        {
+            notice = T("Enter a loopback or private IPv4 address.", "Введите IPv4-адрес loopback или локальной сети.");
+            ShowMenu();
+            return;
+        }
+        if (!host && !RoomInvitation.TryParse(inviteInput?.Text ?? "", out invitation))
+        {
+            notice = T("Paste the invitation from the host.", "Вставьте приглашение от хоста.");
+            ShowMenu();
+            return;
+        }
         busy = true;
         notice = null;
         session = new();
         ShowWaiting();
         try
         {
-            await session.OpenAsync(port, host, withBot);
+            await session.OpenAsync(port, host, withBot, address, invitation);
             pollDelay = 0;
         }
-        catch (Exception error) when (IsConnectionError(error))
+        catch (Exception error) when (MatchSession.IsConnectionError(error))
         {
             await CloseAsync(T("Could not open the local room.", "Не удалось открыть локальную комнату."));
         }
@@ -162,9 +213,9 @@ public partial class Board : Control
             else
                 Receive(response);
         }
-        catch (Exception error) when (IsConnectionError(error))
+        catch (Exception error) when (MatchSession.IsConnectionError(error))
         {
-            await CloseAsync(T("Connection lost.", "Связь потеряна."));
+            ScheduleReconnect();
         }
         finally
         {
@@ -179,7 +230,7 @@ public partial class Board : Control
 
     private async void Act(int revision, ActionChoice action)
     {
-        if (busy || revision != view?.Revision || !view.LegalActions.Contains(action))
+        if (busy || reconnecting || revision != view?.Revision || !view.LegalActions.Contains(action))
             return;
 
         busy = true;
@@ -187,13 +238,15 @@ public partial class Board : Control
         try
         {
             var response = await session!.ActAsync(revision, action);
-            if (response.Status == "rejected")
+            if (response.Error == "action_unconfirmed")
+                notice = T("Connection restored. Check the refreshed board.", "Связь восстановлена. Проверьте обновлённое поле.");
+            else if (response.Status == "rejected")
                 notice = T("Move rejected. The board has been refreshed.", "Ход отклонён. Поле обновлено.");
             Receive(response);
         }
-        catch (Exception error) when (IsConnectionError(error))
+        catch (Exception error) when (MatchSession.IsConnectionError(error))
         {
-            await CloseAsync(T("Connection lost.", "Связь потеряна."));
+            ScheduleReconnect();
         }
         finally
         {
@@ -203,11 +256,31 @@ public partial class Board : Control
         }
     }
 
-    private void Receive(Response response)
+    private void ScheduleReconnect()
     {
-        if (response.View is { } snapshot && snapshot.Revision != view?.Revision)
+        if (session is null)
+            return;
+        pollDelay = 2;
+        if (!reconnecting)
         {
-            view = snapshot;
+            reconnecting = true;
+            forceRefresh = true;
+        }
+    }
+
+    private void Receive(RoomResponse response)
+    {
+        if (reconnecting)
+        {
+            reconnecting = false;
+            forceRefresh = true;
+        }
+        bool paused = response.Status == "paused";
+        if (response.View is { } projection && (projection.State.Revision != view?.Revision || paused != peerPaused))
+        {
+            view = projection.State;
+            roomView = projection;
+            peerPaused = paused;
             selectedCard = null;
             selectedLeader = false;
             forceRefresh = true;
@@ -243,6 +316,9 @@ public partial class Board : Control
         session = null;
         view = null;
         waiting = false;
+        peerPaused = false;
+        reconnecting = false;
+        roomView = null;
         selectedCard = null;
         selectedLeader = false;
         notice = message;
@@ -258,10 +334,20 @@ public partial class Board : Control
             ? snapshot.Own.Passed ? T("You passed", "Вы спасовали")
             : snapshot.Turn == snapshot.Seat ? T("Your turn", "Ваш ход") : T("Opponent's turn", "Ход соперника")
             : ResultText(snapshot);
+        if (reconnecting)
+            status = T("Reconnecting…", "Восстановление соединения…");
+        else if (peerPaused)
+            status = T("Waiting for the other player to reconnect", "Ожидание переподключения второго игрока");
         AddLabel(body, status, 20).AddThemeColorOverride("font_color", accent);
         DrawSide(snapshot, false);
         DrawSide(snapshot, true);
         DrawHand(snapshot);
+        if (roomView is { History: { Length: > 0 } history })
+        {
+            var log = AddLabel(body, MoveText(history[^1], snapshot.Seat));
+            log.MouseFilter = MouseFilterEnum.Stop;
+            log.TooltipText = string.Join("\n", history.Select(move => MoveText(move, snapshot.Seat)));
+        }
         if (notice is not null)
             AddLabel(body, notice);
     }
@@ -269,11 +355,14 @@ public partial class Board : Control
     private void DrawSide(PlayerView snapshot, bool own)
     {
         var side = own ? snapshot.Own : snapshot.Opponent;
+        var projection = roomView!;
+        var discard = own ? projection.OwnDiscard : projection.OpponentDiscard;
+        var units = own ? projection.OwnUnits : projection.OpponentUnits;
         var title = own ? T("You", "Вы") : T("Opponent", "Соперник");
         AddLabel(body, T(
             $"{title}   ·   Score {side.Rows.Sum(row => row.Score)}   ·   Wins {side.Wins}   ·   Deck {side.DeckCount}   ·   Discard {side.Discard.Length}",
             $"{title}   ·   Счёт {side.Rows.Sum(row => row.Score)}   ·   Победы {side.Wins}   ·   Колода {side.DeckCount}   ·   Сброс {side.Discard.Length}"), 17)
-            .TooltipText = string.Join(", ", side.Discard.Select(CardName));
+            .TooltipText = string.Join(", ", discard.Select(card => CardName(card.DefinitionId)));
         if (!own)
             AddLabel(body, T($"Hidden hand {side.HandCount}   ·   Leader {Availability(side)}",
                 $"Скрытая рука {side.HandCount}   ·   Лидер {Availability(side)}"));
@@ -286,17 +375,19 @@ public partial class Board : Control
             body.AddChild(lane);
             var play = own && selectedCard is not null
                 ? snapshot.LegalActions.SingleOrDefault(action => action.Move == Move.Play
-                    && action.Hand == selectedCard && action.Row == index) : null;
+                    && action.Hand is { } hand && projection.Hand[hand].InstanceId == selectedCard
+                    && action.Row == index) : null;
             var laneButton = AddButton(lane, $"{RowName(index)}    {row.Score}{(row.Lit ? "  ✦" : "")}",
                 () => { if (play is not null) Act(snapshot.Revision, play); }, play is not null);
             laneButton.CustomMinimumSize = new Vector2(170, 0);
             for (var targetIndex = 0; targetIndex < row.Units.Length; targetIndex++)
             {
                 var unit = row.Units[targetIndex];
+                var definitionId = units[index][targetIndex].DefinitionId;
                 var target = own && selectedLeader
                     ? snapshot.LegalActions.SingleOrDefault(action => action.Move == Move.Lead
                         && action.Row == index && action.Target == targetIndex) : null;
-                AddButton(lane, $"{CardName(unit.Card)}   {unit.Power}",
+                AddButton(lane, $"{CardName(definitionId)}   {unit.Power}",
                     () => { if (target is not null) Act(snapshot.Revision, target); }, target is not null);
             }
         }
@@ -310,20 +401,20 @@ public partial class Board : Control
         for (var index = 0; index < snapshot.Hand.Length; index++)
         {
             var handIndex = index;
-            var card = snapshot.Hand[index];
-            var button = AddButton(bar, CardName(card), () =>
+            var card = roomView!.Hand[index];
+            var button = AddButton(bar, CardName(card.DefinitionId), () =>
             {
-                selectedCard = handIndex;
+                selectedCard = card.InstanceId;
                 selectedLeader = false;
                 Redraw();
             }, snapshot.LegalActions.Any(action => action.Move == Move.Play && action.Hand == handIndex));
-            button.TooltipText = card switch
+            button.TooltipText = card.DefinitionId switch
             {
-                Card.Beacon => T("Light a row", "Осветить ряд"),
-                Card.Lookout or Card.Porter => T("Place a unit", "Поставить отряд"),
+                "fixture/beacon" => T("Light a row", "Осветить ряд"),
+                "fixture/lookout" or "fixture/porter" => T("Place a unit", "Поставить отряд"),
                 _ => ""
             };
-            if (selectedCard == index)
+            if (selectedCard == card.InstanceId)
                 button.AddThemeColorOverride("font_color", accent);
         }
 
@@ -337,6 +428,19 @@ public partial class Board : Control
             leader.AddThemeColorOverride("font_color", accent);
         var pass = snapshot.LegalActions.SingleOrDefault(action => action.Move == Move.Pass);
         AddButton(bar, T("Pass", "Пас"), () => { if (pass is not null) Act(snapshot.Revision, pass); }, pass is not null);
+    }
+
+    private string MoveText(PublicMove move, Seat seat)
+    {
+        var who = move.Seat == seat ? T("You", "Вы") : T("Opponent", "Соперник");
+        var description = move.Move switch
+        {
+            Move.Play => T("played a card", "разыграл карту"),
+            Move.Lead => T("used the leader", "активировал лидера"),
+            Move.Pass => T("passed", "спасовал"),
+            _ => move.Move.ToString()
+        };
+        return $"#{move.Revision}  {who}: {description}";
     }
 
     private string ResultText(PlayerView snapshot) => snapshot.Outcome switch
@@ -354,19 +458,16 @@ public partial class Board : Control
         _ => T("Far lane", "Дальний ряд")
     };
 
-    private string CardName(Card card) => card switch
+    private string CardName(string definitionId) => definitionId switch
     {
-        Card.Lookout => T("Lookout", "Дозорный"),
-        Card.Porter => T("Porter", "Носильщик"),
-        Card.Beacon => T("Beacon", "Маяк"),
-        _ => card.ToString()
+        "fixture/lookout" => T("Lookout", "Дозорный"),
+        "fixture/porter" => T("Porter", "Носильщик"),
+        "fixture/beacon" => T("Beacon", "Маяк"),
+        _ => definitionId
     };
 
     private string Availability(SideView side) => side.LeaderAvailable ? T("ready", "готов") : T("spent", "использован");
     private string T(string english, string localized) => russian ? localized : english;
-
-    private static bool IsConnectionError(Exception error) =>
-        error is IOException or SocketException or OperationCanceledException;
 
     private static Label AddLabel(Container parent, string text, int size = 15)
     {
@@ -384,28 +485,31 @@ public partial class Board : Control
         return button;
     }
 
-    private async void RunSmoke(bool twoClients)
+    private async void RunSmoke(bool twoClients, string addressText)
     {
         try
         {
+            var address = string.IsNullOrEmpty(addressText) ? IPAddress.Loopback : IPAddress.Parse(addressText);
             await using var first = new MatchSession();
             await using var second = new MatchSession();
-            await first.OpenAsync(0, host: true, withBot: !twoClients);
+            await first.OpenAsync(0, host: true, withBot: !twoClients, address);
             if (twoClients)
-                await second.OpenAsync(first.LocalPort, host: false, withBot: false);
+                await second.OpenAsync(first.LocalEndpoint.Port, host: false, withBot: false,
+                    first.LocalEndpoint.Address, first.GuestInvitation);
 
             for (int attempt = 0; attempt < 180; attempt++)
             {
                 var response = await first.ViewAsync();
-                PlayerView? own = response.View;
+                PlayerView? own = response.View?.State;
                 if (own is not null)
                 {
+                    roomView = response.View;
                     ShowMatch(own);
                     if (own.Outcome != Outcome.InProgress)
                     {
                         if (twoClients)
                         {
-                            var opponent = (await second.ViewAsync()).View;
+                            var opponent = (await second.ViewAsync()).View?.State;
                             if (opponent is null || opponent.Revision != own.Revision || opponent.Outcome != own.Outcome)
                                 throw new InvalidOperationException("Seats did not observe the same result.");
                         }
@@ -415,7 +519,7 @@ public partial class Board : Control
                     }
 
                     if (twoClients && own.Turn != own.Seat)
-                        await SmokePlayAsync(second, (await second.ViewAsync()).View);
+                        await SmokePlayAsync(second, (await second.ViewAsync()).View?.State);
                     else
                         await SmokePlayAsync(first, own);
                 }
