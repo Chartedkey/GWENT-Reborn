@@ -78,11 +78,14 @@ def check_packaged_backend(root, python):
                         log.seek(0)
                         raise RuntimeError(f"Packaged backend stopped: {log.read()}")
                     try:
-                        with socket.create_connection(("127.0.0.1", 8443), 0.3) as sock:
-                            with local_tls.wrap_socket(sock, server_hostname="127.0.0.1"):
-                                break
-                    except ConnectionRefusedError:
+                        sock = socket.create_connection(("127.0.0.1", 8443), 0.5)
+                    except (ConnectionRefusedError, TimeoutError):
                         time.sleep(0.1)
+                        continue
+                    with sock:
+                        sock.settimeout(4)
+                        with local_tls.wrap_socket(sock, server_hostname="127.0.0.1"):
+                            break
                 else:
                     raise RuntimeError("Packaged backend did not start.")
                 if not (data / "gwent.db").is_file() or set(tcp_listeners({backend.pid})) != {"127.0.0.1"}:
