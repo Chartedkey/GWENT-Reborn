@@ -6,6 +6,9 @@ public static class PackageIntegrity
 {
     public static int Verify(string directory)
     {
+        var actual = ClientStore.Enumerate(directory)
+            .Select(path => Path.GetRelativePath(directory, path).Replace('\\', '/'))
+            .Where(path => path != "SHA256SUMS");
         var count = 0;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in File.ReadLines(Path.Combine(directory, "SHA256SUMS")))
@@ -23,9 +26,6 @@ public static class PackageIntegrity
         }
         if (!seen.Contains("GWENT-Reborn.exe") || !seen.Contains("GWENT-Reborn.dll") || !seen.Contains("Core.dll"))
             throw new InvalidDataException("Package manifest is incomplete.");
-        var actual = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-            .Select(path => Path.GetRelativePath(directory, path).Replace('\\', '/'))
-            .Where(path => path != "SHA256SUMS");
         if (!seen.SetEquals(actual))
             throw new InvalidDataException("Package file list changed.");
         return count;

@@ -139,7 +139,7 @@ public sealed class ClientStore(string root)
             throw new IOException($"Directory missing or redirected: {path}");
     }
 
-    private static IEnumerable<string> Enumerate(string directory)
+    internal static IEnumerable<string> Enumerate(string directory)
     {
         CheckDirectory(directory);
         foreach (var path in Directory.EnumerateFileSystemEntries(directory))
