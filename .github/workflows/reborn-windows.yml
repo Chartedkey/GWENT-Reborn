@@ -1,0 +1,50 @@
+name: Reborn Windows launcher
+on:
+  push:
+    branches: [feat/005-windows-launcher]
+    paths: ['windows/**', '.github/workflows/reborn-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Test importer, rollback, removal and loopback TLS
+        run: dotnet run --project Tests/Tests.csproj -c Release
+      - name: Publish self-contained Windows x64 launcher
+        run: ./tools/Publish.ps1
+      - name: Verify package and exercise the executable
+        run: |
+          $zip = Resolve-Path artifacts/GWENT-Reborn-Windows-x64.zip
+          $expected = ((Get-Content "$zip.sha256").Trim() -split ' ')[0]
+          if ((Get-FileHash $zip).Hash -ne $expected) { throw 'ZIP SHA-256 mismatch.' }
+          Expand-Archive $zip -DestinationPath smoke
+          $exe = Resolve-Path smoke/GWENT-Reborn.exe
+          foreach ($check in '--tls-self-test','--gui-self-test') {
+            $process = Start-Process $exe -ArgumentList $check -PassThru
+            if (!$process.WaitForExit(45000)) {
+              $process.Kill()
+              throw "Launcher exceeded time limit for $check."
+            }
+            if ($process.ExitCode -ne 0) { throw "Launcher failed $check." }
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: GWENT-Reborn-Windows-x64
+          path: |
+            windows/artifacts/GWENT-Reborn-Windows-x64.zip
+            windows/artifacts/GWENT-Reborn-Windows-x64.zip.sha256

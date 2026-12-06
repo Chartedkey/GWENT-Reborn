@@ -1,0 +1,41 @@
+param([string]$Destination = (Join-Path $PSScriptRoot '../artifacts'))
+$ErrorActionPreference = 'Stop'
+Push-Location (Join-Path $PSScriptRoot '..')
+$cache = Join-Path ([System.IO.Path]::GetTempPath()) ('reborn-' + [guid]::NewGuid())
+$oldCache = $env:NUGET_PACKAGES
+try {
+  $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+  $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+  $env:NUGET_PACKAGES = $cache
+  $bundle = Join-Path $Destination 'GWENT-Reborn-Windows-x64'
+  if (Test-Path $bundle) { throw 'Choose an empty output directory.' }
+  New-Item -ItemType Directory -Force $bundle | Out-Null
+  dotnet publish Launcher/Launcher.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:DebugType=None -o $bundle
+  if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
+  Copy-Item README.md, security/dependencies.json $bundle
+  $licenses = New-Item -ItemType Directory -Path (Join-Path $bundle 'licenses')
+  Get-ChildItem -LiteralPath $cache -Recurse -File |
+    Where-Object { $_.Name -match '^(LICENSE(\.TXT)?|THIRD-PARTY-NOTICES\.TXT)$' } |
+    ForEach-Object {
+      $licenseName = "$($_.Directory.Parent.Name)-$($_.Name)"
+      Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $licenses.FullName $licenseName)
+    }
+  Get-ChildItem -LiteralPath $cache -Recurse -Filter *.nupkg | Sort-Object Name |
+    ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $($_.Name)" } |
+    Set-Content -Encoding ascii (Join-Path $bundle 'BUILD-PACKAGES.sha256')
+  Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName |
+    ForEach-Object {
+      $relative = [IO.Path]::GetRelativePath($bundle, $_.FullName).Replace('\', '/')
+      "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $relative"
+    } |
+    Set-Content -Encoding ascii (Join-Path $bundle 'SHA256SUMS')
+  $zip = Join-Path $Destination 'GWENT-Reborn-Windows-x64.zip'
+  Compress-Archive -Path "$bundle/*" -DestinationPath $zip
+  "$((Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant())  GWENT-Reborn-Windows-x64.zip" |
+    Set-Content -Encoding ascii "$zip.sha256"
+}
+finally {
+  $env:NUGET_PACKAGES = $oldCache
+  if (Test-Path $cache) { Remove-Item -LiteralPath $cache -Recurse -Force }
+  Pop-Location
+}

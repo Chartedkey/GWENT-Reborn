@@ -1,0 +1,214 @@
+using System.Text.Json;
+using Reborn;
+
+internal sealed class LauncherForm : Form
+{
+    private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true);
+
+    private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "GWENT-Reborn");
+    private readonly ClientStore store;
+    private readonly ComboBox difficulty = Picker("Easy", "Normal", "Hard", "Impossible");
+    private readonly ComboBox deck = Picker("Historical roster", "Practice roster");
+    private readonly ComboBox language = Picker("Русский", "English");
+    private readonly CheckBox windowed = new() { AutoSize = true };
+    private readonly Label status = new() { AutoSize = true, ForeColor = Color.Gainsboro };
+    private readonly TableLayoutPanel table = new() { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new(24),
+        AutoScroll = true };
+    private bool busy;
+    private bool loading;
+    private Preferences preferences;
+
+    public LauncherForm()
+    {
+        store = new ClientStore(Path.Combine(root, "installation"));
+        preferences = LoadPreferences();
+        Text = "GWENT: Reborn";
+        ClientSize = new(610, 610);
+        MinimumSize = new(530, 580);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(26, 30, 35);
+        ForeColor = Color.WhiteSmoke;
+        Font = new("Segoe UI", 10);
+        Controls.Add(table);
+        Build();
+        FormClosing += (_, e) => { if (busy) e.Cancel = true; };
+    }
+
+    private string T(string ru, string en) => preferences.Russian ? ru : en;
+    private string PreferencesPath => Path.Combine(root, "preferences.json");
+
+    private void Build()
+    {
+        loading = true;
+        table.SuspendLayout();
+        var previous = table.Controls.Cast<Control>().ToArray();
+        table.Controls.Clear();
+        foreach (var control in previous)
+            if (control != status && control != difficulty && control != deck && control != language && control != windowed)
+                control.Dispose();
+
+        table.Controls.Add(new Label { Text = "GWENT: Reborn", AutoSize = true,
+            Font = new(Font.FontFamily, 27, FontStyle.Bold), ForeColor = Color.FromArgb(237, 199, 116) });
+        table.Controls.Add(new Label { Text = T("Сервер остановлен. Доступна подготовка клиента.", "Server stopped. Client preparation is available."), AutoSize = true });
+        table.Controls.Add(status);
+        AddButton("Играть", "Play", () => MessageBox.Show(this,
+            T("Игровой запуск заблокирован до проверки исправления Unity и полного автономного комплекта.",
+                "Game launch is blocked pending verification of the Unity fix and the complete offline runtime."), Text));
+        AddButton("Импортировать архив клиента", "Import client archive", Import);
+        AddButton("Проверить целостность", "Verify integrity", () => Perform(() =>
+            T($"Проверено файлов: {store.Verify()}.", $"Files verified: {store.Verify()}.")));
+        AddButton("Диагностика локального TLS", "Local TLS diagnostics", Diagnose);
+        AddButton("Восстановить предыдущую копию", "Restore previous copy", () => Perform(() =>
+        {
+            store.Restore();
+            return T("Копия восстановлена.", "Client copy restored.");
+        }));
+        AddButton("История матчей", "Match history", ShowHistory);
+        table.Controls.Add(new Label { Text = T("Сложность ИИ", "AI difficulty"), AutoSize = true });
+        table.Controls.Add(difficulty);
+        table.Controls.Add(new Label { Text = T("Колоды ИИ", "AI deck selection"), AutoSize = true });
+        deck.Items.Clear();
+        deck.Items.AddRange([T("Историческая библиотека", "Historical roster"), T("Тренировочная библиотека", "Practice roster")]);
+        table.Controls.Add(deck);
+        windowed.Text = T("Оконный режим", "Windowed mode");
+        table.Controls.Add(windowed);
+        table.Controls.Add(language);
+        AddButton("Удалить рабочую копию и ярлык", "Remove working copy and shortcut", Remove);
+        AddButton("Выход", "Exit", Close);
+
+        difficulty.SelectedIndexChanged -= SavePreferences;
+        deck.SelectedIndexChanged -= SavePreferences;
+        windowed.CheckedChanged -= SavePreferences;
+        language.SelectedIndexChanged -= ChangeLanguage;
+        difficulty.SelectedIndex = Math.Clamp(preferences.Difficulty, 0, 3);
+        deck.SelectedIndex = Math.Clamp(preferences.Deck, 0, 1);
+        windowed.Checked = preferences.Windowed;
+        language.SelectedIndex = preferences.Russian ? 0 : 1;
+        difficulty.SelectedIndexChanged += SavePreferences;
+        deck.SelectedIndexChanged += SavePreferences;
+        windowed.CheckedChanged += SavePreferences;
+        language.SelectedIndexChanged += ChangeLanguage;
+        status.Text = T("Приложение готово к диагностике.", "Diagnostics available.");
+        table.ResumeLayout();
+        loading = false;
+    }
+
+    private static ComboBox Picker(params string[] values)
+    {
+        var picker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        picker.Items.AddRange(values);
+        return picker;
+    }
+
+    private void AddButton(string ru, string en, Action action)
+    {
+        var button = new Button { Text = T(ru, en), AutoSize = true, ForeColor = Color.WhiteSmoke,
+            BackColor = Color.FromArgb(46, 53, 61), FlatStyle = FlatStyle.Flat };
+        button.Click += (_, _) => action();
+        table.Controls.Add(button);
+    }
+
+    private void Import()
+    {
+        using var picker = new OpenFileDialog { Filter = "ZIP (*.zip)|*.zip", CheckFileExists = true };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        var path = picker.FileName;
+        Perform(() =>
+        {
+            store.Import(path);
+            try { Shortcut.Create(); }
+            catch (Exception error)
+            {
+                Log(error);
+                return T("Клиент импортирован. Ярлык не создан.", "Client imported. Shortcut creation failed.");
+            }
+            return T("Клиент импортирован. Исходный ZIP сохранён.", "Client imported. Original ZIP preserved.");
+        });
+    }
+
+    private async void Perform(Func<string> action)
+    {
+        if (busy) return;
+        busy = true;
+        table.Enabled = false;
+        status.Text = T("Проверка…", "Working…");
+        try { status.Text = await Task.Run(action); }
+        catch (Exception error)
+        {
+            Log(error);
+            status.Text = T("Операция завершилась ошибкой. См. журнал.", "Operation failed. See the local log.");
+            MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { table.Enabled = true; busy = false; }
+    }
+
+    private void Diagnose() => Perform(() =>
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        LoopbackDiagnostic.CheckAsync(timeout.Token).GetAwaiter().GetResult();
+        return T("TLS: ожидаемый сертификат принят, посторонний отклонён.",
+            "TLS: expected certificate accepted, unexpected certificate rejected.");
+    });
+
+    private void ShowHistory()
+    {
+        var path = Path.Combine(root, "userdata", "human-games");
+        var games = Directory.Exists(path)
+            ? Directory.EnumerateFiles(path, "*.json").Select(Path.GetFileNameWithoutExtension)
+                .OrderDescending(StringComparer.Ordinal).Take(20).ToArray()
+            : [];
+        MessageBox.Show(this, games.Length == 0 ? T("Локальных записей пока нет.", "No local match records yet.")
+            : string.Join(Environment.NewLine, games), T("История матчей", "Match history"));
+    }
+
+    private void Remove()
+    {
+        if (MessageBox.Show(this, T("Удалить рабочую копию и резерв клиента? История и настройки сохранятся.",
+                "Remove the working copy and client backup? Match history and preferences will be preserved."),
+            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        Perform(() =>
+        {
+            store.RemoveClient();
+            Shortcut.Remove();
+            return T("Рабочая копия удалена.", "Working copy removed.");
+        });
+    }
+
+    private Preferences LoadPreferences()
+    {
+        try { return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(PreferencesPath)) ?? new(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return new(); }
+    }
+
+    private void SavePreferences(object? sender, EventArgs e)
+    {
+        if (loading) return;
+        preferences = new(language.SelectedIndex == 0, difficulty.SelectedIndex, deck.SelectedIndex, windowed.Checked);
+        try
+        {
+            Directory.CreateDirectory(root);
+            var pending = PreferencesPath + ".tmp";
+            File.WriteAllText(pending, JsonSerializer.Serialize(preferences));
+            File.Move(pending, PreferencesPath, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log(error); }
+    }
+
+    private void ChangeLanguage(object? sender, EventArgs e)
+    {
+        if (loading) return;
+        SavePreferences(sender, e);
+        Build();
+    }
+
+    private void Log(Exception error)
+    {
+        try
+        {
+            Directory.CreateDirectory(root);
+            File.AppendAllText(Path.Combine(root, "launcher.log"), $"{DateTimeOffset.UtcNow:O} {error}{Environment.NewLine}");
+        }
+        catch (Exception logError) when (logError is IOException or UnauthorizedAccessException) { }
+    }
+}

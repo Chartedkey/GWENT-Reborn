@@ -1,0 +1,87 @@
+using System.IO.Compression;
+using Reborn;
+
+var root = Path.Combine(Path.GetTempPath(), "reborn-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(root);
+try
+{
+    var userFile = Path.Combine(root, "match.json");
+    File.WriteAllText(userFile, "{}");
+    var store = new ClientStore(Path.Combine(root, "managed"));
+    var first = Archive("one.zip", "original");
+    var second = Archive("two.zip", "replacement");
+    var traversal = Archive("unsafe.zip", "unsafe", "../unexpected");
+    var absolute = Archive("absolute.zip", "unsafe", "/unexpected");
+    var device = Archive("device.zip", "unsafe", "NUL.txt");
+
+    Expect<InvalidDataException>(() => store.Import(first.Path, "wrong", first.Game));
+    Expect<InvalidDataException>(() => store.Import(first.Path, first.Hash, "wrong"));
+    foreach (var bad in new[] { traversal, absolute, device })
+        Expect<InvalidDataException>(() => Add(bad));
+    Add(first);
+    Require(store.Verify() == 2, "valid archive import");
+    Require(Digest(first.Path) == first.Hash, "source archive preserved");
+    File.WriteAllText(Path.Combine(store.Current, "Gwent.exe"), "changed");
+    Expect<InvalidDataException>(() => store.Verify());
+    File.WriteAllText(Path.Combine(store.Current, "Gwent.exe"), "original");
+    File.Delete(Path.Combine(store.Current, "Gwent_Data", "settings"));
+    Expect<InvalidDataException>(() => store.Verify());
+    File.WriteAllText(Path.Combine(store.Current, "Gwent_Data", "settings"), "data");
+    File.WriteAllText(Path.Combine(store.Current, "extra.dll"), "extra");
+    Expect<InvalidDataException>(() => store.Verify());
+    File.Delete(Path.Combine(store.Current, "extra.dll"));
+
+    Add(second);
+    Expect<IOException>(() => Add(first));
+    Require(File.ReadAllText(Path.Combine(store.Current, "Gwent.exe")) == "replacement", "failed reimport preserves client");
+    store.Restore();
+    Require(File.ReadAllText(Path.Combine(store.Current, "Gwent.exe")) == "original", "restore previous client");
+    Directory.Move(store.Current, Path.Combine(root, "managed", "client-backup"));
+    Require(store.Verify() == 2, "recovery after interrupted directory swap");
+    store.RemoveClient();
+    Require(!Directory.Exists(store.Current) && File.Exists(userFile) && File.Exists(first.Path), "remove preserves data and ZIP");
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    await LoopbackDiagnostic.CheckAsync(timeout.Token);
+    Console.WriteLine("PASS: archive validation, missing/extra/tampered files, recovery, removal and loopback TLS.");
+}
+finally
+{
+    Directory.Delete(root, true);
+}
+
+void Add((string Path, string Hash, string Game) archive) => storeImport(archive);
+void storeImport((string Path, string Hash, string Game) archive) =>
+    new ClientStore(Path.Combine(root, "managed")).Import(archive.Path, archive.Hash, archive.Game);
+
+(string Path, string Hash, string Game) Archive(string filename, string content, string? maliciousName = null)
+{
+    var path = Path.Combine(root, filename);
+    var gameFile = Path.Combine(root, "test-input");
+    File.WriteAllText(gameFile, content);
+    using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+    {
+        zip.CreateEntryFromFile(gameFile, "Gwent.exe");
+        var entry = zip.CreateEntry(maliciousName ?? "Gwent_Data/settings");
+        using var writer = new StreamWriter(entry.Open());
+        writer.Write("data");
+    }
+    return (path, Digest(path), Digest(gameFile));
+}
+
+static string Digest(string path)
+{
+    using var file = File.OpenRead(path);
+    return ClientStore.Hash(file);
+}
+
+static void Require(bool condition, string test)
+{
+    if (!condition) throw new Exception($"Failed: {test}");
+}
+
+static void Expect<T>(Action action) where T : Exception
+{
+    try { action(); }
+    catch (T) { return; }
+    throw new Exception($"Expected {typeof(T).Name}");
+}

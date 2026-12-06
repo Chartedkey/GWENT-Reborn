@@ -1,0 +1,204 @@
+diff --git a/scripts/windows_paths.py b/scripts/windows_paths.py
+index d4cb53c..a66c99b 100644
+--- a/scripts/windows_paths.py
++++ b/scripts/windows_paths.py
+@@ -21,13 +21,13 @@ SESSION_NET = DIST / "session_net.dll"
+ PLUGIN = DIST / "GwentSessionNet.dll"
+ 
+ # Pinned downloads. MelonLoader: the release asset scripts/setup.sh pins.
+-# nginx: nginx.org's Windows build; the hash is of the zip whose PGP signature
+-# (nginx-1.30.5.zip.asc) verified against nginx.org's signing keys on 2026-10-12.
++# nginx: Windows ZIP verified with the upstream signing key
++# D6786CE303D9A9022998DC6CC8464D549AF75C0A.
+ MELONLOADER_URL = "https://github.com/LavaGang/MelonLoader/releases/download/v0.5.7/MelonLoader.x64.zip"
+ MELONLOADER_SHA256 = "147d79e2d61ffd4d1da2811162478d3e22764bc2c5c93fa2c7f0e47dc792b4d0"
+-NGINX_VERSION = "1.30.5"
++NGINX_VERSION = "1.30.8"
+ NGINX_URL = f"https://nginx.org/download/nginx-{NGINX_VERSION}.zip"
+-NGINX_SHA256 = "e5afe28b6a50bec92c478bfe1a4d3758206b80fb77159277bc5c4e88955c2a35"
++NGINX_SHA256 = "ccd0c03ff665d4534e6595e455624ededc9eeb11a81a6a128920fcc928be1151"
+ NGINX_DIR = LOCAL / f"nginx-{NGINX_VERSION}-windows"
+ NGINX = NGINX_DIR / "nginx.exe"
+ GWENT_EXE_SHA256 = "bacc0d9774640213f698ae0400023041f8df5aba753ea595fa3b449206198231"
+diff --git a/scripts/windows_play.py b/scripts/windows_play.py
+index b3aa99a..e65da11 100644
+--- a/scripts/windows_play.py
++++ b/scripts/windows_play.py
+@@ -1,27 +1,11 @@
+ #!/usr/bin/env python3
+ """Play Practice against the AI on Windows, natively.
+ 
+-    scripts\\setup.cmd [--client DIR] [--trust-cert | --untrust-cert]   once, and after an update
+-    scripts\\run-local.cmd [--windowed] [--username NAME] [--workers N] [--stock-ai] [--smoke]
+-    scripts\\setup.cmd --uninstall        take everything back out of the client
+-
+-Setup writes only inside this folder and the client folder: pinned downloads
+-(MelonLoader, nginx, the workers' NuGet packages) in .local, the server's
+-data, a certificate of this install and the client's static responses in
+-.runtime, and MelonLoader, the mods, card data, decks and two settings files
+-in the client. A session starts the local server, nginx and the Galaxy
+-stand-in on 127.0.0.1 and the search workers, then the game; the game finds
+-the server through the GwentSessionNet plugin inside its own process, which
+-also accepts this install's certificate (by its SHA-256) for the routed GOG
+-names and keeps the game's own listeners on loopback. Nothing needs
+-administrator rights: no hosts file, no Windows service, no DNS, firewall or
+-certificate-store change.
+-
+---trust-cert is a fallback, off by default, for the case where the in-process
+-acceptance does not cover some client component: it adds this install's
+-certificate (an end-entity certificate, never an authority) to your user's
+-trusted roots, the only change to Windows setup can make; --untrust-cert and
+---uninstall remove it.
++    scripts\\setup.cmd [--client DIR | --uninstall]
++    scripts\\run-local.cmd [--smoke]
++
++Windows setup uses an installation-specific certificate. It never writes to
++Windows certificate stores. Start with a new runtime directory.
+ """
+ 
+ import argparse
+@@ -93,63 +77,6 @@ def venv_run(*arguments, **kwargs):
+     subprocess.run([str(paths.VENV_PYTHON), *map(str, arguments)], check=True, env=python_env(), cwd=ROOT, **kwargs)
+ 
+ 
+-def certutil(*arguments, runner=subprocess.run):
+-    return runner(["certutil", "-user", *arguments], capture_output=True, text=True)
+-
+-
+-def current_thumbprint():
+-    import selfsigned
+-    return selfsigned.thumbprint(selfsigned.pem_der((paths.CERTS / "fake.crt").read_text(encoding="ascii")))
+-
+-
+-def trust_certificate(state, runner=subprocess.run):
+-    """Adds this install's certificate to the user's Root store (Windows asks
+-    you to confirm) and records its thumbprint for --untrust-cert. A
+-    certificate of this install trusted before is removed; when that fails it
+-    is kept in the state's "stale_trusted", which --untrust-cert and
+-    --uninstall try again, and the new one is trusted all the same."""
+-    import selfsigned
+-    cert = selfsigned.pem_der((paths.CERTS / "fake.crt").read_text(encoding="ascii"))
+-    if not selfsigned.is_ours(cert):
+-        raise SystemExit("refusing to trust a certificate this setup did not make")
+-    result = certutil("-addstore", "Root", str(paths.CERTS / "fake.crt"), runner=runner)
+-    if result.returncode:
+-        raise SystemExit(f"certutil -user -addstore failed: {result.stdout}{result.stderr}")
+-    previous = state.get("trusted")
+-    state["trusted"] = selfsigned.thumbprint(cert)
+-    say(f"  trusted for your user: {state['trusted']} (scripts\\setup.cmd --untrust-cert removes it)")
+-    if previous and previous != state["trusted"]:
+-        state.setdefault("stale_trusted", []).append(previous)
+-    remove_stale(state, runner)
+-
+-
+-def delete_trusted(thumbprint, runner):
+-    result = certutil("-delstore", "Root", thumbprint, runner=runner)
+-    if result.returncode:
+-        say(f"  certutil -user -delstore Root {thumbprint} failed; remove it in certmgr.msc "
+-            f"(Trusted Root Certification Authorities, \"Gwent AI local server\"): {result.stdout}{result.stderr}")
+-        return False
+-    say(f"  removed {thumbprint} from your user's trusted roots")
+-    return True
+-
+-
+-def remove_stale(state, runner=subprocess.run):
+-    """Removes earlier certificates of this install from the user's roots;
+-    keeps the ones it could not remove for the next try."""
+-    stale = [thumbprint for thumbprint in state.pop("stale_trusted", []) if not delete_trusted(thumbprint, runner)]
+-    if stale:
+-        state["stale_trusted"] = stale
+-    return not stale
+-
+-
+-def untrust_certificate(state, runner=subprocess.run):
+-    """Removes this install's trusted certificates; True when none is left."""
+-    thumbprint = state.pop("trusted", None)
+-    if thumbprint and not delete_trusted(thumbprint, runner):
+-        state["trusted"] = thumbprint
+-    return remove_stale(state, runner) and "trusted" not in state
+-
+-
+ DOTNET_MISSING = ("The .NET 10 runtime is needed: the AI's search workers and setup's deck check run on it. "
+                   "Install it with\n    winget install Microsoft.DotNet.Runtime.10\n"
+                   "then open a new window and run scripts\\setup.cmd again.")
+@@ -198,16 +125,12 @@ def setup(args):
+     step("Client")
+     CLIENT = choose_client(args.client, state)
+     state["client"] = str(CLIENT)
+-    if sha256(CLIENT / "Gwent.exe") == paths.GWENT_EXE_SHA256:
+-        say(f"  {CLIENT}: Gwent.exe is 0.9.24.3.432")
+-    else:
+-        say(f"  warning: {CLIENT}\\Gwent.exe is not the 0.9.24.3.432 build this project uses")
+     if args.uninstall:
+         return uninstall(state)
+-    if args.untrust_cert:
+-        untrust_certificate(state)
+-        paths.save_state(state)
+-        return
++    if state.get("trusted") or state.get("stale_trusted"):
++        raise SystemExit("Previous trust settings found. Use an isolated fresh runtime directory.")
++    if sha256(CLIENT / "Gwent.exe") != paths.GWENT_EXE_SHA256:
++        raise SystemExit("Gwent.exe hash mismatch.")
+ 
+     step("Prerequisites")
+     problem = supported_python()
+@@ -280,14 +203,8 @@ def setup(args):
+     import selfsigned
+     if selfsigned.ensure(paths.CERTS):
+         say("  made this install's certificate (.runtime\\certs)")
+-        if state.get("trusted"):
+-            args.trust_cert = True  # the new one replaces the trusted old one
+     else:
+         say("  have this install's certificate")
+-    if args.trust_cert and state.get("trusted") != current_thumbprint():
+-        trust_certificate(state)
+-    elif state.get("stale_trusted"):
+-        remove_stale(state)
+     paths.save_state(state)
+     venv_run(ROOT / "server" / "deploy" / "setup_local_server.py", CLIENT, "--data-dir", paths.SERVER_DATA, "--managed")
+     import server_static
+@@ -358,10 +275,9 @@ def install_client_files(state, client, loader_zip, dist=None, plugin=None, sett
+ 
+ def uninstall(state, settings_source=None):
+     """Removes what setup added to the client and puts back the files it
+-    replaced; removes the trusted certificate. What the client held before
++    replaced. What the client held before
+     setup stays."""
+     step("Uninstall")
+-    untrust_certificate(state)
+     settings_source = Path(settings_source or ROOT / "server" / "settings")
+     key = str(Path(CLIENT).resolve())
+     record = state.get("installs", {}).get(key)
+@@ -449,14 +365,8 @@ def main(argv=None):
+     sub = parser.add_subparsers(dest="command", required=True)
+     setup_parser = sub.add_parser("setup", help="prepare this folder and the client (run once, and after updates)")
+     setup_parser.add_argument("--client", help="the Gwent 0.9.24.3.432 folder (default: ..\\client, then the last one)")
+-    trust = setup_parser.add_mutually_exclusive_group()
+-    trust.add_argument("--trust-cert", action="store_true",
+-                       help="fallback, not needed normally: add this install's certificate to your "
+-                            "user's trusted roots")
+-    trust.add_argument("--untrust-cert", action="store_true", help="remove it again")
+-    trust.add_argument("--uninstall", action="store_true",
+-                       help="remove what setup added to the client, put back the settings files it replaced, "
+-                            "and remove any trusted certificate")
++    setup_parser.add_argument("--uninstall", action="store_true",
++                              help="restore the client settings saved by setup")
+     setup_parser.set_defaults(func=setup)
+     run_parser = sub.add_parser("run", help="play a session")
+     run_parser.add_argument("--smoke", action="store_true",
+diff --git a/scripts/windows_session.py b/scripts/windows_session.py
+index 2778205..c762f5d 100644
+--- a/scripts/windows_session.py
++++ b/scripts/windows_session.py
+@@ -93,6 +93,11 @@ def nginx_conf(template, nginx_root, html, certs, https_port=443):
+         "listen 443 ssl;": f"listen 127.0.0.1:{https_port} ssl;",
+         "conf/fake.crt": quoted(certs, "fake.crt"),
+         "conf/fake.key": quoted(certs, "fake.key"),
++        "proxy_ssl_verify off;": (
++            "proxy_ssl_verify on; proxy_ssl_server_name on; "
++            "proxy_ssl_name localhost; proxy_ssl_verify_depth 1; "
++            f"proxy_ssl_trusted_certificate {quoted(certs, 'fake.crt')};"
++        ),
+         "error_log  logs/error.log": "error_log  "
+         + quoted(nginx_root, "logs", "error.log"),
+         "pid        logs/nginx.pid": "pid        "
