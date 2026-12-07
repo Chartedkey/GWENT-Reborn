@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
+using GwentGameplay;
 using GwentUnity.Audio;
 using HarmonyLib;
 using MelonLoader;
@@ -21,6 +22,9 @@ namespace RebornVoice
         private const int MaxLines = 32;
         private const int MaxPack = 8 * 1024 * 1024;
         private static volatile Dictionary<string, AudioDataWrapper> clips;
+        [ThreadStatic] private static int currentCard;
+        private static readonly HashSet<int> pilotCards = new HashSet<int>
+            {112101, 131101, 142103, 162101, 200159, 200162, 200165, 200169};
         private static readonly HashSet<string> allowed = new HashSet<string>(StringComparer.Ordinal)
         {
             "CIRI_CIRILLA_01040512", "CIRI_CIRILLA_01040548", "CIRI_Q111_00536478", "CIRI_Q310_00579530",
@@ -43,8 +47,13 @@ namespace RebornVoice
                 var method = AccessTools.DeclaredMethod(typeof(VoiceStreamer), "GetStreamAudioData",
                     new[] {typeof(string), typeof(bool)});
                 var prefix = AccessTools.DeclaredMethod(typeof(NativeVoiceProbe), "UseLocalVoice");
-                if (method == null || prefix == null) return;
-                new HarmonyLib.Harmony("gwent.reborn.private.voice.pilot").Patch(method, prefix: new HarmonyMethod(prefix));
+                var trigger = AccessTools.DeclaredMethod(typeof(CardVoiceManager), "TriggerVoiceover", new[] {typeof(Card)});
+                var enter = AccessTools.DeclaredMethod(typeof(NativeVoiceProbe), "EnterCard");
+                var exit = AccessTools.DeclaredMethod(typeof(NativeVoiceProbe), "ExitCard");
+                if (method == null || prefix == null || trigger == null || enter == null || exit == null) return;
+                var harmony = new HarmonyLib.Harmony("gwent.reborn.private.voice.pilot");
+                harmony.Patch(method, prefix: new HarmonyMethod(prefix));
+                harmony.Patch(trigger, prefix: new HarmonyMethod(enter), finalizer: new HarmonyMethod(exit));
                 ThreadPool.QueueUserWorkItem(_ => Preload(folder));
             }
             catch (Exception error) { LoggerInstance.Warning("Pilot unavailable: " + error.GetType().Name); }
@@ -97,10 +106,22 @@ namespace RebornVoice
             LoggerInstance.Msg("Native pilot cached " + loaded.Count + " candidate clips.");
         }
 
+        private static void EnterCard(Card card, out int __state)
+        {
+            __state = currentCard;
+            currentCard = card == null ? 0 : card.Template.Id;
+        }
+
+        private static Exception ExitCard(Exception __exception, int __state)
+        {
+            currentCard = __state;
+            return __exception;
+        }
+
         private static bool UseLocalVoice(string key, ref AudioDataWrapper __result)
         {
             var ready = clips;
-            if (ready == null || key == null ||
+            if (ready == null || !pilotCards.Contains(currentCard) || key == null ||
                 !key.StartsWith(CardVoicePath,StringComparison.OrdinalIgnoreCase)) return true;
             AudioDataWrapper clip;
             if (!ready.TryGetValue(key.Substring(CardVoicePath.Length),out clip)) return true;
