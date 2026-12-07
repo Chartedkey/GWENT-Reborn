@@ -14,6 +14,14 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
   python tools/BuildRuntime.py (Join-Path $bundle 'runtime')
   if ($LASTEXITCODE -ne 0) { throw 'Offline runtime assembly failed.' }
+  $dist = Join-Path $bundle 'runtime/ai/dist'
+  $cecilZip = (Resolve-Path (Join-Path $bundle 'runtime/ai/.local/downloads/nuget/mono.cecil.0.11.6.nupkg')).Path
+  $cecilHash = 'd2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5'
+  if ((Get-FileHash $cecilZip).Hash -ne $cecilHash) { throw 'Mono.Cecil SHA-256 mismatch.' }
+  $cecilDir = Join-Path $cache 'ai-cecil'
+  [IO.Compression.ZipFile]::ExtractToDirectory($cecilZip, $cecilDir)
+  dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- $dist 054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26
+  if ($LASTEXITCODE -ne 0) { throw 'Gwent AI definition compatibility patch failed.' }
   ./tools/BuildSessionNet.ps1 $bundle
   Copy-Item README.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')

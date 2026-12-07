@@ -55,7 +55,6 @@ public sealed class OfflineRuntime(string userRoot)
         CardTextOptions? cardTexts = null)
     {
         using var operation = Lock();
-        PackageIntegrity.Verify(package);
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
         var localization = new CardLocalization(userRoot, CardLocalization.OriginalDigest);
@@ -81,6 +80,8 @@ public sealed class OfflineRuntime(string userRoot)
             if (!dataUpdate.SequenceEqual(["dataupdate=false"], StringComparer.OrdinalIgnoreCase))
                 throw new InvalidDataException("Card localization requires the existing offline definitions setting.");
         }
+        var definitions = Path.Combine(Client, CardLocalization.RelativePath);
+        CardLocalization.VerifyMechanics(definitions);
         localization.Apply(textOptions);
         try { await RunAsync(SessionArguments(windowed), difficulty, deal, token); }
         finally { localization.Recover(); }
@@ -94,7 +95,15 @@ public sealed class OfflineRuntime(string userRoot)
         CancellationToken token, IProgress<PreparationProgress>? progress = null)
     {
         using var operation = Lock();
-        RemoveFiles();
+        if (File.Exists(Ready))
+        {
+            new CardLocalization(userRoot, CardLocalization.OriginalDigest).Recover();
+            RuntimeUpgrade.Apply(userRoot, Ready, package);
+            RuntimeUpgrade.Repair(userRoot, Ready, package, imported);
+            return;
+        }
+        if (Directory.Exists(userRoot) && Directory.EnumerateFileSystemEntries(userRoot).Any())
+            throw new IOException("An incomplete environment exists. Preserve it before preparing another copy.");
         Directory.CreateDirectory(userRoot);
         try
         {

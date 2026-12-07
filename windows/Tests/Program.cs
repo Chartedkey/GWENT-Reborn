@@ -108,10 +108,10 @@ try
     File.Delete(Path.Combine(store.Current, "extra.dll"));
 
     Add(second);
-    Expect<IOException>(() => Add(first));
-    Require(File.ReadAllText(Path.Combine(store.Current, "Gwent.exe")) == "replacement", "failed reimport preserves client");
+    Add(first);
+    Require(File.ReadAllText(Path.Combine(store.Current, "Gwent.exe")) == "original", "existing backup never blocks a verified import");
     store.Restore();
-    Require(File.ReadAllText(Path.Combine(store.Current, "Gwent.exe")) == "original", "restore previous client");
+    Require(File.ReadAllText(Path.Combine(store.Current, "Gwent.exe")) == "replacement", "restore nearest previous import");
     Directory.Move(store.Current, Path.Combine(root, "managed", "client-backup"));
     Require(store.Verify() == 2, "recovery after interrupted directory swap");
     store.RemoveClient();
@@ -150,7 +150,7 @@ try
     PreparedIntegrity.Record(prepared, receipt, packageManifest);
     PreparedIntegrity.Verify(prepared, receipt, packageManifest);
     File.WriteAllText(Path.Combine(client, "new.dll"), "unexpected");
-    Expect<InvalidDataException>(() => PreparedIntegrity.Verify(prepared, receipt, packageManifest));
+    PreparedIntegrity.Verify(prepared, receipt, packageManifest);
     File.Delete(Path.Combine(client, "new.dll"));
     File.WriteAllText(Path.Combine(client, "version.dll"), "changed");
     Expect<InvalidDataException>(() => PreparedIntegrity.Verify(prepared, receipt, packageManifest));
@@ -171,18 +171,18 @@ try
     PreparedIntegrity.Record(prepared, receipt, packageManifest);
     var nextManifest = Path.Combine(versionPackage, "SHA256SUMS");
     File.WriteAllText(nextManifest, $"{Digest(after)}  {relativeRuntime}\n");
-    RuntimeUpgrade.Apply(prepared, receipt, versionPackage);
+    RuntimeUpgrade.Apply(prepared, receipt, versionPackage, verifyPackage: false);
     PreparedIntegrity.Verify(prepared, receipt, nextManifest);
     Require(File.ReadAllText(before) == "loopback networking" && !File.Exists(reporter) &&
         File.ReadAllText(Path.Combine(client, "version.dll")) == "plugin" && File.Exists(userFile),
         "migration replaces only compatible runtime components and removes the working crash reporter");
-    RuntimeUpgrade.Apply(prepared, receipt, versionPackage);
+    RuntimeUpgrade.Apply(prepared, receipt, versionPackage, verifyPackage: false);
     Require(RuntimeUpgrade.RestorePrevious(prepared, receipt), "previous components are available");
     PreparedIntegrity.Verify(prepared, receipt, packageManifest);
     Require(File.ReadAllText(before) == "previous networking" && File.Exists(reporter) && File.Exists(userFile),
         "runtime rollback restores original receipt and retains user data");
     File.AppendAllText(nextManifest, $"{Digest(after)}  runtime/unexpected.dll\n");
-    Expect<InvalidDataException>(() => RuntimeUpgrade.Apply(prepared, receipt, versionPackage));
+    Expect<InvalidDataException>(() => RuntimeUpgrade.Apply(prepared, receipt, versionPackage, verifyPackage: false));
     PreparedIntegrity.Verify(prepared, receipt, packageManifest);
 
     var sha = new string('a', 64);

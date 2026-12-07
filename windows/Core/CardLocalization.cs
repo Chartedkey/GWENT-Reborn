@@ -66,6 +66,31 @@ internal sealed class CardLocalization(string session, string expectedDigest)
             throw new InvalidDataException("Original card localization container failed SHA-256 verification.");
     }
 
+    private static readonly Dictionary<string, string> Mechanics = new()
+    {
+        ["Templates.xml"] = "33c487dc6069c531adef05c8e43144186cd447884dffb6aec1ec667e84be6e68",
+        ["Abilities.xml"] = "963f3954f5e12d0785ed69fd5d8cb755aef7d9cc2c4c761d3d83a3dc3136788e",
+        ["Categories.xml"] = "f6e9240b592f203a094c69eaf558877ebff856c54f7b1f70caa81a8a82839794",
+        ["Personalities.xml"] = "b48f650184f60f364dec99aa25186e6beb7f698c5915f5a919d8b94610b10991",
+        ["Summations.xml"] = "a39e54f4fb092698cefc43e9df2ba1524c307d3471e09f30a990997423aaf036",
+    };
+
+    internal static void VerifyMechanics(string container) => VerifyMechanics(container, Mechanics);
+
+    internal static void VerifyMechanics(string container, IReadOnlyDictionary<string,string> expected)
+    {
+        using var archive = ZipFile.OpenRead(container);
+        foreach (var (name, digest) in expected)
+        {
+            var entry = archive.Entries.SingleOrDefault(item => item.FullName == name);
+            if (entry is null || entry.Length > 10 * 1024 * 1024)
+                throw new InvalidDataException($"Missing or invalid gameplay definition: {name}");
+            using var stream = entry.Open();
+            if (ClientStore.Hash(stream) != digest)
+                throw new InvalidDataException($"Gameplay definitions incompatible with Gwent AI: {name}");
+        }
+    }
+
     internal static int Verify(string container)
     {
         if (UnityPatch.Digest(container) != OriginalDigest)

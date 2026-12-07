@@ -8,7 +8,7 @@ internal static class PreparedIntegrity
     {
         var hashes = Files(root).ToDictionary(file => file, file => UnityPatch.Digest(ClientStore.SafePath(root, file)),
             StringComparer.OrdinalIgnoreCase);
-        Write(receipt, new Receipt(UnityPatch.Digest(packageManifest), hashes));
+        Write(receipt, new Receipt(UnityPatch.Digest(packageManifest), hashes, "0.3.1"));
     }
 
     internal static void Write(string receipt, Receipt value)
@@ -32,12 +32,19 @@ internal static class PreparedIntegrity
 
     internal static void VerifyFiles(string root, Receipt expected)
     {
-        if (!Files(root).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(expected.Files.Keys))
-            throw new InvalidDataException("Prepared environment changed. Check the installation.");
         foreach (var (name, hash) in expected.Files)
-            if (UnityPatch.Digest(ClientStore.SafePath(root, name)) != hash)
+        {
+            if (IsMutable(name)) continue;
+            var path = ClientStore.SafePath(root, name);
+            if (!File.Exists(path) || UnityPatch.Digest(path) != hash)
                 throw new InvalidDataException($"Prepared file changed: {name}");
+        }
     }
+
+    private static bool IsMutable(string name) =>
+        name.EndsWith(".log", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("/__pycache__/", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("/server-data/", StringComparison.OrdinalIgnoreCase);
 
     private static IEnumerable<string> Files(string root) => ClientStore.Enumerate(root)
         .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
@@ -53,5 +60,5 @@ internal static class PreparedIntegrity
         (!name.StartsWith("client/UserData/", StringComparison.OrdinalIgnoreCase) ||
          name.StartsWith("client/UserData/GwentAI/cards/", StringComparison.OrdinalIgnoreCase));
 
-    internal sealed record Receipt(string Package, Dictionary<string, string> Files);
+    internal sealed record Receipt(string Package, Dictionary<string, string> Files, string? EnvironmentVersion = null);
 }

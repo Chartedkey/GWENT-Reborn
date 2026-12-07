@@ -9,6 +9,10 @@ internal static class RuntimeUpgrade
         "runtime/ai/platform/windows/session_net.c",
         "runtime/ai/dist/session_net.dll",
         "runtime/ai/scripts/windows_session.py",
+        "runtime/ai/dist/GwentAI.dll",
+        "runtime/ai/dist/host/GwentAI.dll",
+        "runtime/ai/dist/host-core/GwentAI.dll",
+        "client/Mods/GwentAI.dll",
     };
 
     private static readonly string[] CrashReporters = ["client/BsSndRpt.exe", "client/BsUnityCrashHandler.exe"];
@@ -27,14 +31,14 @@ internal static class RuntimeUpgrade
         }
     }
 
-    internal static void Apply(string root, string receipt, string package)
+    internal static void Apply(string root, string receipt, string package, bool verifyPackage = true)
     {
         Recover(root, receipt);
         var old = PreparedIntegrity.Read(receipt);
-        PreparedIntegrity.VerifyFiles(root, old);
         var manifest = Path.Combine(package, "SHA256SUMS");
         var packageHash = UnityPatch.Digest(manifest);
         if (old.Package == packageHash) return;
+        if (verifyPackage) PackageIntegrity.Verify(package);
 
         var changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var hashes = new Dictionary<string, string>(old.Files, StringComparer.OrdinalIgnoreCase);
@@ -49,6 +53,14 @@ internal static class RuntimeUpgrade
             changes.Add(name, ClientStore.SafePath(package, name));
             hashes[name] = digest;
         }
+        if (changes.TryGetValue("runtime/ai/dist/GwentAI.dll", out var ai))
+        {
+            const string clientAi = "client/Mods/GwentAI.dll";
+            if (!old.Files.ContainsKey(clientAi))
+                throw new InvalidDataException("Prepared Gwent AI mod is missing from the receipt.");
+            changes.Add(clientAi, ai);
+            hashes[clientAi] = UnityPatch.Digest(ai!);
+        }
         foreach (var name in CrashReporters)
             if (hashes.Remove(name)) changes.Add(name, null);
 
@@ -57,10 +69,17 @@ internal static class RuntimeUpgrade
         Directory.CreateDirectory(staging);
         try
         {
+            var backedUp = new List<string>();
             foreach (var name in changes.Keys)
-                Copy(ClientStore.SafePath(root, name), ClientStore.SafePath(staging, name));
+            {
+                var current = ClientStore.SafePath(root, name);
+                if (!File.Exists(current) || UnityPatch.Digest(current) != old.Files[name])
+                    throw new InvalidDataException($"Cannot migrate a missing or modified component: {name}");
+                Copy(current, ClientStore.SafePath(staging, name));
+                backedUp.Add(name);
+            }
             PreparedIntegrity.Write(Path.Combine(staging, "receipt.json"), old);
-            File.WriteAllText(Path.Combine(staging, "paths.json"), JsonSerializer.Serialize(changes.Keys));
+            File.WriteAllText(Path.Combine(staging, "paths.json"), JsonSerializer.Serialize(backedUp));
             Directory.Move(staging, pending);
             foreach (var (name, source) in changes)
             {
@@ -68,7 +87,7 @@ internal static class RuntimeUpgrade
                 if (source is null) File.Delete(destination);
                 else Copy(source, destination);
             }
-            PreparedIntegrity.Write(receipt, new(packageHash, hashes));
+            PreparedIntegrity.Write(receipt, new(packageHash, hashes, "0.3.1"));
             var previous = Path.Combine(root, Previous);
             if (Directory.Exists(previous)) Directory.Delete(previous, recursive: true);
             Directory.Move(pending, previous);
@@ -81,6 +100,48 @@ internal static class RuntimeUpgrade
         finally
         {
             if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    internal static void Repair(string root, string receipt, string package, string imported)
+    {
+        PackageIntegrity.Verify(package);
+        var existing = PreparedIntegrity.Read(receipt);
+        var files = new Dictionary<string, string>(existing.Files, StringComparer.OrdinalIgnoreCase);
+        foreach (var line in File.ReadLines(Path.Combine(package, "SHA256SUMS")))
+        {
+            var name = line[66..];
+            if (!name.StartsWith("runtime/", StringComparison.OrdinalIgnoreCase)) continue;
+            RestoreFile(name, ClientStore.SafePath(package, name), line[..64]);
+        }
+        foreach (var (name, source) in new Dictionary<string, string>
+        {
+            ["client/Mods/GwentAI.dll"] = "runtime/ai/dist/GwentAI.dll",
+            ["client/Mods/GwentBetaRestorationMod.dll"] = "runtime/ai/dist/GwentBetaRestorationMod.dll",
+            ["client/Plugins/GwentSessionNet.dll"] = "runtime/ai/dist/GwentSessionNet.dll"
+        })
+        {
+            var part = ClientStore.SafePath(package, source);
+            RestoreFile(name, part, UnityPatch.Digest(part));
+        }
+        foreach (var (name, digest) in files.ToArray())
+        {
+            if (!name.StartsWith("client/", StringComparison.OrdinalIgnoreCase)) continue;
+            var target = ClientStore.SafePath(root, name);
+            if (File.Exists(target) && UnityPatch.Digest(target) == digest) continue;
+            var original = ClientStore.SafePath(imported, name["client/".Length..]);
+            if (File.Exists(original) && UnityPatch.Digest(original) == digest)
+                RestoreFile(name, original, digest);
+        }
+        PreparedIntegrity.Write(receipt, existing with { Files = files });
+        PreparedIntegrity.VerifyFiles(root, existing with { Files = files });
+
+        void RestoreFile(string name, string source, string digest)
+        {
+            var destination = ClientStore.SafePath(root, name);
+            if (!File.Exists(destination) || UnityPatch.Digest(destination) != digest)
+                Copy(source, destination);
+            files[name] = digest;
         }
     }
 

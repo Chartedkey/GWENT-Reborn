@@ -10,6 +10,7 @@ public sealed class ClientStore(string root)
     public const string GameHash = "bacc0d9774640213f698ae0400023041f8df5aba753ea595fa3b449206198231";
     public string Current => Path.Combine(root, "client");
     private string Backup => Path.Combine(root, "client-backup");
+    private string Retired => Path.Combine(root, "client-retired");
     private const string Receipt = ".reborn-import.json";
 
     public void Import(string archivePath, IProgress<PreparationProgress>? progress = null) =>
@@ -70,7 +71,10 @@ public sealed class ClientStore(string root)
                 throw new InvalidDataException("Gwent.exe SHA-256 mismatch.");
             File.WriteAllText(Path.Combine(stage, Receipt), JsonSerializer.Serialize(manifest));
             if (Directory.Exists(Backup))
-                throw new IOException("Restore or remove the previous backup before importing again.");
+            {
+                _ = Enumerate(Backup).Count();
+                Directory.Move(Backup, Retired);
+            }
             if (Directory.Exists(Current))
                 Directory.Move(Current, Backup);
             Directory.Move(stage, Current);
@@ -121,7 +125,7 @@ public sealed class ClientStore(string root)
     public void RemoveClient()
     {
         using var operation = Lock();
-        foreach (var path in new[] { Current, Backup })
+        foreach (var path in new[] { Current, Backup, Retired })
         {
             if (!Directory.Exists(path))
                 continue;
@@ -150,6 +154,10 @@ public sealed class ClientStore(string root)
             CheckDirectory(Backup);
             Directory.Move(Backup, Current);
         }
+        if (!Directory.Exists(Retired)) return;
+        _ = Enumerate(Retired).Count();
+        if (!Directory.Exists(Backup)) Directory.Move(Retired, Backup);
+        else Directory.Delete(Retired, recursive: true);
     }
 
     private static void CheckDirectory(string path)
