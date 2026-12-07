@@ -96,6 +96,8 @@ jobs:
           } finally {
             if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $user }
           }
+      - name: Exercise WFP from a dedicated Windows account and a control account
+        run: ./tools/TestNetworkPolicy.ps1 (Resolve-Path smoke).Path
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: GWENT-Reborn-Windows-x64

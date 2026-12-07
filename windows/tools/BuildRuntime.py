@@ -101,6 +101,8 @@ def assemble(root, cache):
     subprocess.run(["git", "apply", "--whitespace=nowarn", "-"], cwd=ai, check=True,
                    input=patch.read_bytes().replace(b"\r\n", b"\n"))
     shutil.rmtree(ai / ".git")
+    replace(ai / "scripts/local_session.py", "        self.port = free_port()",
+            '        self.port = 39057 + index if sys.platform == "win32" else free_port()')
     replace(paths, 'VENV_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"',
             'VENV_PYTHON = ROOT.parent / "python" / "python.exe"')
     replace(play, '    if not paths.VENV_PYTHON.is_file():\n'

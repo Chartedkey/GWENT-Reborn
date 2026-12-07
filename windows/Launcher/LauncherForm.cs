@@ -16,6 +16,8 @@ internal sealed class LauncherForm : Form
     private readonly Label status = new() { AutoSize = true, ForeColor = Color.Gainsboro };
     private readonly TableLayoutPanel table = new() { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new(24),
         AutoScroll = true };
+    private readonly ProgressBar preparation = new() { Width = 440, Visible = false };
+    private bool packageVerified;
     private Button? play;
     private Label? gameGate;
     private readonly System.Windows.Forms.Timer readiness = new() { Interval = 1000 };
@@ -41,6 +43,16 @@ internal sealed class LauncherForm : Form
         Build();
         readiness.Tick += (_, _) => RefreshPlay();
         readiness.Start();
+        Shown += async (_, _) =>
+        {
+            try
+            {
+                await Task.Run(() => PackageIntegrity.Verify(AppContext.BaseDirectory));
+                packageVerified = true;
+                RefreshPlay();
+            }
+            catch (Exception error) { Log(error); }
+        };
         FormClosing += (_, e) =>
         {
             if (!busy) return;
@@ -62,21 +74,27 @@ internal sealed class LauncherForm : Form
         var previous = table.Controls.Cast<Control>().ToArray();
         table.Controls.Clear();
         foreach (var control in previous)
-            if (control != status && control != difficulty && control != deck && control != language && control != windowed)
+            if (control != status && control != preparation && control != difficulty && control != deck && control != language && control != windowed)
                 control.Dispose();
 
         table.Controls.Add(new Label { Text = "GWENT: Reborn", AutoSize = true,
             Font = new(Font.FontFamily, 27, FontStyle.Bold), ForeColor = Color.FromArgb(237, 199, 116) });
         table.Controls.Add(new Label { Text = T("Сервер остановлен. Доступна подготовка клиента.", "Server stopped. Client preparation is available."), AutoSize = true });
         table.Controls.Add(status);
+        table.Controls.Add(preparation);
         play = AddButton("Играть", "Play", Play);
         gameGate = new Label { AutoSize = true, MaximumSize = new(535, 0) };
         table.Controls.Add(gameGate);
         AddButton("Импортировать архив клиента", "Import client archive", Import);
-        AddButton("Подготовить окружение", "Prepare environment", () => Perform(Prepare));
+        AddButton("Подготовить окружение", "Prepare environment", () =>
+        {
+            var progress = NewProgress();
+            Perform(() => Prepare(progress));
+        });
         AddButton("Проверить целостность", "Verify integrity", () => Perform(() =>
         {
             var packageFiles = PackageIntegrity.Verify(AppContext.BaseDirectory);
+            packageVerified = true;
             var clientFiles = Directory.Exists(store.Current) ? store.Verify() : 0;
             return T($"Файлы программы: {packageFiles}. Файлы клиента: {clientFiles}.",
                 $"Program files: {packageFiles}. Client files: {clientFiles}.");
@@ -123,20 +141,20 @@ internal sealed class LauncherForm : Form
     private void RefreshPlay()
     {
         if (play is null || gameGate is null || busy) return;
-        var blocker = offline.LaunchBlocker();
+        var blocker = offline.LaunchBlocker(packageVerified ? AppContext.BaseDirectory : null);
         play.Enabled = blocker is null;
         gameGate.Text = blocker switch
         {
             "preparation" => T("Сначала подготовьте игровое окружение.", "Prepare the game environment first."),
-            "network" => T("Играть можно в изолированной Windows-среде. Активны сетевые адаптеры.",
-                           "Use an isolated Windows environment. Non-loopback network interfaces are enabled."),
+            "network" => T("Для игры нужна учётная запись с правилами WFP или отключённые сетевые адаптеры.",
+                           "Play requires an account with verified WFP rules or disconnected network interfaces."),
             _ => T("Готово к локальному запуску.", "Ready for local play.")
         };
     }
 
     private void Play()
     {
-        if (busy || offline.LaunchBlocker() is not null) return;
+        if (busy || offline.LaunchBlocker(packageVerified ? AppContext.BaseDirectory : null) is not null) return;
         var session = new CancellationTokenSource();
         activeSession = session;
         Perform(() =>
@@ -168,30 +186,56 @@ internal sealed class LauncherForm : Form
         using var picker = new OpenFileDialog { Filter = "ZIP (*.zip)|*.zip", CheckFileExists = true };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
         var path = picker.FileName;
+        var progress = NewProgress();
         Perform(() =>
         {
+            progress.Report(new(PreparationStage.Package));
             PackageIntegrity.Verify(AppContext.BaseDirectory);
-            store.Import(path);
+            packageVerified = true;
+            store.Import(path, progress);
             try { Shortcut.Create(); }
             catch (Exception error)
             {
                 Log(error);
-                return Prepare() + " " + T("Ярлык не создан.", "Shortcut creation failed.");
+                return Prepare(progress) + " " + T("Ярлык не создан.", "Shortcut creation failed.");
             }
-            return Prepare();
+            return Prepare(progress);
         });
     }
 
-    private string Prepare()
+    private string Prepare(IProgress<PreparationProgress> progress)
     {
+        progress.Report(new(PreparationStage.Package));
         PackageIntegrity.Verify(AppContext.BaseDirectory);
+        packageVerified = true;
         store.Verify();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
         offline.PrepareAsync(store.Current, AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
-            timeout.Token).GetAwaiter().GetResult();
+            timeout.Token, progress).GetAwaiter().GetResult();
         return T("Unity исправлен. Локальный TLS и поисковый процесс проверены.",
             "Unity patched. Local TLS and a search worker passed.");
     }
+
+    private IProgress<PreparationProgress> NewProgress() => new Progress<PreparationProgress>(update =>
+    {
+        if (!busy) return;
+        var phase = update.Stage switch
+        {
+            PreparationStage.Package => T("Проверка комплекта", "Verifying package"),
+            PreparationStage.Archive => T("Проверка SHA-256 архива", "Checking archive SHA-256"),
+            PreparationStage.Import => T("Распаковка клиента", "Extracting client"),
+            PreparationStage.ClientFiles => T("Копирование клиента", "Copying client"),
+            PreparationStage.RuntimeFiles => T("Копирование компонентов сервера", "Copying runtime"),
+            PreparationStage.Unity => T("Проверка и исправление Unity", "Checking and patching Unity"),
+            PreparationStage.Setup => T("Настройка локального сервера", "Configuring local services"),
+            PreparationStage.Smoke => T("Проверка TLS и поискового процесса", "Testing TLS and search worker"),
+            _ => T("Запись манифеста готовности", "Recording integrity manifest")
+        };
+        status.Text = update.Percent is int percent ? $"{phase} — {percent}%" : phase;
+        preparation.Style = update.Percent.HasValue ? ProgressBarStyle.Continuous : ProgressBarStyle.Marquee;
+        if (update.Percent is int value) preparation.Value = value;
+        preparation.Visible = true;
+    });
 
     private async void Perform(Func<string> action)
     {
@@ -212,6 +256,7 @@ internal sealed class LauncherForm : Form
         }
         finally
         {
+            preparation.Visible = false;
             activeSession?.Dispose();
             activeSession = null;
             table.Enabled = true;

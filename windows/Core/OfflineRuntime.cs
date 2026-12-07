@@ -13,20 +13,19 @@ public sealed class OfflineRuntime(string userRoot)
     private string Ready => Path.Combine(userRoot, "prepared.json");
     private string SessionState => Path.Combine(Runtime, "ai", ".runtime", "windows.json");
 
-    public string? LaunchBlocker()
+    public string? LaunchBlocker(string? verifiedPackage = null)
     {
         if (!File.Exists(Ready) || !File.Exists(SessionState))
             return "preparation";
-        return OfflineNetwork.IsIsolated() ? null : "network";
+        return OfflineNetwork.IsIsolated() || (verifiedPackage is not null && NetworkBoundary.AccountPolicyPresent(verifiedPackage)) ? null : "network";
     }
 
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token)
     {
         using var operation = Lock();
-        if (LaunchBlocker() is not null)
-            throw new InvalidOperationException("The prepared environment and an isolated Windows network are required.");
-
         PackageIntegrity.Verify(package);
+        if (LaunchBlocker(package) is not null)
+            throw new InvalidOperationException("The prepared environment and verified network isolation are required.");
         PreparedIntegrity.Verify(userRoot, Ready, Path.Combine(package, "SHA256SUMS"));
         if (UnityPatch.Digest(Path.Combine(Client, "UnityPlayer.dll")) != UnityPatch.Patched ||
             UnityPatch.Digest(Path.Combine(Client, "Gwent.exe")) != ClientStore.GameHash)
@@ -38,7 +37,7 @@ public sealed class OfflineRuntime(string userRoot)
 
         Directory.CreateDirectory(Matches);
         var previous = Directory.EnumerateFiles(Matches, "*.json").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        await RunAsync(SessionArguments(windowed), difficulty, deal, token, isolated: true);
+        await RunAsync(SessionArguments(windowed), difficulty, deal, token, isolationPackage: package);
         return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));
     }
 
@@ -46,19 +45,23 @@ public sealed class OfflineRuntime(string userRoot)
         windowed ? ["run", "--workers", "1", "--windowed"] : ["run", "--workers", "1"];
 
     public async Task PrepareAsync(string imported, string package, int difficulty, int deal,
-        CancellationToken token)
+        CancellationToken token, IProgress<PreparationProgress>? progress = null)
     {
         using var operation = Lock();
         RemoveFiles();
         Directory.CreateDirectory(userRoot);
         try
         {
-            CopyTree(imported, Client, token);
-            CopyTree(Path.Combine(package, "runtime"), Runtime, token);
+            CopyTree(imported, Client, token, PreparationStage.ClientFiles, progress);
+            CopyTree(Path.Combine(package, "runtime"), Runtime, token, PreparationStage.RuntimeFiles, progress);
+            progress?.Report(new(PreparationStage.Unity));
             await UnityPatch.PatchOnlineAsync(Client, token);
             Directory.CreateDirectory(Matches);
+            progress?.Report(new(PreparationStage.Setup));
             await RunAsync(["setup", "--client", Client], difficulty, deal, token);
+            progress?.Report(new(PreparationStage.Smoke));
             await RunAsync(["run", "--smoke", "--workers", "1"], difficulty, deal, token);
+            progress?.Report(new(PreparationStage.Manifest));
             PreparedIntegrity.Record(userRoot, Ready, Path.Combine(package, "SHA256SUMS"));
         }
         catch
@@ -128,11 +131,15 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
-        bool isolated = false)
+        string? isolationPackage = null)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
-        if (isolated && !OfflineNetwork.IsIsolated())
-            throw new InvalidOperationException("Non-loopback interfaces must be administratively disabled.");
+        var accountPolicy = isolationPackage is not null && NetworkBoundary.AccountPolicyPresent(isolationPackage);
+        bool Isolated() => accountPolicy
+            ? NetworkBoundary.AccountPolicyPresent(isolationPackage!)
+            : OfflineNetwork.IsIsolated();
+        if (isolationPackage is not null && !Isolated())
+            throw new InvalidOperationException("Network isolation is absent.");
         using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches))
             ?? throw new IOException("Unable to start the local runtime.");
         var stdout = process.StandardOutput.ReadToEndAsync();
@@ -140,11 +147,11 @@ public sealed class OfflineRuntime(string userRoot)
         try
         {
             var exit = process.WaitForExitAsync(token);
-            while (isolated && !exit.IsCompleted)
+            while (isolationPackage is not null && !exit.IsCompleted)
             {
-                if (!OfflineNetwork.IsIsolated())
+                if (!Isolated())
                     throw new IOException("Network isolation changed. The session was stopped.");
-                await Task.WhenAny(exit, Task.Delay(250, token));
+                await Task.WhenAny(exit, Task.Delay(accountPolicy ? 2000 : 250, token));
             }
             await exit;
         }
@@ -163,14 +170,21 @@ public sealed class OfflineRuntime(string userRoot)
             throw new IOException($"Local runtime {arguments[0]} exited with {process.ExitCode}. See runtime.log.");
     }
 
-    private static void CopyTree(string source, string target, CancellationToken token)
+    private static void CopyTree(string source, string target, CancellationToken token,
+        PreparationStage stage, IProgress<PreparationProgress>? progress)
     {
-        foreach (var file in ClientStore.Enumerate(source))
+        progress?.Report(new(stage));
+        var files = ClientStore.Enumerate(source).ToArray();
+        for (var index = 0; index < files.Length; index++)
         {
             token.ThrowIfCancellationRequested();
+            var file = files[index];
             var destination = Path.Combine(target, Path.GetRelativePath(source, file));
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination);
+            var percent = (index + 1) * 100 / files.Length;
+            if (percent != index * 100 / files.Length)
+                progress?.Report(new(stage, percent));
         }
     }
 }

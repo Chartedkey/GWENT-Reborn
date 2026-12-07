@@ -12,16 +12,19 @@ public sealed class ClientStore(string root)
     private string Backup => Path.Combine(root, "client-backup");
     private const string Receipt = ".reborn-import.json";
 
-    public void Import(string archivePath) => Import(archivePath, ArchiveHash, GameHash);
+    public void Import(string archivePath, IProgress<PreparationProgress>? progress = null) =>
+        Import(archivePath, ArchiveHash, GameHash, progress);
 
     internal static string Hash(Stream stream) => Convert.ToHexStringLower(SHA256.HashData(stream));
 
-    internal void Import(string archivePath, string archiveHash, string gameHash)
+    internal void Import(string archivePath, string archiveHash, string gameHash,
+        IProgress<PreparationProgress>? progress = null)
     {
         Directory.CreateDirectory(root);
         using var operation = Lock();
         Recover();
         using var archiveFile = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        progress?.Report(new(PreparationStage.Archive));
         if (!string.Equals(Hash(archiveFile), archiveHash, StringComparison.Ordinal))
             throw new InvalidDataException("Archive SHA-256 mismatch.");
         archiveFile.Position = 0;
@@ -31,6 +34,11 @@ public sealed class ClientStore(string root)
         var manifest = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
+            progress?.Report(new(PreparationStage.Import, 0));
+            var total = archive.Entries.Sum(entry => entry.Length);
+            long copied = 0;
+            var last = 0;
+            var buffer = new byte[1024 * 1024];
             foreach (var entry in archive.Entries)
             {
                 var name = entry.FullName.TrimEnd('/');
@@ -43,7 +51,18 @@ public sealed class ClientStore(string root)
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var input = entry.Open())
-                    input.CopyTo(output);
+                {
+                    int read;
+                    while ((read = input.Read(buffer)) != 0)
+                    {
+                        output.Write(buffer, 0, read);
+                        copied += read;
+                        var percent = total == 0 ? 100 : (int)(copied * 100 / total);
+                        if (percent == last) continue;
+                        last = percent;
+                        progress?.Report(new(PreparationStage.Import, percent));
+                    }
+                }
                 using var extracted = File.OpenRead(path);
                 manifest.Add(name, Hash(extracted));
             }
