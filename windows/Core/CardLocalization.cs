@@ -1,0 +1,148 @@
+using System.IO.Compression;
+using System.Text;
+using Microsoft.VisualBasic.FileIO;
+
+namespace Reborn;
+
+public sealed record CardTextOptions(bool Names = true, bool Descriptions = true, bool Terms = true)
+{
+    public static CardTextOptions English { get; } = new(false, false, false);
+    internal bool Enabled => Names || Descriptions || Terms;
+}
+
+internal sealed class CardLocalization(string session, string expectedDigest)
+{
+    internal const string RelativePath = "Gwent_Data/StreamingAssets/data_definitions";
+    internal const string OriginalDigest = "52a7a46a7bb076a420008be9b2b95647d59e40239059c56e4549654f13f83e1e";
+    private const string English = "Localization/en_us.csv";
+    private const string Russian = "Localization/ru_ru.csv";
+    private string Original => Path.Combine(session, ".card-text.original");
+    private string Staged => Path.Combine(session, ".card-text.stage");
+    private string Definitions => ClientStore.SafePath(Path.Combine(session, "client"), RelativePath);
+
+    internal void Recover()
+    {
+        if (File.Exists(Original))
+        {
+            VerifyOriginal(Original);
+            if (File.Exists(Definitions) && UnityPatch.Digest(Definitions) == expectedDigest)
+                File.Delete(Original);
+            else
+                File.Move(Original, Definitions, overwrite: true);
+        }
+        File.Delete(Staged);
+        File.Delete(Original + ".tmp");
+    }
+
+    internal void Apply(CardTextOptions options)
+    {
+        if (!options.Enabled) return;
+        VerifyOriginal(Definitions);
+        try
+        {
+            Build(Definitions, Staged, options);
+            // Commit the recovery copy before replacing the working archive.
+            var pending = Original + ".tmp";
+            try
+            {
+                File.Copy(Definitions, pending, overwrite: false);
+                VerifyOriginal(pending);
+                File.Move(pending, Original);
+            }
+            finally { File.Delete(pending); }
+            File.Move(Staged, Definitions, overwrite: true);
+        }
+        catch
+        {
+            Recover();
+            throw;
+        }
+    }
+
+    private void VerifyOriginal(string path)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ||
+            UnityPatch.Digest(path) != expectedDigest)
+            throw new InvalidDataException("Original card localization container failed SHA-256 verification.");
+    }
+
+    internal static int Verify(string container)
+    {
+        if (UnityPatch.Digest(container) != OriginalDigest)
+            throw new InvalidDataException("Original card localization container failed SHA-256 verification.");
+        using var source = ZipFile.OpenRead(container);
+        return ReadPair(source).English.Count;
+    }
+
+    internal static void Build(string container, string target, CardTextOptions options)
+    {
+        using var source = ZipFile.OpenRead(container);
+        var (english, russian) = ReadPair(source);
+        using var destination = ZipFile.Open(target, ZipArchiveMode.Create);
+        foreach (var original in source.Entries)
+        {
+            var entry = destination.CreateEntry(original.FullName, CompressionLevel.Optimal);
+            entry.LastWriteTime = original.LastWriteTime;
+            entry.ExternalAttributes = original.ExternalAttributes;
+            using var output = entry.Open();
+            if (original.FullName != English)
+            {
+                using var input = original.Open();
+                input.CopyTo(output);
+                continue;
+            }
+
+            using var writer = new StreamWriter(output, new UTF8Encoding(false, true)) { NewLine = "\r\n" };
+            WriteRow(writer, "source file", "Key", "en_us");
+            foreach (var (key, originalText) in english)
+            {
+                var translated = russian[key];
+                var replace = key.Group switch
+                {
+                    "cards" => options.Names && key.Id.EndsWith("_name", StringComparison.Ordinal),
+                    "tooltips" => options.Descriptions,
+                    "categories" or "keyword" => options.Terms,
+                    _ => false
+                };
+                WriteRow(writer, key.Group, key.Id, replace && !string.IsNullOrWhiteSpace(translated) ? translated : originalText);
+            }
+        }
+    }
+
+    private static void WriteRow(TextWriter writer, string group, string key, string value) =>
+        writer.WriteLine($"\u0022{Escape(group)}\u0022;\u0022{Escape(key)}\u0022;\u0022{Escape(value)}\u0022");
+
+    private static string Escape(string value) => value.Replace("\"", "\"\"");
+
+    private static (Dictionary<(string Group, string Id), string> English,
+        Dictionary<(string Group, string Id), string> Russian) ReadPair(ZipArchive source)
+    {
+        var english = Read(source, English, "en_us");
+        var russian = Read(source, Russian, "ru_ru");
+        if (!english.Keys.ToHashSet().SetEquals(russian.Keys))
+            throw new InvalidDataException("English and Russian localization key sets differ.");
+        return (english, russian);
+    }
+
+    private static Dictionary<(string Group, string Id), string> Read(ZipArchive zip, string name, string locale)
+    {
+        var entry = zip.Entries.SingleOrDefault(value => value.FullName == name);
+        if (entry is null || entry.Length is <= 0 or > 1024 * 1024)
+            throw new InvalidDataException($"Missing or invalid localization CSV: {name}");
+        using var input = entry.Open();
+        using var csv = new TextFieldParser(input, new UTF8Encoding(false, true));
+        csv.SetDelimiters(";");
+        csv.TrimWhiteSpace = false;
+        if (csv.ReadFields() is not ["source file", "Key", var header] || header != locale)
+            throw new InvalidDataException($"Unexpected localization header: {name}");
+        var result = new Dictionary<(string, string), string>();
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        while (!csv.EndOfData)
+        {
+            if (csv.ReadFields() is not [var group, var key, var value] || !seenKeys.Add(key))
+                throw new InvalidDataException($"Malformed or duplicate localization key: {name}");
+            result.Add((group, key), value);
+        }
+        return result;
+    }
+}

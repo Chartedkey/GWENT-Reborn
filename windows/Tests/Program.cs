@@ -3,6 +3,13 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--project-original-text", var source, var localizedTarget])
+{
+    Console.WriteLine($"Verified original localization keys: {CardLocalization.Verify(source)}.");
+    CardLocalization.Build(source, localizedTarget, new CardTextOptions());
+    return;
+}
+
 if (args is ["--nginx-fixtures", var destination])
 {
     Directory.CreateDirectory(destination);
@@ -25,6 +32,51 @@ var root = Path.Combine(Path.GetTempPath(), "reborn-tests-" + Guid.NewGuid().ToS
 Directory.CreateDirectory(root);
 try
 {
+    var languageSession = Path.Combine(root, "language");
+    var definitions = Path.Combine(languageSession, "client", CardLocalization.RelativePath);
+    Directory.CreateDirectory(Path.GetDirectoryName(definitions)!);
+    using (var zip = ZipFile.Open(definitions, ZipArchiveMode.Create))
+    {
+        WriteEntry(zip, "Templates.xml", "<Templates />");
+        WriteEntry(zip, "Localization/en_us.csv", """
+            "source file";"Key";"en_us"
+            "cards";"100_name";"Fixture"
+            "cards";"100_fluff";"English flavor"
+            "tooltips";"100_tooltip";"Deal {Damage}; then \nmove."
+            "tooltips";"101_tooltip";"Fallback description."
+            "categories";"card_category_1";"Test"
+            """);
+        WriteEntry(zip, "Localization/ru_ru.csv", """"
+            "source file";"Key";"ru_ru"
+            "cards";"100_name";"Проверка ""А"""
+            "cards";"100_fluff";"Художественный текст"
+            "tooltips";"100_tooltip";"Нанесите {Damage} ед.; затем \nпереместите."
+            "tooltips";"101_tooltip";""
+            "categories";"card_category_1";"Категория"
+            """");
+    }
+    var originalDefinitions = Digest(definitions);
+    var localization = new CardLocalization(languageSession, originalDefinitions);
+    localization.Apply(new CardTextOptions(Names: false));
+    using (var zip = ZipFile.OpenRead(definitions))
+    {
+        var localized = ReadEntry(zip, "Localization/en_us.csv");
+        Require(localized.Contains("Нанесите {Damage} ед.; затем \\nпереместите.") &&
+            localized.Contains("Fallback description.") && localized.Contains("English flavor") &&
+            localized.Contains("Fixture") && !localized.Contains("Проверка") && localized.Contains("Категория"),
+            "localized values preserve parameters and escapes with group-specific switches and English fallback");
+        Require(ReadEntry(zip, "Templates.xml") == "<Templates />", "game definitions remain byte-identical");
+    }
+    localization.Recover();
+    Require(Digest(definitions) == originalDefinitions, "text session recovery restores the original container");
+    localization.Apply(CardTextOptions.English);
+    Require(Digest(definitions) == originalDefinitions, "English launch requires no overlay");
+    localization.Apply(new());
+    using (var zip = ZipFile.OpenRead(definitions))
+        Require(ReadEntry(zip, "Localization/en_us.csv").Contains("Проверка \"\"А\"\""), "quoted name preserves UTF-8 and quoting");
+    File.WriteAllText(Path.Combine(languageSession, ".card-text.original"), "tampered recovery copy");
+    Expect<InvalidDataException>(() => localization.Recover());
+
     var userFile = Path.Combine(root, "match.json");
     File.WriteAllText(userFile, "{}");
     var store = new ClientStore(Path.Combine(root, "managed"));
@@ -180,7 +232,7 @@ try
 
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     await LoopbackDiagnostic.CheckAsync(timeout.Token);
-    Console.WriteLine("PASS: archive validation, missing/extra/tampered files, recovery, runtime migration, updates, removal and loopback TLS.");
+    Console.WriteLine("PASS: archive validation, missing/extra/tampered files, recovery, card text projection, runtime migration, updates, removal and loopback TLS.");
 }
 finally
 {
@@ -203,6 +255,18 @@ void Add((string Path, string Hash, string Game) archive) =>
         writer.Write("data");
     }
     return (path, Digest(path), Digest(gameFile));
+}
+
+static void WriteEntry(ZipArchive zip, string name, string value)
+{
+    using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+    writer.Write(value);
+}
+
+static string ReadEntry(ZipArchive zip, string name)
+{
+    using var reader = new StreamReader(zip.GetEntry(name)!.Open());
+    return reader.ReadToEnd();
 }
 
 static string Digest(string path)

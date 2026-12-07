@@ -15,7 +15,9 @@ try {
   python tools/BuildRuntime.py (Join-Path $bundle 'runtime')
   if ($LASTEXITCODE -ne 0) { throw 'Offline runtime assembly failed.' }
   ./tools/BuildSessionNet.ps1 $bundle
-  Copy-Item README.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
+  Copy-Item README.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
+  $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
+  Copy-Item tools/AuditLocalization.py $tools
   Copy-Item tools/ProbeRuntime.py, tools/RunRuntime.py (Join-Path $bundle 'runtime')
   $licenses = New-Item -ItemType Directory -Path (Join-Path $bundle 'licenses')
   Get-ChildItem -LiteralPath $cache -Recurse -File |

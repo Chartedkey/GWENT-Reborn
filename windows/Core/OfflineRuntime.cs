@@ -20,12 +20,46 @@ public sealed class OfflineRuntime(string userRoot)
         return null;
     }
 
-    public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token)
+    public int VerifyCardLocalization()
+    {
+        using var operation = Lock();
+        new CardLocalization(userRoot, CardLocalization.OriginalDigest).Recover();
+        return CardLocalization.Verify(Path.Combine(Client, CardLocalization.RelativePath));
+    }
+
+    public async Task ExportLocalizationAsync(string package, string imported, string output, CancellationToken token)
+    {
+        using var operation = Lock();
+        PackageIntegrity.Verify(package);
+        var runtime = Path.Combine(package, "runtime");
+        var audit = Path.Combine(package, "tools", "AuditLocalization.py");
+        var info = StartInfo(runtime, audit, ["--replace", imported, output], 0, 0, Matches);
+        using var process = Process.Start(info) ?? throw new IOException("Unable to start the localization audit.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        try { await process.WaitForExitAsync(token); }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
+        }
+        await stdout;
+        if (process.ExitCode != 0)
+            throw new InvalidDataException("Localization export failed. " + await stderr);
+    }
+
+    public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
+        CardTextOptions? cardTexts = null)
     {
         using var operation = Lock();
         PackageIntegrity.Verify(package);
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
+        var localization = new CardLocalization(userRoot, CardLocalization.OriginalDigest);
+        localization.Recover();
         RuntimeUpgrade.Apply(userRoot, Ready, package);
         if (UnityPatch.Digest(Path.Combine(Client, "UnityPlayer.dll")) != UnityPatch.Patched ||
             UnityPatch.Digest(Path.Combine(Client, "Gwent.exe")) != ClientStore.GameHash)
@@ -37,7 +71,19 @@ public sealed class OfflineRuntime(string userRoot)
 
         Directory.CreateDirectory(Matches);
         var previous = Directory.EnumerateFiles(Matches, "*.json").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        await RunAsync(SessionArguments(windowed), difficulty, deal, token);
+        var textOptions = cardTexts ?? new CardTextOptions();
+        if (textOptions.Enabled)
+        {
+            var launchSettings = Path.Combine(Client, "Gwent_Data", "StreamingAssets", "Settings", "Launch.cfg");
+            var dataUpdate = File.ReadLines(launchSettings)
+                .Select(line => line.Trim())
+                .Where(line => line.StartsWith("dataupdate=", StringComparison.OrdinalIgnoreCase));
+            if (!dataUpdate.SequenceEqual(["dataupdate=false"], StringComparer.OrdinalIgnoreCase))
+                throw new InvalidDataException("Card localization requires the existing offline definitions setting.");
+        }
+        localization.Apply(textOptions);
+        try { await RunAsync(SessionArguments(windowed), difficulty, deal, token); }
+        finally { localization.Recover(); }
         return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));
     }
 
@@ -75,7 +121,9 @@ public sealed class OfflineRuntime(string userRoot)
     public bool RestorePreviousRuntime()
     {
         using var operation = Lock();
-        return Directory.Exists(userRoot) && RuntimeUpgrade.RestorePrevious(userRoot, Ready);
+        if (!Directory.Exists(userRoot)) return false;
+        new CardLocalization(userRoot, CardLocalization.OriginalDigest).Recover();
+        return RuntimeUpgrade.RestorePrevious(userRoot, Ready);
     }
 
     public void Remove()

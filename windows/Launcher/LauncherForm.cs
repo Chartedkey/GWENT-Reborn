@@ -3,7 +3,10 @@ using Reborn;
 
 internal sealed class LauncherForm : Form
 {
-    private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true);
+    private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
+        CardTextOptions? CardText = null);
+
+    private CardTextOptions CardText => preferences.CardText ?? new();
 
     private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "GWENT-Reborn");
@@ -108,6 +111,8 @@ internal sealed class LauncherForm : Form
             return T("Копия восстановлена.", "Client copy restored.");
         }));
         AddButton("История матчей", "Match history", ShowHistory);
+        AddButton("Локализация карт", "Card localization", ShowLocalization);
+        AddButton("Экспорт аудита локализации", "Export localization audit", ExportLocalization);
         table.Controls.Add(new Label { Text = T("Сложность ИИ", "AI difficulty"), AutoSize = true });
         table.Controls.Add(difficulty);
         table.Controls.Add(new Label { Text = T("Колоды ИИ", "AI deck selection"), AutoSize = true });
@@ -214,6 +219,58 @@ internal sealed class LauncherForm : Form
         }
     }
 
+    private void ShowLocalization()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(T("Русский для карт", "Russian cards"), null, (_, _) => SaveText(new()));
+        menu.Items.Add(T("Английский для карт", "English cards"), null, (_, _) => SaveText(CardTextOptions.English));
+        AddToggle(T("Русские названия", "Russian names"), CardText.Names, value => CardText with { Names = value });
+        AddToggle(T("Русские способности", "Russian abilities"), CardText.Descriptions, value => CardText with { Descriptions = value });
+        AddToggle(T("Русские категории и термины", "Russian categories and terms"), CardText.Terms, value => CardText with { Terms = value });
+        menu.Items.Add(new ToolStripMenuItem(T("Озвучка EN · RU проходит проверку", "EN audio · RU under test")) { Enabled = false });
+        menu.Items.Add(T("Сверить оригинальный пакет", "Verify original language data"), null, (_, _) => Perform(() =>
+        {
+            var count = offline.VerifyCardLocalization();
+            return T($"Проверено текстовых ключей: {count}.", $"Verified localization keys: {count}.");
+        }));
+        menu.Closed += (_, _) => menu.Dispose();
+        menu.Show(Cursor.Position);
+
+        void AddToggle(string title, bool enabled, Func<bool, CardTextOptions> update)
+        {
+            var item = new ToolStripMenuItem(title) { Checked = enabled, CheckOnClick = true };
+            item.Click += (_, _) => SaveText(update(item.Checked));
+            menu.Items.Add(item);
+        }
+
+        void SaveText(CardTextOptions options)
+        {
+            preferences = preferences with { CardText = options };
+            WritePreferences();
+            status.Text = T("Язык карточек изменится при следующем запуске игры.",
+                "Card language applies at the next game launch.");
+        }
+    }
+
+    private void ExportLocalization()
+    {
+        if (!Directory.Exists(store.Current))
+        {
+            status.Text = T("Для экспорта нужен импортированный клиент.", "Import the client before exporting.");
+            return;
+        }
+        using var picker = new SaveFileDialog { Filter = "ZIP (*.zip)|*.zip", FileName = "GWENT-Reborn-localization-audit.zip" };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        var path = picker.FileName;
+        Perform(() =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            offline.ExportLocalizationAsync(AppContext.BaseDirectory, store.Current, path, timeout.Token)
+                .GetAwaiter().GetResult();
+            return T("Реестр с исходными текстами сохранён локально.", "The audit and original texts were saved locally.");
+        });
+    }
+
     private void Play()
     {
         if (busy || !packageVerified || offline.LaunchBlocker() is not null) return;
@@ -222,7 +279,7 @@ internal sealed class LauncherForm : Form
         Perform(() =>
         {
             var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
-                preferences.Windowed, session.Token).GetAwaiter().GetResult();
+                preferences.Windowed, session.Token, CardText).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
     }
@@ -370,7 +427,16 @@ internal sealed class LauncherForm : Form
     private void SavePreferences(object? sender, EventArgs e)
     {
         if (loading) return;
-        preferences = new(language.SelectedIndex == 0, difficulty.SelectedIndex, deck.SelectedIndex, windowed.Checked);
+        preferences = preferences with
+        {
+            Russian = language.SelectedIndex == 0, Difficulty = difficulty.SelectedIndex,
+            Deck = deck.SelectedIndex, Windowed = windowed.Checked
+        };
+        WritePreferences();
+    }
+
+    private void WritePreferences()
+    {
         try
         {
             Directory.CreateDirectory(root);
