@@ -169,6 +169,13 @@ def assemble(root, cache):
     replace(session, '        elif game.returncode:', '            raise RuntimeError("Game network routing failed.")\n'
             '        elif game.returncode:')
 
+    replace(session, "    busy = ports_free([*ls.BACKEND_PORTS, ls.GALAXY_PORT])",
+            "    busy = ports_free([*ls.BACKEND_PORTS, ls.GALAXY_PORT, 39057])")
+    replace(session, "        while True:\n            try:\n                with socket.create_connection",
+            "        while True:\n            if worker.process.poll() is not None:\n"
+            "                raise RuntimeError(f\"Search worker {worker.index} stopped during startup.\")\n"
+            "            try:\n                with socket.create_connection")
+
     replace(session, "def tcp_listeners(pids):", "def tcp_listeners(pids, *, peers=False):")
     replace(session, "                TCP_TABLE_OWNER_PID_LISTENER,",
             "                5 if peers else TCP_TABLE_OWNER_PID_LISTENER,")
