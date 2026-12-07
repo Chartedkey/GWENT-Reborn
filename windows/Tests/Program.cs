@@ -106,9 +106,81 @@ try
     File.WriteAllText(packageManifest, "updated package");
     Expect<InvalidDataException>(() => PreparedIntegrity.Verify(prepared, receipt, packageManifest));
 
+    var versionPackage = Path.Combine(root, "promotion");
+    var relativeRuntime = "runtime/ai/dist/session_net.dll";
+    var before = ClientStore.SafePath(prepared, relativeRuntime);
+    var after = ClientStore.SafePath(versionPackage, relativeRuntime);
+    Directory.CreateDirectory(Path.GetDirectoryName(before)!);
+    Directory.CreateDirectory(Path.GetDirectoryName(after)!);
+    File.WriteAllText(before, "previous networking");
+    File.WriteAllText(after, "loopback networking");
+    var reporter = Path.Combine(client, "BsSndRpt.exe");
+    File.WriteAllText(reporter, "test crash reporter");
+    PreparedIntegrity.Record(prepared, receipt, packageManifest);
+    var nextManifest = Path.Combine(versionPackage, "SHA256SUMS");
+    File.WriteAllText(nextManifest, $"{Digest(after)}  {relativeRuntime}\n");
+    RuntimeUpgrade.Apply(prepared, receipt, versionPackage);
+    PreparedIntegrity.Verify(prepared, receipt, nextManifest);
+    Require(File.ReadAllText(before) == "loopback networking" && !File.Exists(reporter) &&
+        File.ReadAllText(Path.Combine(client, "version.dll")) == "plugin" && File.Exists(userFile),
+        "migration replaces only compatible runtime components and removes the working crash reporter");
+    RuntimeUpgrade.Apply(prepared, receipt, versionPackage);
+    Require(RuntimeUpgrade.RestorePrevious(prepared, receipt), "previous components are available");
+    PreparedIntegrity.Verify(prepared, receipt, packageManifest);
+    Require(File.ReadAllText(before) == "previous networking" && File.Exists(reporter) && File.Exists(userFile),
+        "runtime rollback restores original receipt and retains user data");
+    File.AppendAllText(nextManifest, $"{Digest(after)}  runtime/unexpected.dll\n");
+    Expect<InvalidDataException>(() => RuntimeUpgrade.Apply(prepared, receipt, versionPackage));
+    PreparedIntegrity.Verify(prepared, receipt, packageManifest);
+
+    var sha = new string('a', 64);
+    byte[] Metadata(bool immutable = true, string owner = "Chartedkey", string? digest = null) =>
+        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            draft = false, prerelease = false, immutable, tag_name = "v0.2.0", body = "Test release notes",
+            html_url = $"https://github.com/{owner}/GWENT-Reborn/releases/tag/v0.2.0",
+            assets = new[] { new {
+                name = "GWENT-Reborn-Windows-x64.zip", digest = digest ?? ("sha256:" + sha), size = 100L,
+                browser_download_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.2.0/GWENT-Reborn-Windows-x64.zip"
+            } }
+        });
+    var release = ReleaseUpdates.Parse(Metadata(), new Version(0, 1, 0));
+    Require(release?.Version == new Version(0, 2, 0) && release.Notes == "Test release notes",
+        "trusted GitHub metadata supplies version and changelog");
+    Require(ReleaseUpdates.Parse(Metadata(), new Version(0, 2, 0)) is null, "same version is not offered");
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(immutable: false), new Version(0, 1, 0)));
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(owner: "other"), new Version(0, 1, 0)));
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(digest: "sha256:missing"), new Version(0, 1, 0)));
+    Require(ReleaseUpdates.AllowedAssetLocation(new("https://release-assets.githubusercontent.com/package")) &&
+        !ReleaseUpdates.AllowedAssetLocation(new("http://release-assets.githubusercontent.com/package")) &&
+        !ReleaseUpdates.AllowedAssetLocation(new("https://release-assets.githubusercontent.com.example/package")),
+        "only HTTPS GitHub asset redirects accepted");
+
+    var portable = Path.Combine(root, "update.zip");
+    using (var zip = ZipFile.Open(portable, ZipArchiveMode.Create))
+    {
+        var manifest = new System.Text.StringBuilder();
+        var bytes = System.Text.Encoding.UTF8.GetBytes("update fixture");
+        foreach (var name in new[] { "GWENT-Reborn.exe", "GWENT-Reborn.dll", "Core.dll" })
+        {
+            using var output = zip.CreateEntry(name).Open();
+            output.Write(bytes);
+            manifest.AppendLine($"{Convert.ToHexStringLower(SHA256.HashData(bytes))}  {name}");
+        }
+        using var sums = new StreamWriter(zip.CreateEntry("SHA256SUMS").Open());
+        sums.Write(manifest);
+    }
+    var target = Path.Combine(root, "downloaded");
+    Expect<InvalidDataException>(() => ReleaseUpdates.ExtractAsync(portable, target, sha, CancellationToken.None).GetAwaiter().GetResult());
+    Require(!Directory.Exists(target), "unverified update is not extracted");
+    await ReleaseUpdates.ExtractAsync(portable, target, Digest(portable), CancellationToken.None);
+    Require(PackageIntegrity.Verify(target) == 3 && File.Exists(userFile), "verified update is extracted independently");
+    Expect<InvalidDataException>(() => ReleaseUpdates.ExtractAsync(traversal.Path, Path.Combine(root, "unsafe-update"),
+        traversal.Hash, CancellationToken.None).GetAwaiter().GetResult());
+
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     await LoopbackDiagnostic.CheckAsync(timeout.Token);
-    Console.WriteLine("PASS: archive validation, missing/extra/tampered files, recovery, removal and loopback TLS.");
+    Console.WriteLine("PASS: archive validation, missing/extra/tampered files, recovery, runtime migration, updates, removal and loopback TLS.");
 }
 finally
 {

@@ -17,7 +17,7 @@ try {
 
   $probe = Join-Path $PSScriptRoot '../Network/probe.c'
   $probeExe = Join-Path $dir 'probe.exe'
-  & cl.exe /nologo /TC /std:c11 /O2 /MT "/Fo:$dir/probe.obj" "/Fe:$probeExe" $probe ws2_32.lib
+  & cl.exe /nologo /TC /std:c11 /O2 /MT "/Fo:$dir/probe.obj" "/Fe:$probeExe" $probe /link ws2_32.lib
   if ($LASTEXITCODE -ne 0) { throw 'Network probe compilation failed.' }
   $hostsFile = Join-Path $dir 'hosts'
   '127.0.0.1 localhost auth.gog.com *.gog.com' | Set-Content -Encoding ascii $hostsFile

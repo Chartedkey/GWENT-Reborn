@@ -17,6 +17,7 @@ internal sealed class LauncherForm : Form
     private readonly TableLayoutPanel table = new() { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new(24),
         AutoScroll = true };
     private readonly ProgressBar preparation = new() { Width = 440, Visible = false };
+    private static readonly Version Installed = new(typeof(LauncherForm).Assembly.GetName().Version!.ToString(3));
     private bool packageVerified;
     private Button? play;
     private Label? gameGate;
@@ -32,7 +33,7 @@ internal sealed class LauncherForm : Form
         store = new ClientStore(Path.Combine(root, "installation"));
         offline = new OfflineRuntime(Path.Combine(root, "offline-session"));
         preferences = LoadPreferences();
-        Text = "GWENT: Reborn";
+        Text = $"GWENT: Reborn {Installed}";
         ClientSize = new(610, 610);
         MinimumSize = new(530, 580);
         StartPosition = FormStartPosition.CenterScreen;
@@ -118,6 +119,22 @@ internal sealed class LauncherForm : Form
         table.Controls.Add(windowed);
         table.Controls.Add(language);
         AddButton("Удалить рабочую копию и ярлык", "Remove working copy and shortcut", Remove);
+        var updates = AddButton("Обновления", "Updates", () => { });
+        var updateMenu = new ContextMenuStrip();
+        updateMenu.Items.Add(T("Проверить обновления", "Check for updates"), null, async (_, _) => await CheckUpdates());
+        updateMenu.Items.Add(T("Откатить компоненты игры", "Roll back game components"), null, (_, _) =>
+        {
+            if (MessageBox.Show(this, T("Восстановить компоненты для прежнего EXE?",
+                "Restore the game components for the previous EXE?"), Text, MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question) != DialogResult.Yes) return;
+            Perform(() => offline.RestorePreviousRuntime()
+                ? T("Компоненты восстановлены. Закройте лаунчер и запустите прежний EXE.",
+                    "Components restored. Close this launcher and run the previous EXE.")
+                : T("Резервная копия компонентов отсутствует.", "No component backup is available."));
+        });
+        updates.ContextMenuStrip = updateMenu;
+        updates.Click += (_, _) => updateMenu.Show(updates, new Point(0, updates.Height));
+        updates.Disposed += (_, _) => updateMenu.Dispose();
         AddButton("Выход", "Exit", Close);
 
         difficulty.SelectedIndexChanged -= SavePreferences;
@@ -148,6 +165,53 @@ internal sealed class LauncherForm : Form
             "preparation" => T("Сначала подготовьте игровое окружение.", "Prepare the game environment first."),
             _ => T("Готово к локальному запуску.", "Ready for local play.")
         };
+    }
+
+    private async Task CheckUpdates()
+    {
+        if (busy) return;
+        busy = true;
+        table.Enabled = false;
+        try
+        {
+            status.Text = T("Проверка обновлений на GitHub…", "Checking GitHub for updates…");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var release = await ReleaseUpdates.CheckAsync(Installed, timeout.Token);
+            if (release is null)
+            {
+                status.Text = T("Новых опубликованных версий нет.", "No newer published version is available.");
+                return;
+            }
+
+            var prompt = T($"Установлена {Installed}. Доступна {release.Version}. Скачать проверяемый пакет?",
+                $"Installed {Installed}. Available {release.Version}. Download the verifiable package?");
+            if (MessageBox.Show(this, prompt + "\n\n" + release.Notes, Text, MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information) != DialogResult.Yes)
+            {
+                status.Text = T("Загрузка отменена.", "Download declined.");
+                return;
+            }
+
+            status.Text = T("Загрузка и проверка пакета…", "Downloading and verifying the package…");
+            using var download = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            var path = await Task.Run(() => ReleaseUpdates.DownloadAsync(release, Path.Combine(root, "versions"),
+                download.Token));
+            status.Text = T("Новая версия проверена и распакована.", "The new version was verified and extracted.");
+            MessageBox.Show(this, T($"Запустите GWENT-Reborn.exe из этой папки. Прежняя версия сохранена.\n{path}",
+                $"Run GWENT-Reborn.exe from this folder. The previous version was kept.\n{path}"), Text);
+        }
+        catch (Exception error)
+        {
+            Log(error);
+            status.Text = T("Обновление не применено.", "The update was not applied.");
+            MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            table.Enabled = true;
+            busy = false;
+            RefreshPlay();
+        }
     }
 
     private void Play()
