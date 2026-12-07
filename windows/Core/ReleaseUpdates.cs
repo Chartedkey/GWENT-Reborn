@@ -5,24 +5,30 @@ using System.Text.Json;
 
 namespace Reborn;
 
+public enum UpdateChannel { Beta, Stable }
+
 public sealed class ReleaseUpdates
 {
     private const string Repository = "/Chartedkey/GWENT-Reborn";
     private const string Asset = "GWENT-Reborn-Windows-x64.zip";
     private const long MaxDownload = 512L * 1024 * 1024;
+    private const string Manifest = "REBORN-UPDATE.json";
     private const long MaxExpanded = 2L * 1024 * 1024 * 1024;
 
+    internal sealed record AssetInfo(string Digest, long Size, Uri Download);
     public sealed class Release
     {
         public Version Version { get; }
         public string Notes { get; }
-        internal string Digest { get; }
-        internal long Size { get; }
-        internal Uri Download { get; }
-
-        internal Release(Version version, string notes, string digest, long size, Uri download) =>
-            (Version, Notes, Digest, Size, Download) = (version, notes, digest, size, download);
+        public long Size => Assets[Asset].Size;
+        public DateTimeOffset? Published { get; }
+        public bool Prerelease { get; }
+        internal IReadOnlyDictionary<string, AssetInfo> Assets { get; }
+        internal Release(Version version, string notes, DateTimeOffset? published, bool prerelease,
+            IReadOnlyDictionary<string, AssetInfo> assets) =>
+            (Version, Notes, Published, Prerelease, Assets) = (version, notes, published, prerelease, assets);
     }
+    public sealed record Progress(string Stage, long Received, long Total);
 
     private static HttpClient NewClient()
     {
@@ -31,25 +37,57 @@ public sealed class ReleaseUpdates
         return client;
     }
 
-    public static async Task<Release?> CheckAsync(Version installed, CancellationToken token)
+    public static async Task<Release?> CheckAsync(Version installed, CancellationToken token,
+        UpdateChannel channel = UpdateChannel.Beta)
     {
         using var client = NewClient();
-        using var response = await client.GetAsync("https://api.github.com/repos" + Repository + "/releases/latest",
+        using var response = await client.GetAsync("https://api.github.com/repos" + Repository + "/releases?per_page=20",
             HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var data = new MemoryStream();
         await CopyLimited(stream, data, 2 * 1024 * 1024, token).ConfigureAwait(false);
-        return Parse(data.ToArray(), installed);
+        using var parsed = JsonDocument.Parse(data.ToArray());
+        var candidates = new List<Release>();
+        foreach (var item in parsed.RootElement.EnumerateArray())
+        {
+            if (item.GetProperty("draft").GetBoolean() ||
+                !item.TryGetProperty("immutable", out var immutable) || immutable.ValueKind != JsonValueKind.True)
+                continue;
+            try
+            {
+                var release = Parse(JsonSerializer.SerializeToUtf8Bytes(item), installed, channel);
+                if (release is not null) candidates.Add(release);
+            }
+            catch (InvalidDataException) { }
+        }
+        foreach (var candidate in candidates.OrderByDescending(item => item.Version))
+            if (await HasSuccessfulBuild(client, candidate, token).ConfigureAwait(false))
+                return candidate;
+        return null;
     }
 
-    internal static Release? Parse(byte[] document, Version installed)
+    private static async Task<bool> HasSuccessfulBuild(HttpClient client, Release release, CancellationToken token)
+    {
+        var prefix = "https://api.github.com/repos" + Repository;
+        using var reference = JsonDocument.Parse(await client.GetByteArrayAsync(prefix + "/commits/v" + release.Version,
+            token).ConfigureAwait(false));
+        var sha = reference.RootElement.GetProperty("sha").GetString();
+        if (sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit)) return false;
+        using var actions = JsonDocument.Parse(await client.GetByteArrayAsync(prefix +
+            "/actions/workflows/reborn-windows.yml/runs?status=success&per_page=1&head_sha=" + sha,
+            token).ConfigureAwait(false));
+        return actions.RootElement.GetProperty("workflow_runs").EnumerateArray().Any(run =>
+            run.GetProperty("head_sha").GetString() == sha && run.GetProperty("conclusion").GetString() == "success");
+    }
+
+    internal static Release? Parse(byte[] document, Version installed, UpdateChannel channel = UpdateChannel.Stable)
     {
         using var parsed = JsonDocument.Parse(document);
         var release = parsed.RootElement;
-        if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
-            return null;
+        var prerelease = release.GetProperty("prerelease").GetBoolean();
+        if (release.GetProperty("draft").GetBoolean() || (prerelease && channel == UpdateChannel.Stable)) return null;
         var tag = release.GetProperty("tag_name").GetString();
         if (tag is null || !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version) ||
             version.Build < 0 || version.Revision >= 0 || "v" + version != tag)
@@ -59,23 +97,33 @@ public sealed class ReleaseUpdates
             release.GetProperty("html_url").GetString() != $"https://github.com{Repository}/releases/tag/{tag}")
             throw new InvalidDataException("The update requires an immutable release from the official GitHub repository.");
 
-        var asset = release.GetProperty("assets").EnumerateArray()
-            .SingleOrDefault(item => item.GetProperty("name").GetString() == Asset);
-        var expectedUrl = $"https://github.com{Repository}/releases/download/{tag}/{Asset}";
-        if (asset.ValueKind == JsonValueKind.Undefined ||
-            asset.GetProperty("browser_download_url").GetString() != expectedUrl ||
-            !asset.TryGetProperty("digest", out var hash) || hash.GetString() is not string digest ||
-            digest.Length != 71 || !digest.StartsWith("sha256:", StringComparison.Ordinal) ||
-            !digest[7..].All(Uri.IsHexDigit) ||
-            !asset.TryGetProperty("size", out var rawSize) || !rawSize.TryGetInt64(out var size) ||
-            size is <= 0 or > MaxDownload)
-            throw new InvalidDataException("The release lacks valid GitHub metadata for the Windows x64 package.");
-
+        var assets = new Dictionary<string, AssetInfo>(StringComparer.Ordinal);
+        foreach (var item in release.GetProperty("assets").EnumerateArray())
+        {
+            var name = item.GetProperty("name").GetString();
+            if (name is null || !IsAssetName(name)) continue;
+            var expectedUrl = $"https://github.com{Repository}/releases/download/{tag}/{name}";
+            if (item.GetProperty("browser_download_url").GetString() != expectedUrl ||
+                !item.TryGetProperty("digest", out var hash) || hash.GetString() is not string digest ||
+                digest.Length != 71 || !digest.StartsWith("sha256:", StringComparison.Ordinal) ||
+                !digest[7..].All(Uri.IsHexDigit) ||
+                !item.TryGetProperty("size", out var sizeField) || !sizeField.TryGetInt64(out var size) ||
+                size is <= 0 or > MaxDownload || !assets.TryAdd(name, new(digest[7..], size, new(expectedUrl))))
+                throw new InvalidDataException($"Invalid authenticated release asset: {name}");
+        }
+        if (!assets.ContainsKey(Asset)) throw new InvalidDataException("Windows x64 release asset not found.");
         var notes = release.GetProperty("body").GetString() ?? "";
-        return new(version, notes.Length > 7000 ? notes[..7000] + "…" : notes, digest[7..], size, new(expectedUrl));
+        DateTimeOffset? published = release.TryGetProperty("published_at", out var date) && date.TryGetDateTimeOffset(out var value)
+            ? value : null;
+        return new(version, notes.Length > 7000 ? notes[..7000] + "…" : notes, published, prerelease, assets);
     }
 
-    public static async Task<string> DownloadAsync(Release release, string versions, CancellationToken token)
+    private static bool IsAssetName(string name) => name is Asset or Manifest || name.Length < 64 &&
+        name.StartsWith("component-", StringComparison.Ordinal) && name.EndsWith(".zip", StringComparison.Ordinal) &&
+        name[..^4].All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
+
+    public static async Task<string> DownloadAsync(Release release, string versions, CancellationToken token,
+        string? existing = null, IProgress<Progress>? progress = null)
     {
         Directory.CreateDirectory(versions);
         RejectReparsePoint(Path.GetDirectoryName(Path.GetFullPath(versions))!);
@@ -85,35 +133,166 @@ public sealed class ReleaseUpdates
         Directory.CreateDirectory(stage);
         try
         {
-            using var client = NewClient();
-            using var first = await client.GetAsync(release.Download, HttpCompletionOption.ResponseHeadersRead, token)
-                .ConfigureAwait(false);
-            if (first.StatusCode is HttpStatusCode.Found or HttpStatusCode.TemporaryRedirect or HttpStatusCode.SeeOther)
-            {
-                if (first.Headers.Location is not Uri uri || !AllowedAssetLocation(uri))
-                    throw new InvalidDataException("Unexpected GitHub download redirect.");
-                using var redirected = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token)
-                    .ConfigureAwait(false);
-                await Save(redirected).ConfigureAwait(false);
-            }
-            else await Save(first).ConfigureAwait(false);
-            var contents = Path.Combine(stage, "package");
-            await ExtractAsync(Path.Combine(stage, Asset), contents, release.Digest, token).ConfigureAwait(false);
+            var receipt = Path.Combine(versions, ".release-" + release.Version);
             if (Directory.Exists(destination))
-                throw new IOException("This version is already present. The existing copy was kept.");
-            Directory.Move(contents, destination);
-            return destination;
+            {
+                var recorded = File.Exists(receipt) ? File.ReadAllText(receipt) : "";
+                var identity = release.Assets[Asset].Digest + " " + UnityPatch.Digest(Path.Combine(destination,"SHA256SUMS"));
+                if (recorded == identity)
+                {
+                    PackageIntegrity.Verify(destination);
+                    return destination;
+                }
+                destination = Path.Combine(versions, "v" + release.Version + "-" + Guid.NewGuid().ToString("N"));
+            }
+            var contents = Path.Combine(stage, "package");
+            using var client = NewClient();
+            if (existing is not null && release.Assets.TryGetValue(Manifest, out var manifest))
+            {
+                try
+                {
+                    if (manifest.Size > 4 * 1024 * 1024) throw new InvalidDataException("Component manifest too large.");
+                    var path = Path.Combine(stage, Manifest);
+                    await DownloadAsset(client, manifest, path, token, progress).ConfigureAwait(false);
+                    var plan = ParseComponents(await File.ReadAllBytesAsync(path, token).ConfigureAwait(false));
+                    if (plan.Version != release.Version.ToString()) throw new InvalidDataException("Release and component versions disagree.");
+                    await AssembleComponents(plan, existing, contents, async name =>
+                    {
+                        if (!release.Assets.TryGetValue(name, out var file))
+                            throw new InvalidDataException($"Release component missing: {name}");
+                        var output = Path.Combine(stage, name);
+                        await DownloadAsset(client, file, output, token, progress).ConfigureAwait(false);
+                        return output;
+                    }, token).ConfigureAwait(false);
+                    return Commit();
+                }
+                catch (Exception failure) when (failure is IOException or InvalidDataException or HttpRequestException or JsonException)
+                {
+                    if (Directory.Exists(contents)) Directory.Delete(contents, recursive: true);
+                }
+            }
+            var zip = Path.Combine(stage, Asset);
+            var full = release.Assets[Asset];
+            await DownloadAsset(client, full, zip, token, progress).ConfigureAwait(false);
+            progress?.Report(new("install",0,0));
+            await ExtractAsync(zip, contents, full.Digest, token).ConfigureAwait(false);
+            return Commit();
+
+            string Commit()
+            {
+                Directory.Move(contents,destination);
+                if (Path.GetFileName(destination) == "v" + release.Version)
+                    File.WriteAllText(receipt, release.Assets[Asset].Digest + " " +
+                        UnityPatch.Digest(Path.Combine(destination,"SHA256SUMS")));
+                return destination;
+            }
         }
         finally { Directory.Delete(stage, recursive: true); }
+    }
+
+    private static async Task DownloadAsset(HttpClient client, AssetInfo asset, string path, CancellationToken token,
+        IProgress<Progress>? progress)
+    {
+        using var first = await client.GetAsync(asset.Download, HttpCompletionOption.ResponseHeadersRead, token)
+            .ConfigureAwait(false);
+        if (first.StatusCode is HttpStatusCode.Found or HttpStatusCode.TemporaryRedirect or HttpStatusCode.SeeOther)
+        {
+            if (first.Headers.Location is not Uri uri || !AllowedAssetLocation(uri))
+                throw new InvalidDataException("Unexpected GitHub download redirect.");
+            using var redirected = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token)
+                .ConfigureAwait(false);
+            await Save(redirected).ConfigureAwait(false);
+        }
+        else await Save(first).ConfigureAwait(false);
 
         async Task Save(HttpResponseMessage response)
         {
             response.EnsureSuccessStatusCode();
             await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            await using var output = File.Create(Path.Combine(stage, Asset));
-            await CopyLimited(source, output, release.Size, token).ConfigureAwait(false);
-            if (output.Length != release.Size) throw new InvalidDataException("Unexpected update download size.");
+            await using (var output = new FileStream(path, FileMode.CreateNew))
+            {
+                await CopyLimited(source, output, asset.Size, token,
+                    received => progress?.Report(new("download", received, asset.Size))).ConfigureAwait(false);
+                if (output.Length != asset.Size) throw new InvalidDataException("Unexpected release asset size.");
+            }
+            if (!string.Equals(UnityPatch.Digest(path), asset.Digest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("GitHub release asset SHA-256 mismatch.");
         }
+    }
+
+    internal sealed record ComponentFile(string Path, string Sha256);
+    internal sealed record ComponentPlan(int Schema, string Version, string Sums, Dictionary<string, ComponentFile[]> Components);
+
+    internal static ComponentPlan ParseComponents(byte[] metadata)
+    {
+        if (metadata.Length > 4 * 1024 * 1024) throw new InvalidDataException("Component manifest too large.");
+        var plan = JsonSerializer.Deserialize<ComponentPlan>(metadata, new JsonSerializerOptions
+            { PropertyNameCaseInsensitive = true });
+        if (plan is null || plan.Schema != 1 || plan.Components.Count is < 1 or > 32)
+            throw new InvalidDataException("Invalid update component manifest.");
+        var entries = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (asset, files) in plan.Components)
+        {
+            if (!asset.StartsWith("component-", StringComparison.Ordinal) || !IsAssetName(asset))
+                throw new InvalidDataException("Invalid component asset name.");
+            foreach (var file in files)
+                if (file.Sha256.Length != 64 || !file.Sha256.All(Uri.IsHexDigit) ||
+                    !entries.TryAdd(file.Path, file.Sha256))
+                    throw new InvalidDataException("Invalid or duplicate component digest.");
+        }
+        var canonical = plan.Sums.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.TrimEnd('\r')).ToHashSet(StringComparer.Ordinal);
+        if (canonical.Count != entries.Count || entries.Any(pair => !canonical.Contains(pair.Value + "  " + pair.Key)))
+            throw new InvalidDataException("Component and package manifests disagree.");
+        return plan;
+    }
+
+    internal static async Task AssembleComponents(ComponentPlan plan, string current, string target,
+        Func<string, Task<string>> fetch, CancellationToken token)
+    {
+        Directory.CreateDirectory(target);
+        var local = ClientStore.Enumerate(current).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+        foreach (var (asset, files) in plan.Components)
+        {
+            var missing = new Dictionary<string, ComponentFile>(StringComparer.Ordinal);
+            foreach (var file in files)
+            {
+                token.ThrowIfCancellationRequested();
+                var source = ClientStore.SafePath(current, file.Path);
+                if (!local.Contains(source) || UnityPatch.Digest(source) != file.Sha256)
+                {
+                    missing.Add(file.Path,file);
+                    continue;
+                }
+                var path = ClientStore.SafePath(target,file.Path);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.Copy(source,path);
+                total += new FileInfo(path).Length;
+                if (total > MaxExpanded) throw new InvalidDataException("Expanded package is too large.");
+            }
+            if (missing.Count == 0) continue;
+            using var zip = ZipFile.OpenRead(await fetch(asset).ConfigureAwait(false));
+            var complete = files.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+            foreach (var entry in zip.Entries)
+            {
+                if (!complete.Remove(entry.FullName) || ((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000 ||
+                    (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Unsafe component archive entry.");
+                if (!missing.Remove(entry.FullName,out var file)) continue;
+                var path = ClientStore.SafePath(target,file.Path);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                if (entry.Length > MaxExpanded-total) throw new InvalidDataException("Expanded package is too large.");
+                await using (var input = entry.Open())
+                await using (var output = new FileStream(path,FileMode.CreateNew))
+                    await CopyLimited(input,output,entry.Length,token).ConfigureAwait(false);
+                if (UnityPatch.Digest(path) != file.Sha256) throw new InvalidDataException("Component file SHA-256 mismatch.");
+                total += entry.Length;
+            }
+            if (complete.Count != 0 || missing.Count != 0) throw new InvalidDataException("Component archive incomplete.");
+        }
+        File.WriteAllText(Path.Combine(target,"SHA256SUMS"),plan.Sums);
+        PackageIntegrity.Verify(target);
     }
 
     internal static bool AllowedAssetLocation(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == "https" &&
@@ -159,15 +338,17 @@ public sealed class ReleaseUpdates
         PackageIntegrity.Verify(destination);
     }
 
-    private static async Task CopyLimited(Stream source, Stream destination, long limit, CancellationToken token)
+    private static async Task CopyLimited(Stream source, Stream destination, long limit, CancellationToken token, Action<long>? progress = null)
     {
         var buffer = new byte[128 * 1024];
         int count;
+        var initial = limit;
         while ((count = await source.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
         {
             limit -= count;
             if (limit < 0) throw new InvalidDataException("Update data exceeds the size limit.");
             await destination.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+            progress?.Invoke(initial - limit);
         }
     }
 

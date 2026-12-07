@@ -23,7 +23,7 @@ try {
   dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- $dist 054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26
   if ($LASTEXITCODE -ne 0) { throw 'Gwent AI definition compatibility patch failed.' }
   ./tools/BuildSessionNet.ps1 $bundle
-  Copy-Item README.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
+  Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
   Copy-Item tools/AuditLocalization.py $tools
   Copy-Item tools/ProbeRuntime.py, tools/RunRuntime.py (Join-Path $bundle 'runtime')

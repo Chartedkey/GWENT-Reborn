@@ -27,13 +27,14 @@ internal static class Program
             catch { return 1; }
         }
 
+        if (args.Length == 0 && LauncherActivation.Redirect()) return 0;
         ApplicationConfiguration.Initialize();
         using var form = new LauncherForm();
         if (args is ["--gui-self-test"])
         {
             form.Shown += (_, _) => form.BeginInvoke(form.Close);
         }
-        else if (args.Length != 0)
+        else if (args.Length != 0 && args is not ["--activated"])
         {
             return 2;
         }

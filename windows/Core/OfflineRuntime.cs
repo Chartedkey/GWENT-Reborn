@@ -60,6 +60,14 @@ public sealed class OfflineRuntime(string userRoot)
         var localization = new CardLocalization(userRoot, CardLocalization.OriginalDigest);
         localization.Recover();
         RuntimeUpgrade.Apply(userRoot, Ready, package);
+        foreach (var name in new[] {"python/python.exe", "RunRuntime.py", "ai/dist/GwentAI.dll",
+            "ai/dist/host-core/GwentHost.Core.dll", "ai/dist/session_net.dll"})
+            if (!File.Exists(ClientStore.SafePath(Runtime, name)))
+                throw new FileNotFoundException($"Missing runtime component: {name}");
+        var ai = UnityPatch.Digest(Path.Combine(Runtime,"ai","dist","GwentAI.dll"));
+        if (UnityPatch.Digest(Path.Combine(Client,"Mods","GwentAI.dll")) != ai ||
+            UnityPatch.Digest(Path.Combine(Runtime,"ai","dist","host-core","GwentAI.dll")) != ai)
+            throw new InvalidDataException("Search worker and game AI components have different versions.");
         if (UnityPatch.Digest(Path.Combine(Client, "UnityPlayer.dll")) != UnityPatch.Patched ||
             UnityPatch.Digest(Path.Combine(Client, "Gwent.exe")) != ClientStore.GameHash)
             throw new InvalidDataException("Game or patched Unity checksum mismatch.");
@@ -114,6 +122,7 @@ public sealed class OfflineRuntime(string userRoot)
             Directory.CreateDirectory(Matches);
             progress?.Report(new(PreparationStage.Setup));
             await RunAsync(["setup", "--client", Client], difficulty, deal, token);
+            RestoreUserState(token);
             progress?.Report(new(PreparationStage.Smoke));
             await RunAsync(["run", "--smoke", "--workers", "1"], difficulty, deal, token);
             progress?.Report(new(PreparationStage.Manifest));
@@ -127,9 +136,18 @@ public sealed class OfflineRuntime(string userRoot)
         }
     }
 
+    public IDisposable AcquireUpdateLock() => Lock();
+
+    public bool RestorePreviousRuntimeForUpdate() => RestorePreviousRuntimeUnderLock();
+
     public bool RestorePreviousRuntime()
     {
         using var operation = Lock();
+        return RestorePreviousRuntimeUnderLock();
+    }
+
+    private bool RestorePreviousRuntimeUnderLock()
+    {
         if (!Directory.Exists(userRoot)) return false;
         new CardLocalization(userRoot, CardLocalization.OriginalDigest).Recover();
         return RuntimeUpgrade.RestorePrevious(userRoot, Ready);
@@ -152,7 +170,50 @@ public sealed class OfflineRuntime(string userRoot)
         if (!Directory.Exists(userRoot))
             return;
         _ = ClientStore.Enumerate(userRoot).Count();
+        PreserveUserState();
         Directory.Delete(userRoot, recursive: true);
+    }
+
+    private string ProfileBackup => Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "previous-offline-state");
+
+    private IEnumerable<(string Live, string Backup)> UserState(string backup)
+    {
+        yield return (Path.Combine(Runtime,"ai",".runtime","server-data"), Path.Combine(backup,"server-data"));
+        yield return (Path.Combine(Client,"UserData"), Path.Combine(backup,"client-userdata"));
+    }
+
+    private void PreserveUserState()
+    {
+        var pending = ProfileBackup + "." + Guid.NewGuid().ToString("N");
+        foreach (var (live, backup) in UserState(pending))
+            if (Directory.Exists(live)) CopyTree(live,backup,CancellationToken.None,PreparationStage.Manifest,null);
+        if (!Directory.Exists(pending)) return;
+        var previous = ProfileBackup + ".previous";
+        if (Directory.Exists(previous)) Directory.Delete(previous, recursive: true);
+        if (Directory.Exists(ProfileBackup)) Directory.Move(ProfileBackup,previous);
+        try { Directory.Move(pending,ProfileBackup); }
+        catch
+        {
+            if (Directory.Exists(previous)) Directory.Move(previous,ProfileBackup);
+            throw;
+        }
+        if (Directory.Exists(previous)) Directory.Delete(previous, recursive: true);
+    }
+
+    private void RestoreUserState(CancellationToken token)
+    {
+        foreach (var (live, backup) in UserState(ProfileBackup))
+        {
+            if (!Directory.Exists(backup)) continue;
+            foreach (var source in ClientStore.Enumerate(backup))
+            {
+                token.ThrowIfCancellationRequested();
+                var relative = Path.GetRelativePath(backup,source).Replace('\\','/');
+                var target = ClientStore.SafePath(live,relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(source,target,overwrite:true);
+            }
+        }
     }
 
     internal static ProcessStartInfo StartInfo(string runtime, string script, IEnumerable<string> arguments,
@@ -214,7 +275,24 @@ public sealed class OfflineRuntime(string userRoot)
             File.AppendAllText(Path.Combine(Path.GetDirectoryName(userRoot)!, "runtime.log"), log);
         }
         if (process.ExitCode != 0)
-            throw new IOException($"Local runtime {arguments[0]} exited with {process.ExitCode}. See runtime.log.");
+            throw new IOException(DiagnoseRuntime(await stdout + "\n" + await stderr));
+    }
+
+    internal static string DiagnoseRuntime(string transcript)
+    {
+        if (transcript.Contains("port",StringComparison.OrdinalIgnoreCase) &&
+            (transcript.Contains("in use",StringComparison.OrdinalIgnoreCase) ||
+             transcript.Contains("busy",StringComparison.OrdinalIgnoreCase)))
+            return "Занят локальный порт. Проверьте runtime.log.";
+        if (transcript.Contains("Search worker",StringComparison.OrdinalIgnoreCase) ||
+            transcript.Contains("AI card data",StringComparison.OrdinalIgnoreCase))
+            return "Не запустился поисковый процесс ИИ. Проверьте runtime.log и worker-0.log.";
+        if (transcript.Contains("TLS",StringComparison.OrdinalIgnoreCase) ||
+            transcript.Contains("CERTIFICATE_VERIFY",StringComparison.OrdinalIgnoreCase))
+            return "Локальный сервер не прошёл проверку TLS. См. runtime.log.";
+        if (transcript.Contains("server",StringComparison.OrdinalIgnoreCase))
+            return "Локальный сервер завершился с ошибкой. См. runtime.log и журналы сервера.";
+        return "Игровое окружение завершилось с ошибкой. Причина сохранена в runtime.log.";
     }
 
     private static void CopyTree(string source, string target, CancellationToken token,

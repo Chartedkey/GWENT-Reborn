@@ -90,9 +90,18 @@ jobs:
           } finally {
             if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $user }
           }
+      - name: Prepare verified component update assets
+        run: |
+          $version = ([xml](Get-Content Launcher/Launcher.csproj -Raw)).Project.PropertyGroup.Version
+          python tools/BuildUpdate.py artifacts/GWENT-Reborn-Windows-x64 artifacts/update --version $version
+          if ($LASTEXITCODE -ne 0) { throw 'Component manifest creation failed.' }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: GWENT-Reborn-Windows-x64
           path: |
             windows/artifacts/GWENT-Reborn-Windows-x64.zip
             windows/artifacts/GWENT-Reborn-Windows-x64.zip.sha256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: GWENT-Reborn-Update-Components
+          path: windows/artifacts/update/*

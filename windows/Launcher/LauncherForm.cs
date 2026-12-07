@@ -4,7 +4,8 @@ using Reborn;
 internal sealed class LauncherForm : Form
 {
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
-        CardTextOptions? CardText = null);
+        CardTextOptions? CardText = null, UpdateChannel Channel = UpdateChannel.Beta,
+        bool CheckOnStartup = true, bool AutoDownload = false);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -51,11 +52,17 @@ internal sealed class LauncherForm : Form
         {
             try
             {
-                await Task.Run(() => PackageIntegrity.Verify(AppContext.BaseDirectory));
+                await Task.Run(() => LauncherActivation.VerifyOnFirstRun(AppContext.BaseDirectory));
                 packageVerified = true;
                 RefreshPlay();
+                if (preferences.CheckOnStartup) _ = CheckUpdates(background: true);
             }
-            catch (Exception error) { Log(error); }
+            catch (Exception error)
+            {
+                Log(error);
+                status.Text = T("Не удалось проверить комплект. Скачайте проверенную сборку или откройте журналы.",
+                    "Package verification failed. Get a verified copy or open the logs.");
+            }
         };
         FormClosing += (_, e) =>
         {
@@ -104,6 +111,18 @@ internal sealed class LauncherForm : Form
                 $"Program files: {packageFiles}. Client files: {clientFiles}.");
         }));
         AddButton("Диагностика локального TLS", "Local TLS diagnostics", Diagnose);
+        AddButton("Открыть папку журналов", "Open logs", () =>
+        {
+            var logs = Path.Combine(root,"offline-session","runtime","ai",".runtime","logs");
+            var directory = Directory.Exists(logs) ? logs : root;
+            Directory.CreateDirectory(directory);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true });
+        });
+        AddButton("Восстановить компоненты", "Repair components", () =>
+        {
+            var progress = NewProgress();
+            Perform(() => Prepare(progress));
+        });
         AddButton("Восстановить предыдущую копию", "Restore previous copy", () => Perform(() =>
         {
             store.Restore();
@@ -137,6 +156,48 @@ internal sealed class LauncherForm : Form
                     "Components restored. Close this launcher and run the previous EXE.")
                 : T("Резервная копия компонентов отсутствует.", "No component backup is available."));
         });
+        foreach (var channel in Enum.GetValues<UpdateChannel>())
+        {
+            var option = new ToolStripMenuItem(channel.ToString()) { Checked = preferences.Channel == channel };
+            option.Click += (_, _) => { preferences = preferences with { Channel = channel }; WritePreferences(); Build(); };
+            updateMenu.Items.Add(option);
+        }
+        AddUpdateToggle(T("Проверять при запуске", "Check at startup"), preferences.CheckOnStartup,
+            value => preferences with { CheckOnStartup = value });
+        AddUpdateToggle(T("Скачивать автоматически", "Download automatically"), preferences.AutoDownload,
+            value => preferences with { AutoDownload = value });
+        updateMenu.Items.Add(T("История версий", "Version history"), null, (_, _) =>
+        {
+            var history = LauncherActivation.Read();
+            var installed = history is null ? Installed.ToString() : string.Join(Environment.NewLine,
+                new[] { history.Active }.Concat(history.Previous).Select(entry =>
+                    $"{entry.Version}   {entry.Activated.ToLocalTime():g}"));
+            MessageBox.Show(this, installed, Text);
+        });
+        updateMenu.Items.Add(T("Откатить лаунчер", "Roll back launcher"), null, (_, _) =>
+        {
+            if (busy || MessageBox.Show(this, T("Запустить предыдущую версию?", "Start the previous version?"),
+                Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            try
+            {
+                using var operation = offline.AcquireUpdateLock();
+                offline.RestorePreviousRuntimeForUpdate();
+                LauncherActivation.Rollback(Installed);
+                Close();
+            }
+            catch (Exception error)
+            {
+                Log(error);
+                status.Text = T("Откат не выполнен. Подробности в журнале.", "Rollback failed. See the log.");
+            }
+        });
+
+        void AddUpdateToggle(string label, bool initial, Func<bool,Preferences> change)
+        {
+            var option = new ToolStripMenuItem(label) { Checked = initial, CheckOnClick = true };
+            option.Click += (_, _) => { preferences = change(option.Checked); WritePreferences(); };
+            updateMenu.Items.Add(option);
+        }
         updates.ContextMenuStrip = updateMenu;
         updates.Click += (_, _) => updateMenu.Show(updates, new Point(0, updates.Height));
         updates.Disposed += (_, _) => updateMenu.Dispose();
@@ -172,50 +233,79 @@ internal sealed class LauncherForm : Form
         };
     }
 
-    private async Task CheckUpdates()
+    private bool checkingUpdates;
+
+    private async Task CheckUpdates(bool background = false)
     {
-        if (busy) return;
-        busy = true;
-        table.Enabled = false;
+        if (busy || checkingUpdates) return;
+        checkingUpdates = true;
+        IDisposable? operation = null;
         try
         {
-            status.Text = T("Проверка обновлений на GitHub…", "Checking GitHub for updates…");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var release = await ReleaseUpdates.CheckAsync(Installed, timeout.Token);
+            if (!background) status.Text = T("Проверка обновлений на GitHub…", "Checking GitHub for updates…");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var release = await ReleaseUpdates.CheckAsync(Installed, timeout.Token, preferences.Channel);
+            if (busy || IsDisposed) return;
             if (release is null)
             {
-                status.Text = T("Новых опубликованных версий нет.", "No newer published version is available.");
+                if (!background) status.Text = T("Новых проверенных версий нет.", "No newer verified release.");
                 return;
             }
 
-            var prompt = T($"Установлена {Installed}. Доступна {release.Version}. Скачать проверяемый пакет?",
-                $"Installed {Installed}. Available {release.Version}. Download the verifiable package?");
-            if (MessageBox.Show(this, prompt + "\n\n" + release.Notes, Text, MessageBoxButtons.YesNo,
-                MessageBoxIcon.Information) != DialogResult.Yes)
+            var prompt = T($"Установлена {Installed}. Доступна {release.Version} · {preferences.Channel}.",
+                $"Installed {Installed}. Available {release.Version} · {preferences.Channel}.");
+            prompt += $"\n{release.Published?.ToLocalTime():g}";
+            prompt += T($"\nПолный пакет до {release.Size / 1048576d:F1} МБ. Компонентное обновление может быть меньше.",
+                $"\nFull package up to {release.Size / 1048576d:F1} MB. Component updates can be smaller.");
+            if (!preferences.AutoDownload && MessageBox.Show(this, prompt + "\n\n" + release.Notes +
+                T("\n\nСкачать и установить?", "\n\nDownload and install?"), Text, MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information) != DialogResult.Yes) return;
+            operation = offline.AcquireUpdateLock();
+            busy = true;
+            table.Enabled = false;
+            preparation.Visible = true;
+            preparation.Style = ProgressBarStyle.Continuous;
+            var progress = new Progress<ReleaseUpdates.Progress>(update =>
             {
-                status.Text = T("Загрузка отменена.", "Download declined.");
-                return;
-            }
-
-            status.Text = T("Загрузка и проверка пакета…", "Downloading and verifying the package…");
+                if (!busy) return;
+                if (update.Total == 0)
+                    status.Text = T("Проверка и распаковка…", "Verifying and extracting…");
+                else
+                {
+                    status.Text = T($"Загрузка компонента {update.Received / 1048576d:F1} / {update.Total / 1048576d:F1} МБ",
+                        $"Downloading component {update.Received / 1048576d:F1} / {update.Total / 1048576d:F1} MB");
+                    preparation.Value = (int)Math.Clamp(update.Received * 100 / update.Total, 0, 100);
+                }
+            });
             using var download = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             var path = await Task.Run(() => ReleaseUpdates.DownloadAsync(release, Path.Combine(root, "versions"),
-                download.Token));
-            status.Text = T("Новая версия проверена и распакована.", "The new version was verified and extracted.");
-            MessageBox.Show(this, T($"Запустите GWENT-Reborn.exe из этой папки. Прежняя версия сохранена.\n{path}",
-                $"Run GWENT-Reborn.exe from this folder. The previous version was kept.\n{path}"), Text);
+                download.Token, AppContext.BaseDirectory, progress));
+            if (preferences.AutoDownload && MessageBox.Show(this, prompt + "\n\n" + release.Notes +
+                T("\n\nПакет проверен. Установить?", "\n\nVerified package ready. Install?"), Text,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+            status.Text = T("Проверка нового EXE и перезапуск…", "Verifying the new EXE and restarting…");
+            using var activation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+            await LauncherActivation.InstallAsync(path, release.Version, Installed, activation.Token);
+            closeAfterSession = true;
         }
         catch (Exception error)
         {
             Log(error);
-            status.Text = T("Обновление не применено.", "The update was not applied.");
-            MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!background || operation is not null)
+                status.Text = T("Обновление не применено. Подробности в журнале.", "Update not applied. See the log.");
         }
         finally
         {
-            table.Enabled = true;
-            busy = false;
-            RefreshPlay();
+            checkingUpdates = false;
+            if (operation is not null)
+            {
+                operation.Dispose();
+                busy = false;
+                preparation.Visible = false;
+                table.Enabled = true;
+                if (closeAfterSession) Close();
+                else RefreshPlay();
+            }
         }
     }
 
@@ -311,7 +401,12 @@ internal sealed class LauncherForm : Form
             progress.Report(new(PreparationStage.Package));
             PackageIntegrity.Verify(AppContext.BaseDirectory);
             packageVerified = true;
-            store.Import(path, progress);
+            if (Directory.Exists(store.Current) && offline.LaunchBlocker() is null)
+            {
+                try { store.Verify(); }
+                catch (Exception error) when (error is IOException or InvalidDataException) { store.Import(path, progress); }
+            }
+            else store.Import(path, progress);
             try { Shortcut.Create(); }
             catch (Exception error)
             {
@@ -371,7 +466,13 @@ internal sealed class LauncherForm : Form
         {
             Log(error);
             status.Text = T("Операция завершилась ошибкой. См. журнал.", "Operation failed. See the local log.");
-            MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            var details = activeSession is null || !preferences.Russian ? error.Message :
+                error.Message.StartsWith("Занят") || error.Message.StartsWith("Не запустился") ||
+                error.Message.StartsWith("Локальный сервер") || error.Message.StartsWith("Игровое")
+                    ? error.Message : error is FileNotFoundException missing
+                        ? $"Не найден необходимый компонент: {missing.FileName ?? missing.Message}."
+                        : "Проверьте совместимость среды или выберите «Восстановить компоненты». Подробности в launcher.log.";
+            MessageBox.Show(this, details, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
         {

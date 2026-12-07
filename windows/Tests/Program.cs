@@ -55,6 +55,9 @@ try
             "categories";"card_category_1";"Категория"
             """");
     }
+    var mechanicalDigest = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("<Templates />")));
+    var mechanics = new Dictionary<string,string> { ["Templates.xml"] = mechanicalDigest };
+    CardLocalization.VerifyMechanics(definitions, mechanics);
     var originalDefinitions = Digest(definitions);
     var localization = new CardLocalization(languageSession, originalDefinitions);
     localization.Apply(new CardTextOptions(Names: false));
@@ -67,6 +70,9 @@ try
             "localized values preserve parameters and escapes with group-specific switches and English fallback");
         Require(ReadEntry(zip, "Templates.xml") == "<Templates />", "game definitions remain byte-identical");
     }
+    CardLocalization.VerifyMechanics(definitions, mechanics);
+    Expect<InvalidDataException>(() => CardLocalization.VerifyMechanics(definitions,
+        new Dictionary<string,string> { ["Templates.xml"] = new string('0',64) }));
     localization.Recover();
     Require(Digest(definitions) == originalDefinitions, "text session recovery restores the original container");
     localization.Apply(CardTextOptions.English);
@@ -230,6 +236,44 @@ try
     Expect<InvalidDataException>(() => ReleaseUpdates.ExtractAsync(traversal.Path, Path.Combine(root, "unsafe-update"),
         traversal.Hash, CancellationToken.None).GetAwaiter().GetResult());
 
+    var kept = Path.Combine(root,"existing-components");
+    Directory.CreateDirectory(kept);
+    var app = new[] { "GWENT-Reborn.exe", "GWENT-Reborn.dll", "Core.dll" };
+    var appContents = "future app";
+    var unchangedContents = "unchanged runtime";
+    File.WriteAllText(Path.Combine(kept,"runtime.txt"),unchangedContents);
+    var assetZip = Path.Combine(root,"component-launcher.zip");
+    using (var zip = ZipFile.Open(assetZip,ZipArchiveMode.Create))
+        foreach (var name in app) WriteEntry(zip,name,appContents);
+    var newComponents = new Dictionary<string,ReleaseUpdates.ComponentFile[]>
+    {
+        ["component-launcher.zip"] = app.Select(name => new ReleaseUpdates.ComponentFile(name,TextDigest(appContents))).ToArray(),
+        ["component-runtime.zip"] = [new("runtime.txt",TextDigest(unchangedContents))]
+    };
+    var expectedSums = string.Join("\n",newComponents.Values.SelectMany(files => files)
+        .Select(file => $"{file.Sha256}  {file.Path}")) + "\n";
+    var plan = new ReleaseUpdates.ComponentPlan(1,"0.3.1",expectedSums,newComponents);
+    var rebuilt = Path.Combine(root,"component-target");
+    var fetched = new List<string>();
+    Task<string> Fetch(string name) { fetched.Add(name); return Task.FromResult(assetZip); }
+    await ReleaseUpdates.AssembleComponents(plan,kept,rebuilt,Fetch,CancellationToken.None);
+    Require(fetched.SequenceEqual(["component-launcher.zip"]) && PackageIntegrity.Verify(rebuilt)==4,
+        "component updates reuse identical local files and verify verified ZIP outputs");
+    using var cancelled = new CancellationTokenSource();
+    cancelled.Cancel();
+    try
+    {
+        await ReleaseUpdates.AssembleComponents(plan,kept,Path.Combine(root,"cancelled"),Fetch,cancelled.Token);
+        throw new Exception("Expected interrupted update to fail.");
+    }
+    catch (OperationCanceledException) { }
+    Require(File.ReadAllText(Path.Combine(kept,"runtime.txt"))==unchangedContents && File.Exists(userFile),
+        "interrupted update leaves current files and local state alone");
+    Require(OfflineRuntime.DiagnoseRuntime("Search worker 0 did not start").Contains("ИИ"),
+        "worker startup failure has a specific diagnosis");
+    Require(OfflineRuntime.DiagnoseRuntime("port is in use").StartsWith("Занят"),
+        "occupied port has a specific diagnosis");
+
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     await LoopbackDiagnostic.CheckAsync(timeout.Token);
     Console.WriteLine("PASS: archive validation, missing/extra/tampered files, recovery, card text projection, runtime migration, updates, removal and loopback TLS.");
@@ -256,6 +300,9 @@ void Add((string Path, string Hash, string Game) archive) =>
     }
     return (path, Digest(path), Digest(gameFile));
 }
+
+static string TextDigest(string value) =>
+    Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
 
 static void WriteEntry(ZipArchive zip, string name, string value)
 {

@@ -31,7 +31,7 @@ internal static class RuntimeUpgrade
         }
     }
 
-    internal static void Apply(string root, string receipt, string package, bool verifyPackage = true)
+    internal static void Apply(string root, string receipt, string package, bool verifyPackage = true, bool repairDamaged = true)
     {
         Recover(root, receipt);
         var old = PreparedIntegrity.Read(receipt);
@@ -74,7 +74,10 @@ internal static class RuntimeUpgrade
             {
                 var current = ClientStore.SafePath(root, name);
                 if (!File.Exists(current) || UnityPatch.Digest(current) != old.Files[name])
-                    throw new InvalidDataException($"Cannot migrate a missing or modified component: {name}");
+                {
+                    if (!repairDamaged) throw new InvalidDataException($"Cannot migrate a missing or modified component: {name}");
+                    continue;
+                }
                 Copy(current, ClientStore.SafePath(staging, name));
                 backedUp.Add(name);
             }
@@ -90,7 +93,8 @@ internal static class RuntimeUpgrade
             PreparedIntegrity.Write(receipt, new(packageHash, hashes, "0.3.1"));
             var previous = Path.Combine(root, Previous);
             if (Directory.Exists(previous)) Directory.Delete(previous, recursive: true);
-            Directory.Move(pending, previous);
+            if (backedUp.Count == changes.Count) Directory.Move(pending, previous);
+            else Directory.Delete(pending, recursive: true);
         }
         catch
         {

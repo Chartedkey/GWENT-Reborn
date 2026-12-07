@@ -1,0 +1,56 @@
+name: Publish approved Reborn release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag, for example v0.3.1'
+        required: true
+      build_run:
+        description: 'Successful Reborn Windows launcher run ID'
+        required: true
+      stable:
+        description: 'Publish as Stable'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'Chartedkey/GWENT-Reborn'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      REBORN_TAG: ${{ inputs.version }}
+      REBORN_BUILD: ${{ inputs.build_run }}
+      REBORN_STABLE: ${{ inputs.stable }}
+    steps:
+      - name: Verify the selected run and immutable release setting
+        run: |
+          set -euo pipefail
+          [[ "$REBORN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$REBORN_BUILD" =~ ^[0-9]+$ ]]
+          gh api --silent "repos/$GH_REPO/immutable-releases"
+          gh api "repos/$GH_REPO/actions/runs/$REBORN_BUILD" > run.json
+          jq -e '.conclusion=="success" and .path==".github/workflows/reborn-windows.yml" and .head_branch=="feat/005-windows-launcher"' run.json >/dev/null
+          if gh release view "$REBORN_TAG" >/dev/null 2>&1; then
+            echo "Refusing to overwrite an existing release" >&2
+            exit 1
+          fi
+      - name: Download and verify CI package
+        run: |
+          set -euo pipefail
+          gh run download "$REBORN_BUILD" --name GWENT-Reborn-Windows-x64 --dir release
+          gh run download "$REBORN_BUILD" --name GWENT-Reborn-Update-Components --dir release/update
+          cd release
+          sha256sum --check GWENT-Reborn-Windows-x64.zip.sha256
+          jq -e --arg version "${REBORN_TAG#v}" '.version==$version' update/REBORN-UPDATE.json
+          test -n "$(find update -name 'component-*.zip' -print -quit)"
+      - name: Publish the approved version
+        run: |
+          set -euo pipefail
+          sha="$(jq -er .head_sha run.json)"
+          args=(--target "$sha" --generate-notes --notes "Windows CI run: $REBORN_BUILD")
+          if [[ "$REBORN_STABLE" != true ]]; then args+=(--prerelease); fi
+          gh release create "$REBORN_TAG" "${args[@]}" release/GWENT-Reborn-Windows-x64.zip             release/GWENT-Reborn-Windows-x64.zip.sha256 release/update/*
