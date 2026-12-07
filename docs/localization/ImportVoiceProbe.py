@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-HISTORICAL_SAMPLES = ("112101", "131101", "200159")
+HISTORICAL_SAMPLES = ("112101", "131101", "142103", "162101", "200159", "200162", "200165", "200169")
 
 
 def import_samples(registry, incoming, destination, ffmpeg):
