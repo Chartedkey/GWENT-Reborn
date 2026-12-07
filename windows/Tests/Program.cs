@@ -51,7 +51,11 @@ try
     Expect<InvalidDataException>(() => store.Import(first.Path, first.Hash, "wrong"));
     foreach (var bad in new[] { traversal, absolute, device })
         Expect<InvalidDataException>(() => Add(bad));
-    Add(first);
+    var progress = new ProgressRecorder();
+    store.Import(first.Path, first.Hash, first.Game, progress);
+    Require(progress.Updates[0].Stage == PreparationStage.Archive &&
+        progress.Updates[^1] == new PreparationProgress(PreparationStage.Import, 100),
+        "import publishes archive check and completed extraction progress");
     Require(store.Verify() == 2, "valid archive import");
     Require(Digest(first.Path) == first.Hash, "source archive preserved");
     File.WriteAllText(Path.Combine(store.Current, "Gwent.exe"), "changed");
@@ -162,4 +166,11 @@ static void Expect<T>(Action action) where T : Exception
     try { action(); }
     catch (T) { return; }
     throw new Exception($"Expected {typeof(T).Name}");
+}
+
+
+sealed class ProgressRecorder : IProgress<PreparationProgress>
+{
+    public List<PreparationProgress> Updates { get; } = [];
+    public void Report(PreparationProgress update) => Updates.Add(update);
 }

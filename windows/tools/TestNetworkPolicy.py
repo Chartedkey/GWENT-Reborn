@@ -15,6 +15,7 @@ def probe(family, host, port, transport, expected):
     with socket.socket(family, transport) as server, socket.socket(family, transport) as client:
         server.settimeout(1.0)
         client.settimeout(1.0)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server.bind((host, port))
         if transport == socket.SOCK_STREAM:
             server.listen()

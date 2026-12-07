@@ -152,6 +152,12 @@ int wmain(int argc, wchar_t** argv) {
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(),SDDL_REVISION_1,&identity.value,nullptr))
             check(GetLastError(),L"Build account condition");
 
+        Local objectSecurity;
+        if (install) {
+            const auto acl = std::wstring(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;") + sid + L")";
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(acl.c_str(),SDDL_REVISION_1,&objectSecurity.value,nullptr))
+                check(GetLastError(),L"Build WFP object ACL");
+        }
         check(FwpmEngineOpen0(nullptr,RPC_C_AUTHN_WINNT,nullptr,nullptr,&engine.value),L"Open Windows Filtering Platform");
         if (!verify) {
             check(FwpmTransactionBegin0(engine.value,0),L"Begin WFP transaction");
@@ -163,7 +169,14 @@ int wmain(int argc, wchar_t** argv) {
         sub.flags = FWPM_SUBLAYER_FLAG_PERSISTENT;
         sub.weight = 0xe000;
         if (install)
-            check(FwpmSubLayerAdd0(engine.value,&sub,nullptr),L"Install WFP sublayer");
+            check(FwpmSubLayerAdd0(engine.value,&sub,objectSecurity.value),L"Install WFP sublayer");
+        if (verify) {
+            Allocated data;
+            auto** installed = reinterpret_cast<FWPM_SUBLAYER0**>(&data.value);
+            check(FwpmSubLayerGetByKey0(engine.value,&layerKey,installed),L"Read WFP sublayer");
+            if ((*installed)->weight != sub.weight || (*installed)->flags != sub.flags)
+                check(ERROR_INVALID_DATA,L"Unexpected WFP sublayer");
+        }
         const GUID* layers[] = {
             &FWPM_LAYER_ALE_AUTH_CONNECT_V4,&FWPM_LAYER_ALE_AUTH_CONNECT_V6,
             &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4,&FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6
@@ -174,7 +187,7 @@ int wmain(int argc, wchar_t** argv) {
                 Rule rule(index++,*layers[layer],layer%2 != 0,layer>=2,
                     entry ? ports[entry-1] : 0,identity.value);
                 if (install)
-                    check(FwpmFilterAdd0(engine.value,&rule.filter,nullptr,nullptr),L"Install WFP filter");
+                    check(FwpmFilterAdd0(engine.value,&rule.filter,objectSecurity.value,nullptr),L"Install WFP filter");
                 if (remove) {
                     const auto error = FwpmFilterDeleteByKey0(engine.value,&rule.filter.filterKey);
                     if (error != FWP_E_FILTER_NOT_FOUND) check(error,L"Remove WFP filter");
