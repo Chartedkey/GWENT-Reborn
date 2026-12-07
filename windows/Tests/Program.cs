@@ -21,19 +21,6 @@ if (args is ["--nginx-fixtures", var destination])
     return;
 }
 
-if (args is ["--connected-network-test"])
-{
-    Require(OperatingSystem.IsWindows() && System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable(),
-        "runner is connected");
-    var interfaces = OfflineNetwork.ReadInterfaces();
-    Require(interfaces.Any(row => row is (24, 1, 1)), "native interface table has an operational loopback");
-    Require(interfaces.Any(row => row.Type != 24 && row.Admin == 1 && row.Oper == 1),
-        "native interface table has active outbound capability");
-    Require(!OfflineNetwork.OnlyLoopback(interfaces), "native network gate rejected the connected Windows runner");
-    Console.WriteLine("PASS: native Windows adapter check blocks a connected runner.");
-    return;
-}
-
 var root = Path.Combine(Path.GetTempPath(), "reborn-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 try
@@ -98,10 +85,6 @@ try
     Require(launch.Environment["GWENT_AI_DEAL"] == "mirror", "Mirror maps to upstream deal");
     Require(launch.ArgumentList.Contains("--smoke") && Path.IsPathFullyQualified(launch.FileName), "offline process arguments");
 
-    Require(OfflineNetwork.OnlyLoopback([(24, 1, 1), (6, 2, 2)]), "disabled Ethernet is permitted");
-    Require(!OfflineNetwork.OnlyLoopback([(24, 1, 1), (6, 1, 2)]), "unplugged cable alone is blocked");
-    Require(!OfflineNetwork.OnlyLoopback([(24, 1, 1), (6, 2, 1)]), "changing interfaces are blocked");
-    Require(!OfflineNetwork.OnlyLoopback([(6, 2, 2)]), "missing loopback is blocked");
     var play = OfflineRuntime.SessionArguments(windowed: true);
     Require(play.SequenceEqual(new[] { "run", "--workers", "1", "--windowed" }), "play starts a worker and a windowed game");
 

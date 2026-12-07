@@ -103,6 +103,35 @@ def assemble(root, cache):
     shutil.rmtree(ai / ".git")
     replace(ai / "scripts/local_session.py", "        self.port = free_port()",
             '        self.port = 39057 + index if sys.platform == "win32" else free_port()')
+    native = ai / "platform/windows/session_net.c"
+    replace(native, "#include <wchar.h>", """#include <wchar.h>
+#ifdef _MSC_VER
+#include <intrin.h>
+#define __builtin_return_address(n) _ReturnAddress()
+#endif""")
+    replace(native, "static INT WSAAPI hook_getaddrinfo(",
+            (BASE / "Network/loopback.inc").read_text(encoding="utf-8") +
+            "\nstatic INT WSAAPI hook_getaddrinfo(")
+    replace(native, "    if (entry < 0) return real_getaddrinfo(node, service, hints, result);",
+            "    if (entry < 0) return !node || local_literal_a(node) ? "
+            "real_getaddrinfo(node, service, hints, result) : EAI_NONAME;")
+    replace(native, "    if (entry < 0) return real_GetAddrInfoW(node, service, hints, result);",
+            "    if (entry < 0) return !node || local_literal_w(node) ? "
+            "real_GetAddrInfoW(node, service, hints, result) : EAI_NONAME;")
+    replace(native, "    if (entry < 0) return real_gethostbyname(name);",
+            "    if (entry < 0) {\n"
+            "        if (name && local_literal_a(name)) return real_gethostbyname(name);\n"
+            "        WSASetLastError(WSAHOST_NOT_FOUND);\n"
+            "        return NULL;\n    }")
+    replace(native, "    TARGET(bind, 0),",
+            "    TARGET(bind, 0),\n    TARGET(connect, 0),\n    TARGET(WSAConnect, 0),\n"
+            "    TARGET(sendto, 0),\n    TARGET(WSASendTo, 0),")
+    replace(native, '    real_bind = (bind_fn)(void *)GetProcAddress(ws2, "bind");',
+            '    real_bind = (bind_fn)(void *)GetProcAddress(ws2, "bind");\n' +
+            "".join(f'    real_{name} = ({name}_fn)(void *)GetProcAddress(ws2, "{name}");\n'
+                    for name in ("connect", "WSAConnect", "sendto", "WSASendTo")))
+    replace(session, '"127.0.0.1 " + " ".join(paths.gog_hosts())',
+            '"127.0.0.1 localhost " + " ".join(paths.gog_hosts())')
     replace(paths, 'VENV_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"',
             'VENV_PYTHON = ROOT.parent / "python" / "python.exe"')
     replace(play, '    if not paths.VENV_PYTHON.is_file():\n'

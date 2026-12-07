@@ -8,19 +8,32 @@ internal static class PreparedIntegrity
     {
         var hashes = Files(root).ToDictionary(file => file, file => UnityPatch.Digest(ClientStore.SafePath(root, file)),
             StringComparer.OrdinalIgnoreCase);
-        var text = JsonSerializer.Serialize(new Receipt(UnityPatch.Digest(packageManifest), hashes));
+        Write(receipt, new Receipt(UnityPatch.Digest(packageManifest), hashes));
+    }
+
+    internal static void Write(string receipt, Receipt value)
+    {
         var pending = receipt + ".tmp";
-        File.WriteAllText(pending, text);
+        File.WriteAllText(pending, JsonSerializer.Serialize(value));
         File.Move(pending, receipt, overwrite: true);
     }
 
+    internal static Receipt Read(string receipt) =>
+        JsonSerializer.Deserialize<Receipt>(File.ReadAllText(receipt))
+        ?? throw new InvalidDataException("Prepared-session manifest is invalid.");
+
     internal static void Verify(string root, string receipt, string packageManifest)
     {
-        var expected = JsonSerializer.Deserialize<Receipt>(File.ReadAllText(receipt))
-            ?? throw new InvalidDataException("Prepared-session manifest is invalid.");
-        if (expected.Package != UnityPatch.Digest(packageManifest) ||
-            !Files(root).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(expected.Files.Keys))
-            throw new InvalidDataException("Prepared environment changed. Prepare it again.");
+        var expected = Read(receipt);
+        if (expected.Package != UnityPatch.Digest(packageManifest))
+            throw new InvalidDataException("Prepared environment belongs to a different package.");
+        VerifyFiles(root, expected);
+    }
+
+    internal static void VerifyFiles(string root, Receipt expected)
+    {
+        if (!Files(root).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(expected.Files.Keys))
+            throw new InvalidDataException("Prepared environment changed. Check the installation.");
         foreach (var (name, hash) in expected.Files)
             if (UnityPatch.Digest(ClientStore.SafePath(root, name)) != hash)
                 throw new InvalidDataException($"Prepared file changed: {name}");
@@ -40,5 +53,5 @@ internal static class PreparedIntegrity
         (!name.StartsWith("client/UserData/", StringComparison.OrdinalIgnoreCase) ||
          name.StartsWith("client/UserData/GwentAI/cards/", StringComparison.OrdinalIgnoreCase));
 
-    private sealed record Receipt(string Package, Dictionary<string, string> Files);
+    internal sealed record Receipt(string Package, Dictionary<string, string> Files);
 }

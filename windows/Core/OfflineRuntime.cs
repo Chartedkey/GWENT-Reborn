@@ -13,20 +13,20 @@ public sealed class OfflineRuntime(string userRoot)
     private string Ready => Path.Combine(userRoot, "prepared.json");
     private string SessionState => Path.Combine(Runtime, "ai", ".runtime", "windows.json");
 
-    public string? LaunchBlocker(string? verifiedPackage = null)
+    public string? LaunchBlocker()
     {
         if (!File.Exists(Ready) || !File.Exists(SessionState))
             return "preparation";
-        return OfflineNetwork.IsIsolated() || (verifiedPackage is not null && NetworkBoundary.AccountPolicyPresent(verifiedPackage)) ? null : "network";
+        return null;
     }
 
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token)
     {
         using var operation = Lock();
         PackageIntegrity.Verify(package);
-        if (LaunchBlocker(package) is not null)
-            throw new InvalidOperationException("The prepared environment and verified network isolation are required.");
-        PreparedIntegrity.Verify(userRoot, Ready, Path.Combine(package, "SHA256SUMS"));
+        if (LaunchBlocker() is not null)
+            throw new InvalidOperationException("The game environment must be prepared first.");
+        RuntimeUpgrade.Apply(userRoot, Ready, package);
         if (UnityPatch.Digest(Path.Combine(Client, "UnityPlayer.dll")) != UnityPatch.Patched ||
             UnityPatch.Digest(Path.Combine(Client, "Gwent.exe")) != ClientStore.GameHash)
             throw new InvalidDataException("Game or patched Unity checksum mismatch.");
@@ -37,7 +37,7 @@ public sealed class OfflineRuntime(string userRoot)
 
         Directory.CreateDirectory(Matches);
         var previous = Directory.EnumerateFiles(Matches, "*.json").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        await RunAsync(SessionArguments(windowed), difficulty, deal, token, isolationPackage: package);
+        await RunAsync(SessionArguments(windowed), difficulty, deal, token);
         return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));
     }
 
@@ -62,6 +62,7 @@ public sealed class OfflineRuntime(string userRoot)
             progress?.Report(new(PreparationStage.Smoke));
             await RunAsync(["run", "--smoke", "--workers", "1"], difficulty, deal, token);
             progress?.Report(new(PreparationStage.Manifest));
+            RuntimeUpgrade.DisableReporters(userRoot);
             PreparedIntegrity.Record(userRoot, Ready, Path.Combine(package, "SHA256SUMS"));
         }
         catch
@@ -69,6 +70,12 @@ public sealed class OfflineRuntime(string userRoot)
             File.Delete(Ready);
             throw;
         }
+    }
+
+    public bool RestorePreviousRuntime()
+    {
+        using var operation = Lock();
+        return Directory.Exists(userRoot) && RuntimeUpgrade.RestorePrevious(userRoot, Ready);
     }
 
     public void Remove()
@@ -130,31 +137,14 @@ public sealed class OfflineRuntime(string userRoot)
         return info;
     }
 
-    private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
-        string? isolationPackage = null)
+    private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
-        var accountPolicy = isolationPackage is not null && NetworkBoundary.AccountPolicyPresent(isolationPackage);
-        bool Isolated() => accountPolicy
-            ? NetworkBoundary.AccountPolicyPresent(isolationPackage!)
-            : OfflineNetwork.IsIsolated();
-        if (isolationPackage is not null && !Isolated())
-            throw new InvalidOperationException("Network isolation is absent.");
         using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches))
             ?? throw new IOException("Unable to start the local runtime.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        try
-        {
-            var exit = process.WaitForExitAsync(token);
-            while (isolationPackage is not null && !exit.IsCompleted)
-            {
-                if (!Isolated())
-                    throw new IOException("Network isolation changed. The session was stopped.");
-                await Task.WhenAny(exit, Task.Delay(accountPolicy ? 2000 : 250, token));
-            }
-            await exit;
-        }
+        try { await process.WaitForExitAsync(token); }
         finally
         {
             if (!process.HasExited)

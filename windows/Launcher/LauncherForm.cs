@@ -141,20 +141,18 @@ internal sealed class LauncherForm : Form
     private void RefreshPlay()
     {
         if (play is null || gameGate is null || busy) return;
-        var blocker = offline.LaunchBlocker(packageVerified ? AppContext.BaseDirectory : null);
-        play.Enabled = blocker is null;
+        var blocker = offline.LaunchBlocker();
+        play.Enabled = packageVerified && blocker is null;
         gameGate.Text = blocker switch
         {
             "preparation" => T("Сначала подготовьте игровое окружение.", "Prepare the game environment first."),
-            "network" => T("Для игры нужна учётная запись с правилами WFP или отключённые сетевые адаптеры.",
-                           "Play requires an account with verified WFP rules or disconnected network interfaces."),
             _ => T("Готово к локальному запуску.", "Ready for local play.")
         };
     }
 
     private void Play()
     {
-        if (busy || offline.LaunchBlocker(packageVerified ? AppContext.BaseDirectory : null) is not null) return;
+        if (busy || !packageVerified || offline.LaunchBlocker() is not null) return;
         var session = new CancellationTokenSource();
         activeSession = session;
         Perform(() =>

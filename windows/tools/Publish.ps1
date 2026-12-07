@@ -12,10 +12,9 @@ try {
   New-Item -ItemType Directory -Force $bundle | Out-Null
   dotnet publish Launcher/Launcher.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -p:DebugType=None -o $bundle
   if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
-  ./tools/BuildNetworkPolicy.ps1 $bundle
-  Copy-Item tools/Setup-NetworkIsolation.ps1 $bundle
   python tools/BuildRuntime.py (Join-Path $bundle 'runtime')
   if ($LASTEXITCODE -ne 0) { throw 'Offline runtime assembly failed.' }
+  ./tools/BuildSessionNet.ps1 $bundle
   Copy-Item README.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   Copy-Item tools/ProbeRuntime.py, tools/RunRuntime.py (Join-Path $bundle 'runtime')
   $licenses = New-Item -ItemType Directory -Path (Join-Path $bundle 'licenses')
