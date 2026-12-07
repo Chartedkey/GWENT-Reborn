@@ -55,7 +55,8 @@ internal sealed class LauncherForm : Form
                 await Task.Run(() => LauncherActivation.VerifyOnFirstRun(AppContext.BaseDirectory));
                 packageVerified = true;
                 RefreshPlay();
-                if (preferences.CheckOnStartup) _ = CheckUpdates(background: true);
+                if (preferences.CheckOnStartup && !Environment.GetCommandLineArgs().Contains("--gui-self-test"))
+                    _ = CheckUpdates(background: true);
             }
             catch (Exception error)
             {

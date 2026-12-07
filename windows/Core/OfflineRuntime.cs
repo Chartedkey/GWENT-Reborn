@@ -107,11 +107,23 @@ public sealed class OfflineRuntime(string userRoot)
         {
             new CardLocalization(userRoot, CardLocalization.OriginalDigest).Recover();
             RuntimeUpgrade.Apply(userRoot, Ready, package);
+            await RepairUnity(imported,token);
             RuntimeUpgrade.Repair(userRoot, Ready, package, imported);
             return;
         }
+        string? incomplete = null;
         if (Directory.Exists(userRoot) && Directory.EnumerateFileSystemEntries(userRoot).Any())
-            throw new IOException("An incomplete environment exists. Preserve it before preparing another copy.");
+        {
+            _ = ClientStore.Enumerate(userRoot).Count();
+            PreserveUserState();
+            incomplete = userRoot + ".incomplete";
+            if (Directory.Exists(incomplete))
+            {
+                _ = ClientStore.Enumerate(incomplete).Count();
+                Directory.Delete(incomplete,recursive: true);
+            }
+            Directory.Move(userRoot,incomplete);
+        }
         Directory.CreateDirectory(userRoot);
         try
         {
@@ -132,8 +144,32 @@ public sealed class OfflineRuntime(string userRoot)
         catch
         {
             File.Delete(Ready);
+            if (incomplete is not null)
+            {
+                _ = ClientStore.Enumerate(userRoot).Count();
+                Directory.Delete(userRoot,recursive: true);
+                Directory.Move(incomplete,userRoot);
+            }
             throw;
         }
+        if (incomplete is not null) Directory.Delete(incomplete,recursive: true);
+    }
+
+    private async Task RepairUnity(string imported, CancellationToken token)
+    {
+        var path = Path.Combine(Client,"UnityPlayer.dll");
+        if (File.Exists(path) && UnityPatch.Digest(path) == UnityPatch.Patched) return;
+        var temporary = Path.Combine(userRoot,".unity-repair-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temporary);
+        try
+        {
+            var original = ClientStore.SafePath(imported,"UnityPlayer.dll");
+            var staging = Path.Combine(temporary,"UnityPlayer.dll");
+            File.Copy(original,staging);
+            await UnityPatch.PatchOnlineAsync(temporary,token);
+            File.Move(staging,path,overwrite: true);
+        }
+        finally { Directory.Delete(temporary,recursive: true); }
     }
 
     public IDisposable AcquireUpdateLock() => Lock();
@@ -180,6 +216,7 @@ public sealed class OfflineRuntime(string userRoot)
     {
         yield return (Path.Combine(Runtime,"ai",".runtime","server-data"), Path.Combine(backup,"server-data"));
         yield return (Path.Combine(Client,"UserData"), Path.Combine(backup,"client-userdata"));
+        yield return (Path.Combine(Runtime,"ai",".runtime","playtest"), Path.Combine(backup,"playtest"));
     }
 
     private void PreserveUserState()

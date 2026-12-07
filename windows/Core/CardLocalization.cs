@@ -17,6 +17,7 @@ internal sealed class CardLocalization(string session, string expectedDigest)
     private const string English = "Localization/en_us.csv";
     private const string Russian = "Localization/ru_ru.csv";
     private string Original => Path.Combine(session, ".card-text.original");
+    private string RecoveryDigest => Original + ".sha256";
     private string Staged => Path.Combine(session, ".card-text.stage");
     private string Definitions => ClientStore.SafePath(Path.Combine(session, "client"), RelativePath);
 
@@ -24,20 +25,26 @@ internal sealed class CardLocalization(string session, string expectedDigest)
     {
         if (File.Exists(Original))
         {
-            VerifyOriginal(Original);
-            if (File.Exists(Definitions) && UnityPatch.Digest(Definitions) == expectedDigest)
+            var digest = File.Exists(RecoveryDigest) ? File.ReadAllText(RecoveryDigest) : expectedDigest;
+            VerifyOriginal(Original, digest);
+            if (expectedDigest == OriginalDigest) VerifyMechanics(Original);
+            if (File.Exists(Definitions) && UnityPatch.Digest(Definitions) == digest)
                 File.Delete(Original);
             else
                 File.Move(Original, Definitions, overwrite: true);
         }
         File.Delete(Staged);
         File.Delete(Original + ".tmp");
+        File.Delete(RecoveryDigest);
+        File.Delete(RecoveryDigest + ".tmp");
     }
 
     internal void Apply(CardTextOptions options)
     {
         if (!options.Enabled) return;
-        VerifyOriginal(Definitions);
+        if (expectedDigest == OriginalDigest) VerifyMechanics(Definitions);
+        else VerifyOriginal(Definitions, expectedDigest);
+        var sourceDigest = UnityPatch.Digest(Definitions);
         try
         {
             Build(Definitions, Staged, options);
@@ -46,7 +53,9 @@ internal sealed class CardLocalization(string session, string expectedDigest)
             try
             {
                 File.Copy(Definitions, pending, overwrite: false);
-                VerifyOriginal(pending);
+                VerifyOriginal(pending, sourceDigest);
+                File.WriteAllText(RecoveryDigest + ".tmp",sourceDigest);
+                File.Move(RecoveryDigest + ".tmp", RecoveryDigest);
                 File.Move(pending, Original);
             }
             finally { File.Delete(pending); }
@@ -59,10 +68,10 @@ internal sealed class CardLocalization(string session, string expectedDigest)
         }
     }
 
-    private void VerifyOriginal(string path)
+    private static void VerifyOriginal(string path, string digest)
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ||
-            UnityPatch.Digest(path) != expectedDigest)
+            UnityPatch.Digest(path) != digest)
             throw new InvalidDataException("Original card localization container failed SHA-256 verification.");
     }
 

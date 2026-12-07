@@ -7,7 +7,7 @@ internal static class LauncherActivation
     internal static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GWENT-Reborn");
     private static string ActiveFile => Path.Combine(Root, "active-launcher.json");
     internal sealed record Installation(string Folder, string Version, DateTimeOffset Activated);
-    internal sealed record History(Installation Active, Installation[] Previous);
+    internal sealed record History(Installation Active, Installation[] Previous, string? Entrypoint = null);
 
     internal static History? Read()
     {
@@ -23,6 +23,7 @@ internal static class LauncherActivation
     {
         var state = Read();
         if (state is null || Same(state.Active.Folder, AppContext.BaseDirectory) ||
+            !(state.Entrypoint is not null && Same(state.Entrypoint, AppContext.BaseDirectory)) &&
             !state.Previous.Any(item => Same(item.Folder, AppContext.BaseDirectory)))
             return false;
         try
@@ -36,14 +37,17 @@ internal static class LauncherActivation
     internal static async Task InstallAsync(string folder, Version version, Version installed, CancellationToken token)
     {
         var executable = Path.Combine(folder, "GWENT-Reborn.exe");
-        using var probe = Process.Start(new ProcessStartInfo(executable,"--verify-package")
-            { UseShellExecute = false, WorkingDirectory = folder }) ?? throw new IOException("Unable to start update validation.");
-        try { await probe.WaitForExitAsync(token); }
-        finally
+        foreach (var check in new[] {"--verify-package","--gui-self-test"})
         {
-            if (!probe.HasExited) { probe.Kill(entireProcessTree: true); await probe.WaitForExitAsync(); }
+            using var probe = Process.Start(new ProcessStartInfo(executable,check)
+                { UseShellExecute = false, WorkingDirectory = folder }) ?? throw new IOException("Unable to start update validation.");
+            try { await probe.WaitForExitAsync(token); }
+            finally
+            {
+                if (!probe.HasExited) { probe.Kill(entireProcessTree: true); await probe.WaitForExitAsync(); }
+            }
+            if (probe.ExitCode != 0) throw new InvalidDataException($"The update failed its executable check: {check}.");
         }
-        if (probe.ExitCode != 0) throw new InvalidDataException("The update executable could not verify its files.");
         Activate(new(folder,version.ToString(),DateTimeOffset.UtcNow), installed);
     }
 
@@ -65,7 +69,7 @@ internal static class LauncherActivation
             .Where(item => !Same(item.Folder,target.Folder))
             .DistinctBy(item => Path.TrimEndingDirectorySeparator(item.Folder),StringComparer.OrdinalIgnoreCase)
             .Take(10).ToArray();
-        Write(new(target,history));
+        Write(new(target,history,previous?.Entrypoint ?? AppContext.BaseDirectory));
         try { Start(target.Folder); }
         catch
         {
