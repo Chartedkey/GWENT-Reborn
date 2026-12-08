@@ -213,7 +213,13 @@ assets = updates.release_assets(release)
 assert assets is not None
 def open_asset(url):
     return (release_path.parent / url.rsplit("/", 1)[-1]).open("rb")
-with patch.object(updates, "api", return_value=[release]), \
+def github_api(path):
+    if path == "/releases?per_page=100":
+        return [release]
+    if path == "/releases/tags/" + tag:
+        return release
+    raise AssertionError("Unexpected GitHub endpoint: " + path)
+with patch.object(updates, "api", side_effect=github_api), \
      patch.object(updates, "verified_build", return_value=True), \
      patch.object(updates, "open_https", side_effect=open_asset) as fetch:
     assert updates.find_release("mac-v0.1.0")[0] == tag
