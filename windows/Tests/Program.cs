@@ -142,6 +142,17 @@ try
     Require(launch.Environment["GWENT_AI_TIER"] == "hard", "Hard maps to upstream tier");
     Require(launch.Environment["GWENT_AI_DEAL"] == "mirror", "Mirror maps to upstream deal");
     Require(launch.ArgumentList.Contains("--smoke") && Path.IsPathFullyQualified(launch.FileName), "offline process arguments");
+    Require(!launch.Environment.ContainsKey(SearchClock.OverrideVariable), "Stock clears any inherited clock override");
+    foreach (var (speed, expected) in new[]
+    {
+        (SearchSpeed.Lightning, 666), (SearchSpeed.Fast, 2000), (SearchSpeed.Balanced, 3333),
+        (SearchSpeed.Deliberate, 6666), (SearchSpeed.Maximum, 20000)
+    })
+    {
+        var preset = OfflineRuntime.StartInfo(root, "windows_play.py", ["run"], 3, 0, Path.Combine(root, "matches"), speed);
+        Require(preset.Environment["GWENT_AI_TIER"] == "impossible" &&
+            int.Parse(preset.Environment[SearchClock.OverrideVariable]!) == expected, "speed is independent of difficulty");
+    }
 
     var play = OfflineRuntime.SessionArguments(windowed: true);
     Require(play.SequenceEqual(new[] { "run", "--workers", "1", "--windowed" }), "play starts a worker and a windowed game");

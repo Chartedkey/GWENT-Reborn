@@ -5,7 +5,8 @@ internal sealed class LauncherForm : Form
 {
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
         CardTextOptions? CardText = null, UpdateChannel Channel = UpdateChannel.Beta,
-        bool CheckOnStartup = true, bool AutoDownload = false, int Workers = SearchWorkers.Default);
+        bool CheckOnStartup = true, bool AutoDownload = false, int Workers = SearchWorkers.Default,
+        SearchSpeed Speed = SearchSpeed.Stock);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -14,6 +15,7 @@ internal sealed class LauncherForm : Form
     private readonly ClientStore store;
     private readonly OfflineRuntime offline;
     private readonly ComboBox difficulty = Picker("Easy", "Normal", "Hard", "Impossible");
+    private readonly ComboBox speed = Picker();
     private static readonly int[] WorkerModes = [SearchWorkers.Default, 2, 4, 6, SearchWorkers.Automatic];
     private readonly ComboBox workers = Picker("1", "2", "4", "6", "Auto");
     private readonly ComboBox deck = Picker("Historical roster", "Practice roster");
@@ -88,7 +90,7 @@ internal sealed class LauncherForm : Form
         var previous = table.Controls.Cast<Control>().ToArray();
         table.Controls.Clear();
         foreach (var control in previous)
-            if (control != status && control != preparation && control != difficulty && control != workers &&
+            if (control != status && control != preparation && control != difficulty && control != speed && control != workers &&
                 control != deck && control != language && control != windowed)
                 control.Dispose();
 
@@ -138,6 +140,17 @@ internal sealed class LauncherForm : Form
         AddButton("Экспорт аудита локализации", "Export localization audit", ExportLocalization);
         table.Controls.Add(new Label { Text = T("Сложность ИИ", "AI difficulty"), AutoSize = true });
         table.Controls.Add(difficulty);
+        table.Controls.Add(new Label { Text = T("Скорость ИИ", "AI speed"), AutoSize = true });
+        speed.Items.Clear();
+        speed.Items.AddRange([
+            T("Штатная", "Stock"),
+            T("Молниеносная · 1 с", "Lightning · 1 s"),
+            T("Быстрая · 3 с", "Fast · 3 s"),
+            T("Сбалансированная · 5 с", "Balanced · 5 s"),
+            T("Вдумчивая · 10 с", "Deliberate · 10 s"),
+            T("Максимальный анализ · 20–30 с", "Maximum analysis · 20–30 s")
+        ]);
+        table.Controls.Add(speed);
         table.Controls.Add(new Label { Text = T("Поисковые процессы ИИ", "AI search workers"), AutoSize = true });
         workers.Items[WorkerModes.Length - 1] = T("Авто", "Auto");
         table.Controls.Add(workers);
@@ -211,16 +224,19 @@ internal sealed class LauncherForm : Form
         AddButton("Выход", "Exit", Close);
 
         difficulty.SelectedIndexChanged -= SavePreferences;
+        speed.SelectedIndexChanged -= SavePreferences;
         workers.SelectedIndexChanged -= SavePreferences;
         deck.SelectedIndexChanged -= SavePreferences;
         windowed.CheckedChanged -= SavePreferences;
         language.SelectedIndexChanged -= ChangeLanguage;
         difficulty.SelectedIndex = Math.Clamp(preferences.Difficulty, 0, 3);
+        speed.SelectedIndex = Enum.IsDefined(preferences.Speed) ? (int)preferences.Speed : (int)SearchSpeed.Stock;
         workers.SelectedIndex = Math.Max(0, Array.IndexOf(WorkerModes, preferences.Workers));
         deck.SelectedIndex = Math.Clamp(preferences.Deck, 0, 2);
         windowed.Checked = preferences.Windowed;
         language.SelectedIndex = preferences.Russian ? 0 : 1;
         difficulty.SelectedIndexChanged += SavePreferences;
+        speed.SelectedIndexChanged += SavePreferences;
         workers.SelectedIndexChanged += SavePreferences;
         deck.SelectedIndexChanged += SavePreferences;
         windowed.CheckedChanged += SavePreferences;
@@ -379,7 +395,7 @@ internal sealed class LauncherForm : Form
         Perform(() =>
         {
             var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
-                preferences.Windowed, session.Token, CardText, ResolveSearchWorkers()).GetAwaiter().GetResult();
+                preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
     }
@@ -446,7 +462,7 @@ internal sealed class LauncherForm : Form
         store.Verify();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
         offline.PrepareAsync(store.Current, AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
-            timeout.Token, progress, ResolveSearchWorkers()).GetAwaiter().GetResult();
+            timeout.Token, progress, ResolveSearchWorkers(), preferences.Speed).GetAwaiter().GetResult();
         return T("Игровое окружение подготовлено.", "Game environment prepared.");
     }
 
@@ -552,7 +568,7 @@ internal sealed class LauncherForm : Form
         {
             Russian = language.SelectedIndex == 0, Difficulty = difficulty.SelectedIndex,
             Deck = deck.SelectedIndex, Windowed = windowed.Checked,
-            Workers = WorkerModes[workers.SelectedIndex]
+            Workers = WorkerModes[workers.SelectedIndex], Speed = (SearchSpeed)speed.SelectedIndex
         };
         WritePreferences();
     }

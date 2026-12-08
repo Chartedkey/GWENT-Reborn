@@ -162,11 +162,15 @@ def assemble(root, cache):
             end = len(text)
         path.write_text(text[:start] + '    raise SystemExit(f"Absent or invalid offline dependency: {path.name}")\n'
                         + text[end:], encoding="utf-8", newline="\n")
+    replace(session, '    "GWENT_AI_COACH",\n    "GWENT_AI_COACH_HINT_S",\n', '')
     replace(session, '    env.update(playtest)', '''
     # Launcher choices take precedence over a previously saved F9 setting.
     playtest.update({key: value for key, value in env.items()
                      if key in {"GWENT_AI_TIER", "GWENT_AI_DEAL"}})
-    env.update(playtest)'''.lstrip("\n"))
+    env.update(playtest)
+    env["GWENT_AI_COACH"] = "0"
+    if "GWENT_REBORN_CLOCK_MS" in env:
+        print(f"Launcher search base: {env['GWENT_REBORN_CLOCK_MS']} ms (adaptive ceiling x1.5)", flush=True)'''.lstrip("\n"))
     replace(session, '        games = paths.ROOT / "data" / "human-games"',
             '        games = Path(os.environ["REBORN_MATCHES"])')
     replace(session, '        game_exe = os.environ.get("GWENT_GAME_EXE") or str(client / "Gwent.exe")',

@@ -24,7 +24,7 @@ var start = guards[0] + 1;
 var end = guards[1];
 var removed = instructions.Skip(start).Take(end - start + 1).ToArray();
 // The second call is a single straight-line statement from the pinned release.
-// Keep assembly metadata and every other instruction byte-for-byte unchanged.
+// Remove only the pinned full-file hash check, keeping the gameplay guard.
 if (removed[0].OpCode != OpCodes.Ldarg_0 || removed[1].OpCode != OpCodes.Ldloc_2 ||
     removed.Count(ins => ins.OpCode == OpCodes.Ldstr && Equals(ins.Operand,"definitions_sha256")) != 1 ||
     removed.Any(ins => ins.OpCode.FlowControl is not (FlowControl.Next or FlowControl.Call)) ||
@@ -46,4 +46,6 @@ var headerSize = (bytes[header] & 3) switch
 var offset = header + headerSize + removed[0].Offset;
 var length = instructions[end + 1].Offset - removed[0].Offset;
 Array.Clear(bytes, offset, length);
+bytes = ClockPatch.Apply(bytes);
+ClockPatch.Verify(bytes);
 foreach (var path in paths) File.WriteAllBytes(path, bytes);

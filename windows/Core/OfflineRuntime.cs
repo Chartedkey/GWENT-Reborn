@@ -52,7 +52,7 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
-        CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default)
+        CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock)
     {
         var arguments = SessionArguments(windowed, searchWorkers);
         using var operation = Lock();
@@ -92,7 +92,7 @@ public sealed class OfflineRuntime(string userRoot)
         var definitions = Path.Combine(Client, CardLocalization.RelativePath);
         CardLocalization.VerifyMechanics(definitions);
         localization.Apply(textOptions);
-        try { await RunAsync(arguments, difficulty, deal, token); }
+        try { await RunAsync(arguments, difficulty, deal, token, speed); }
         finally { localization.Recover(); }
         return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));
     }
@@ -108,7 +108,7 @@ public sealed class OfflineRuntime(string userRoot)
 
     public async Task PrepareAsync(string imported, string package, int difficulty, int deal,
         CancellationToken token, IProgress<PreparationProgress>? progress = null,
-        int searchWorkers = SearchWorkers.Default)
+        int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock)
     {
         var smokeArguments = SessionArguments(windowed: false, searchWorkers, smoke: true);
         using var operation = Lock();
@@ -119,7 +119,7 @@ public sealed class OfflineRuntime(string userRoot)
             await RepairUnity(imported,token);
             RuntimeUpgrade.Repair(userRoot, Ready, package, imported);
             progress?.Report(new(PreparationStage.Smoke));
-            await RunAsync(smokeArguments, difficulty, deal, token);
+            await RunAsync(smokeArguments, difficulty, deal, token, speed);
             return;
         }
         string? incomplete = null;
@@ -147,7 +147,7 @@ public sealed class OfflineRuntime(string userRoot)
             await RunAsync(["setup", "--client", Client], difficulty, deal, token);
             RestoreUserState(token);
             progress?.Report(new(PreparationStage.Smoke));
-            await RunAsync(smokeArguments, difficulty, deal, token);
+            await RunAsync(smokeArguments, difficulty, deal, token, speed);
             progress?.Report(new(PreparationStage.Manifest));
             RuntimeUpgrade.DisableReporters(userRoot);
             PreparedIntegrity.Record(userRoot, Ready, Path.Combine(package, "SHA256SUMS"));
@@ -265,7 +265,7 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     internal static ProcessStartInfo StartInfo(string runtime, string script, IEnumerable<string> arguments,
-        int difficulty, int deal, string matches)
+        int difficulty, int deal, string matches, SearchSpeed speed = SearchSpeed.Stock)
     {
         var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
         var dotnet = Path.Combine(runtime, "dotnet");
@@ -295,6 +295,9 @@ public sealed class OfflineRuntime(string userRoot)
         info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         info.Environment["GWENT_AI_TIER"] = Tiers[difficulty];
         info.Environment["GWENT_AI_DEAL"] = Deals[deal];
+        var clock = SearchClock.BaseMilliseconds(speed);
+        if (clock > 0)
+            info.Environment[SearchClock.OverrideVariable] = clock.ToString(System.Globalization.CultureInfo.InvariantCulture);
         info.Environment["REBORN_MATCHES"] = matches;
         info.ArgumentList.Add("-B");
         info.ArgumentList.Add(script);
@@ -303,10 +306,11 @@ public sealed class OfflineRuntime(string userRoot)
         return info;
     }
 
-    private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token)
+    private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
+        SearchSpeed speed = SearchSpeed.Stock)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
-        using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches))
+        using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed))
             ?? throw new IOException("Unable to start the local runtime.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();

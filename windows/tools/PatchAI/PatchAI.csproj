@@ -3,6 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup><Reference Include="Mono.Cecil"><HintPath>$(CecilPath)</HintPath></Reference></ItemGroup>
+  <ItemGroup><Compile Include="../../Core/SearchSpeed.cs" Link="SearchSpeed.cs" /></ItemGroup>
 </Project>
