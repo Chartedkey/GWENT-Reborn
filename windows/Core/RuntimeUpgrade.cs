@@ -6,6 +6,7 @@ internal static class RuntimeUpgrade
 {
     private static readonly HashSet<string> CompatibleFiles = new(StringComparer.OrdinalIgnoreCase)
     {
+        "runtime/ProbeRuntime.py",
         "runtime/ai/platform/windows/session_net.c",
         "runtime/ai/dist/session_net.dll",
         "runtime/ai/scripts/windows_session.py",

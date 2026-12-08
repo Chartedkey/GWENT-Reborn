@@ -187,20 +187,27 @@ try
     Directory.CreateDirectory(Path.GetDirectoryName(after)!);
     File.WriteAllText(before, "previous networking");
     File.WriteAllText(after, "loopback networking");
+    const string relativeProbe = "runtime/ProbeRuntime.py";
+    var beforeProbe = ClientStore.SafePath(prepared, relativeProbe);
+    var afterProbe = ClientStore.SafePath(versionPackage, relativeProbe);
+    File.WriteAllText(beforeProbe, "previous runtime probe");
+    File.WriteAllText(afterProbe, "multi-worker runtime probe");
     var reporter = Path.Combine(client, "BsSndRpt.exe");
     File.WriteAllText(reporter, "test crash reporter");
     PreparedIntegrity.Record(prepared, receipt, packageManifest);
     var nextManifest = Path.Combine(versionPackage, "SHA256SUMS");
-    File.WriteAllText(nextManifest, $"{Digest(after)}  {relativeRuntime}\n");
+    File.WriteAllText(nextManifest, $"{Digest(after)}  {relativeRuntime}\n{Digest(afterProbe)}  {relativeProbe}\n");
     RuntimeUpgrade.Apply(prepared, receipt, versionPackage, verifyPackage: false);
     PreparedIntegrity.Verify(prepared, receipt, nextManifest);
-    Require(File.ReadAllText(before) == "loopback networking" && !File.Exists(reporter) &&
+    Require(File.ReadAllText(before) == "loopback networking" && File.ReadAllText(beforeProbe) == "multi-worker runtime probe" &&
+        !File.Exists(reporter) &&
         File.ReadAllText(Path.Combine(client, "version.dll")) == "plugin" && File.Exists(userFile),
         "migration replaces only compatible runtime components and removes the working crash reporter");
     RuntimeUpgrade.Apply(prepared, receipt, versionPackage, verifyPackage: false);
     Require(RuntimeUpgrade.RestorePrevious(prepared, receipt), "previous components are available");
     PreparedIntegrity.Verify(prepared, receipt, packageManifest);
-    Require(File.ReadAllText(before) == "previous networking" && File.Exists(reporter) && File.Exists(userFile),
+    Require(File.ReadAllText(before) == "previous networking" && File.ReadAllText(beforeProbe) == "previous runtime probe" &&
+        File.Exists(reporter) && File.Exists(userFile),
         "runtime rollback restores original receipt and retains user data");
     File.AppendAllText(nextManifest, $"{Digest(after)}  runtime/unexpected.dll\n");
     Expect<InvalidDataException>(() => RuntimeUpgrade.Apply(prepared, receipt, versionPackage, verifyPackage: false));
