@@ -1,0 +1,31 @@
+name: Mac 0A-2 support runtime
+
+on:
+  push:
+    branches: [feat/mac-0a-2]
+    paths: ['mac/**', '.github/workflows/reborn-mac-0a-2.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-15-runtime:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm Apple Silicon and enable Rosetta on the disposable runner
+        run: |
+          test "$(uname -m)" = arm64
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Run prototype tests
+        run: python3 -B -m unittest discover -s mac -p 'test_*.py' -v
+      - name: Build runtime with macOS 15 deployment target
+        run: mac/build-support.sh "$RUNNER_TEMP/reborn-mac-0a-2"
+      - name: Save prototype and runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: GWENT-Reborn-Mac-0A-2
+          path: ${{ runner.temp }}/reborn-mac-0a-2
+          if-no-files-found: error

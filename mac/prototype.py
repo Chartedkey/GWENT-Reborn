@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Mac 0A-2. Prepare once, check routing, run one local Practice session."""
+import argparse
+import contextlib
+from datetime import datetime
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import zipfile
+
+import card_text
+import overlay
+import support
+
+AI = (
+    "https://github.com/brittain9/gwent-ai/releases/download/v0.5.0/gwent-ai-v0.5.0.zip",
+    "d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11",
+)
+UNITY = (
+    "https://security-patches.unity.com/bc0977e0-21a9-4f6e-9414-4f44b242110a/winplayers/"
+    "9a4698ca96b3035c16bd3f2ec27880782d21d0bd/UnityPlayerP.dll",
+    "9af1cd57294d0435213661096aab7c50b6ff19ea64a95cec24045e731d9cb817",
+)
+ARCHIVE = "145cb314466fae0c8db0347875d2468f20d8281c3cee0fcdbe32758aee1235ff"
+GAME = "bacc0d9774640213f698ae0400023041f8df5aba753ea595fa3b449206198231"
+ORIGINAL_UNITY = "c3be8f2223a10315cc110f13a3c3899f251ab9cd9c82c98c0d3e4881e1af14c6"
+PINNED_COMPONENTS = (
+    "client/Gwent.exe", "client/UnityPlayer.dll", "client/version.dll",
+    "client/Mods/GwentAI.dll", "client/Mods/GwentBetaRestorationMod.dll",
+    "client/MelonLoader/0Harmony.dll", "client/MelonLoader/MelonLoader.dll",
+    "client/Gwent_Data/StreamingAssets/Settings/config.json",
+    "client/Gwent_Data/StreamingAssets/Settings/Launch.cfg",
+    "client/Gwent_Data/StreamingAssets/data_definitions",
+    "gwent-ai/dist/GwentBetaRestorationMod.dll", "gwent-ai/dist/host/GwentHost.exe",
+    "gwent-ai/dist/host/GwentAI.dll", "gwent-ai/dist/session_net.dylib",
+    "gwent-ai/dist/netprobe.exe", "gwent-ai/dist/GalaxyCommunication.exe",
+    "gwent-ai/scripts/run-local.sh", "gwent-ai/scripts/local_session.py",
+    "gwent-ai/scripts/reborn_mac_probe.py", "gwent-ai/platform/macos/session.sb",
+    "gwent-ai/server/host_nginx.conf", "gwent-ai/.runtime/hosts",
+    "gwent-ai/.runtime/certs/fake.crt", "gwent-ai/.local/nginx/sbin/nginx",
+    "gwent-ai/.local/mono-x86_64/bin/mono", "gwent-ai/.local/wine-macos/bin/wine",
+)
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify(path, expected):
+    if digest(path) != expected:
+        raise ValueError(f"SHA-256 mismatch: {path.name}")
+
+
+def safe_extract(archive, target, required_prefix=None):
+    """Reject ambiguous names and special entries before writing any file."""
+    with zipfile.ZipFile(archive) as source:
+        entries = source.infolist()
+        if len(entries) > 40000 or sum(item.file_size for item in entries) > 10 * 1024**3:
+            raise ValueError("ZIP exceeds preparation limits")
+        seen = {}
+        for item in entries:
+            name = item.orig_filename.removesuffix("/")
+            parts = name.split("/")
+            if any(part in ("", ".", "..") or part.endswith((" ", "."))
+                   or any(c in part for c in '\\:\x00') for part in parts):
+                raise ValueError(f"Unsafe ZIP path: {name!r}")
+            if required_prefix and (parts[0] != required_prefix or
+                                    (len(parts) == 1 and not item.is_dir())):
+                raise ValueError(f"ZIP entry outside {required_prefix}")
+            mode = stat.S_IFMT(item.external_attr >> 16)
+            if mode not in (0, stat.S_IFDIR if item.is_dir() else stat.S_IFREG):
+                raise ValueError(f"Unsupported ZIP entry: {name!r}")
+            for i in range(1, len(parts) + 1):
+                prefix = "/".join(parts[:i])
+                key = unicodedata.normalize("NFC", prefix).casefold()
+                is_dir = i < len(parts) or item.is_dir()
+                previous = seen.get(key)
+                if previous and (previous[:2] != (prefix, is_dir) or
+                                 previous[2] and i == len(parts)):
+                    raise ValueError(f"Colliding ZIP path: {prefix!r}")
+                seen[key] = (prefix, is_dir, i == len(parts) or bool(previous and previous[2]))
+        for item in entries:
+            path = target / item.filename
+            if item.is_dir():
+                path.mkdir(parents=True, exist_ok=True)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with source.open(item) as reader, path.open("xb") as writer:
+                shutil.copyfileobj(reader, writer)
+            if (item.external_attr >> 16) & 0o111:
+                path.chmod(0o700)
+
+
+def run(command, *, cwd, env):
+    subprocess.run(command, cwd=cwd, env=env, check=True)
+
+
+def fetch(url, expected, target, env):
+    if target.exists():
+        verify(target, expected)
+        return
+    pending = target.with_suffix(".part")
+    try:
+        run(["/usr/bin/curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
+             "--connect-timeout", "20", "--max-time", "900", "--output", str(pending), url],
+            cwd=target.parent, env=env)
+        verify(pending, expected)
+        pending.replace(target)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def launch_env():
+    env = {key: value for key, value in os.environ.items()
+           if key in ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "TERM") or key.startswith("LC_")}
+    return env | {
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "PYTHONDONTWRITEBYTECODE": "1", "GWENT_AI_TIER": "hard",
+        "GWENT_AI_THINK_MS": "20000", "GWENT_AI_COACH": "0",
+        "GWENT_AI_EMOTES": "0", "GWENT_AI_ARENA": "0",
+        "GWENT_WORKER_RUNTIME": "mono",
+        "GWENT_SESSION_PROGRAM": "scripts/local_session.py",
+    }
+
+
+def component_manifest(root):
+    paths = [root / name for name in PINNED_COMPONENTS]
+    # The game inherits the native plugins and managed gameplay assemblies.
+    # Record them as well as shipped D3D replacements and Python server code.
+    for folder in ("client/Gwent_Data/Managed", "client/Gwent_Data/Plugins",
+                   "gwent-ai/.local/dxvk-macos", "gwent-ai/server/deploy"):
+        paths.extend(path for path in (root / folder).rglob("*")
+                     if path.suffix.lower() in (".dll", ".exe", ".py") and path.is_file())
+    manifest = {}
+    for path in paths:
+        if not path.resolve().is_relative_to(root):
+            raise ValueError(f"Component resolves outside the private workspace: {path.name}")
+        manifest[path.relative_to(root).as_posix()] = digest(path)
+    return manifest
+
+
+def assert_authoritative_components(root):
+    ai = root / "gwent-ai"
+    client = root / "client"
+    verify(client / "Gwent.exe", GAME)
+    verify(client / "UnityPlayer.dll", UNITY[1])
+    patched = json.loads(Path(__file__).with_name("restoration-tls.delta.json").read_text())
+    for path in (ai / "dist/GwentBetaRestorationMod.dll", client / "Mods/GwentBetaRestorationMod.dll"):
+        verify(path, patched["output_sha256"])
+    mod = digest(ai / "dist/host/GwentAI.dll")
+    verify(client / "Mods/GwentAI.dll", mod)
+
+
+def require_ready(root, ready):
+    if not ready.is_file():
+        raise ValueError("Prepare the prototype first.")
+    assert_authoritative_components(root)
+    if json.loads(ready.read_text()) != component_manifest(root):
+        raise ValueError("Prepared component hashes or paths changed. Inspect the private workspace.")
+
+
+def session(root, check, workers, stage):
+    ai = root / "gwent-ai"
+    log_root = ai / ".runtime/reborn-logs"
+    log_root.mkdir(mode=0o700, exist_ok=True)
+    label = f"{datetime.now().astimezone():%Y%m%d-%H%M%S}-{os.getpid()}-{stage}"
+    logs = log_root / label
+    logs.mkdir(mode=0o700)
+    env = launch_env() | {"REBORN_MAC_RUN_LOGS": str(logs)}
+    command = ["/bin/bash", str(ai / "scripts/run-local.sh")]
+    command += ["--smoke"] if check else ["--windowed", "--workers", str(workers)]
+    with (logs / "session.log").open("w") as log:
+        print(f"Logs: {logs}", flush=True)
+        for args in (["/usr/bin/sw_vers"], ["/usr/sbin/sysctl", "-n", "hw.memsize"]):
+            subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, check=True)
+        log.flush()
+        child = subprocess.Popen(command, cwd=ai, env=env, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+        handlers = {}
+
+        def stop(signum, _frame):
+            if child.poll() is None:
+                child.send_signal(signum)
+
+        try:
+            for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+                handlers[sig] = signal.signal(sig, stop)
+            with child.stdout as output:
+                for line in output:
+                    print(line, end="", flush=True)
+                    log.write(line)
+                    log.flush()
+            if code := child.wait():
+                raise subprocess.CalledProcessError(code, command)
+        finally:
+            for sig, previous in handlers.items():
+                signal.signal(sig, previous)
+            if child.poll() is None:
+                child.terminate()
+                child.wait()
+
+
+def prepare(root, archive, ready):
+    if ready.exists():
+        require_ready(root, ready)
+        verify(archive, ARCHIVE)
+        print("The original archive and prepared installation are already verified.")
+        return
+    for name in ("gwent-ai", "client"):
+        if (root / name).exists():
+            raise ValueError("Incomplete preparation. Preserve its logs and use a new REBORN_MAC_ROOT.")
+    support_archive = Path(__file__).with_name("support") / "runtime.tar.xz"
+    if not support_archive.is_file():
+        raise ValueError("Use the Mac 0A-2 CI artifact containing mac/support/runtime.tar.xz.")
+    verify(archive, ARCHIVE)
+    cache = root / "downloads"
+    cache.mkdir(mode=0o700, exist_ok=True)
+    release, unity = cache / "gwent-ai-v0.5.0.zip", cache / "UnityPlayerP.dll"
+    env = launch_env()
+    print("Downloading verified upstream and Unity components…", flush=True)
+    fetch(*AI, release, env)
+    fetch(*UNITY, unity, env)
+    with tempfile.TemporaryDirectory(prefix="stage-", dir=root) as scratch:
+        staging = Path(scratch)
+        print("Importing the verified local archive…", flush=True)
+        safe_extract(release, staging, "gwent-ai")
+        safe_extract(archive, staging / "client")
+        work = staging / "client"
+        verify(work / "Gwent.exe", GAME)
+        verify(work / "UnityPlayer.dll", ORIGINAL_UNITY)
+        shutil.copyfile(unity, work / "UnityPlayer.dll")
+        overlay.apply(staging / "gwent-ai")
+        support.install(support_archive, staging / "gwent-ai", staging / "support")
+        for name in ("gwent-ai", "client"):
+            (staging / name).rename(root / name)
+    ai = root / "gwent-ai"
+    print("Preparing the upstream macOS runtime…", flush=True)
+    with (root / "prepare.log").open("w") as log:
+        print(f"Setup log: {log.name}", flush=True)
+        subprocess.run(["/bin/bash", "scripts/setup.sh", "--play", "--prebuilt"],
+                       cwd=ai, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+    assert_authoritative_components(root)
+    session(root, True, 1, "prepare-check")
+    pending = ready.with_suffix(".part")
+    pending.write_text(json.dumps(component_manifest(root), indent=2, sort_keys=True) + "\n")
+    pending.replace(ready)
+
+
+@contextlib.contextmanager
+def exclusive(root):
+    with (root / "prototype.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("A preparation or game session already holds this workspace.") from exc
+        yield
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("prepare").add_argument("archive", type=Path)
+    commands.add_parser("check")
+    play = commands.add_parser("play")
+    play.add_argument("--workers", type=int, choices=[1, 2], default=1)
+    play.add_argument("--ru", action="store_true", help="use original Russian card texts for this session")
+    args = parser.parse_args()
+    if platform.system() != "Darwin" or os.geteuid() == 0:
+        parser.error("Use run.command on macOS as a regular user.")
+    root = args.root.resolve(strict=True)
+    ready = root / "ready.json"
+    try:
+        with exclusive(root):
+            if args.action == "prepare":
+                prepare(root, args.archive.resolve(strict=True), ready)
+            else:
+                card_text.recover(root)
+                require_ready(root, ready)
+                session(root, True, 1, "check")
+                if args.action == "play":
+                    games = root / "gwent-ai/data/human-games"
+                    before = set(games.glob("*.json"))
+                    with card_text.localized(root) if args.ru else contextlib.nullcontext():
+                        session(root, False, args.workers, "practice")
+                    added = len(set(games.glob("*.json")) - before)
+                    print(f"New match reports: {added}. Local records: {games}")
+    except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+        parser.exit(1, f"Mac 0A-2: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
