@@ -95,3 +95,6 @@ mkdir -p "$install"
 for name in GWENT-Reborn-macOS-update.json GWENT-Reborn-macOS-arm64-app.zip GWENT-Reborn-macOS-runtime-arm64.zip SHA256SUMS; do
   cp "$output/$name" "$install/"
 done
+
+/usr/bin/ditto -c -k --norsrc --keepParent "$install" "$output/GWENT-Reborn-macOS-$version.zip"
+shasum -a 256 "$output/GWENT-Reborn-macOS-$version.zip"

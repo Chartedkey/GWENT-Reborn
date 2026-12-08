@@ -235,12 +235,22 @@ with patch.object(updates, "api", return_value=[release]), \
         return path
 
     def test_single_install_directory(self):
-        root = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/install"
-        self.assertEqual([directory.name for directory in root.iterdir()], ["GWENT Reborn"])
-        install = root / "GWENT Reborn"
-        self.assertEqual({entry.name for entry in install.iterdir()},
-                         {updates.APP_NAME, updates.APP_ASSET, updates.RUNTIME_ASSET, updates.MANIFEST, "SHA256SUMS"})
-        self.assertEqual(updates.read_bundle(install / updates.APP_NAME)["CFBundleShortVersionString"], "0.1.1")
+        package = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/GWENT-Reborn-macOS-0.1.1.zip"
+        with tempfile.TemporaryDirectory(prefix="Установка из Finder ") as work:
+            root = Path(work)
+            updates.extract_zip(package, root, {"GWENT Reborn"})
+            self.assertEqual([directory.name for directory in root.iterdir()], ["GWENT Reborn"])
+            install = root / "GWENT Reborn"
+            self.assertEqual({entry.name for entry in install.iterdir()},
+                             {updates.APP_NAME, updates.APP_ASSET, updates.RUNTIME_ASSET, updates.MANIFEST, "SHA256SUMS"})
+            app = install / updates.APP_NAME
+            self.assertEqual(updates.read_bundle(app)["CFBundleShortVersionString"], "0.1.1")
+            executable = app / "Contents/MacOS/GWENT Reborn"
+            subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
+            self.assertEqual(subprocess.check_output([executable, "--reborn-ci-version"],
+                                                     text=True).strip(), "macOS · 0.1.1")
+            subprocess.run(["/usr/bin/shasum", "-a", "256", "-c", "SHA256SUMS"],
+                           cwd=install, check=True)
 
 
 if __name__ == "__main__":
