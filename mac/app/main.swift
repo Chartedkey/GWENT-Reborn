@@ -6,7 +6,7 @@ private func versionLabel(_ version: String) -> String { "macOS · " + version }
 
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 510, height: 355),
+        contentRect: NSRect(x: 0, y: 0, width: 550, height: 355),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     private let status = NSTextField(wrappingLabelWithString: "Проверка установленного окружения…")
     private let progress = NSProgressIndicator()
@@ -18,11 +18,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let language = NSPopUpButton(frame: .zero, pullsDown: false)
     private let difficulty = NSPopUpButton(frame: .zero, pullsDown: false)
     private let workers = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let graphics = NSPopUpButton(frame: .zero, pullsDown: false)
     private let mac = Bundle.main.resourceURL!.appendingPathComponent("mac")
     private let python = Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3")
     private let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
     private var child: Process?
     private var availableUpdate: String?
     private var updateStatus = ""
@@ -88,16 +89,19 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         language.addItems(withTitles: ["Русский", "English"])
         difficulty.addItems(withTitles: ["Easy", "Normal", "Hard", "Impossible"])
         workers.addItems(withTitles: ["1", "2"])
+        graphics.addItems(withTitles: ["DXVK", "DXMT"])
         let defaults = UserDefaults.standard
         language.selectItem(at: defaults.string(forKey: "language") == "en" ? 1 : 0)
         difficulty.selectItem(at: max(0, min(3, defaults.object(forKey: "tier") as? Int ?? 2)))
         workers.selectItem(at: defaults.integer(forKey: "workers") == 2 ? 1 : 0)
+        graphics.selectItem(at: defaults.string(forKey: "graphics") == "dxmt" ? 1 : 0)
         status.maximumNumberOfLines = 4
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         progress.style = .bar
         progress.isIndeterminate = true
         let options = NSStackView(views: [
-            option("Тексты карт", language), option("Сложность ИИ", difficulty), option("Воркеры", workers)
+            option("Тексты карт", language), option("Сложность ИИ", difficulty),
+            option("Воркеры", workers), option("Графика", graphics)
         ])
         options.spacing = 18
         let actions = NSStackView(views: [choose, play])
@@ -142,7 +146,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         update.isEnabled = !busy && availableUpdate != nil
         update.title = availableUpdate.map { "Обновить до " + String($0.dropFirst(5)) + "…" } ?? "Обновить…"
         rollback.isEnabled = !busy && FileManager.default.fileExists(atPath: root.appendingPathComponent("update.rollback.json").path)
-        [language, difficulty, workers].forEach { $0.isEnabled = !busy }
+        [language, difficulty, workers, graphics].forEach { $0.isEnabled = !busy }
         if busy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
     }
 
@@ -274,16 +278,25 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let tier = difficulty.indexOfSelectedItem
         let count = workers.indexOfSelectedItem + 1
         let russian = language.indexOfSelectedItem == 0
+        let renderer = graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk"
         let defaults = UserDefaults.standard
         defaults.set(tier, forKey: "tier")
         defaults.set(count, forKey: "workers")
+        defaults.set(renderer, forKey: "graphics")
         defaults.set(russian ? "ru" : "en", forKey: "language")
         start("Проверка окружения и запуск игры…")
         // The prototype performs its mandatory check before opening Practice.
-        let args = ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier]]
+        let args = ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
+                    "--renderer", renderer]
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true) { code, output in
-            self.finish(code == 0 ? "Игровой сеанс завершён." :
-                self.errorText(output, fallback: "Игра завершилась с ошибкой."))
+            if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
+                self.graphics.selectItem(at: 0)
+                defaults.set("dxvk", forKey: "graphics")
+                self.finish(self.errorText(output, fallback: "Сбой DXMT. Для следующего запуска выбран DXVK."))
+            } else {
+                self.finish(code == 0 ? "Игровой сеанс завершён." :
+                    self.errorText(output, fallback: "Игра завершилась с ошибкой."))
+            }
             if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
         }
     }

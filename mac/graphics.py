@@ -1,0 +1,190 @@
+"""Install the optional DXMT renderer without changing the existing DXVK Wine tree."""
+import ast
+import contextlib
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import stat
+import struct
+import tarfile
+import tempfile
+
+import overlay
+import support
+
+DXMT = ("https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.gz",
+        "476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3")
+WINE = ("https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir11.0_1.tar.xz",
+        "67e29fb3d74f363af39c69ba11f9b13a79812c5db07cf4748672658e4a200a0e")
+# Pin the matching x86-64 PE/Unix pieces. DXMT v0.81 ships Wine builtin
+# DLLs. Override them as builtin and leave the DXVK prefix untouched.
+MODULES = {
+    "x86_64-windows/d3d10core.dll": "b1ae6d474e8dacae443d3d1ce66e8750238dcb2ff941f19876e9904f2ca63664",
+    "x86_64-windows/d3d11.dll": "f7a88e0c970063bc5919966e6831ae24a000242c0e4591a2770a07c69ae72dbe",
+    "x86_64-windows/dxgi.dll": "92ed6ac27f7c8de575aae0f947df63c7b006b8530ea6cec325f31711af5c21a2",
+    "x86_64-windows/winemetal.dll": "41b5e68aaed2b8625e096faefa6e10aa8a9461b31747232be9cfe968442dbb77",
+    "x86_64-unix/winemetal.so": "e45f6c936ac61e241c40b86a49f1ac59706de68bb392b32d5be5b8e1ed585ca0",
+}
+WINE_FILES = {
+    "bin/wine": "f309b89a9726ea21dbe1fb60a8cc11aaf11168a952a6cf1a08e6823651acc7dd",
+    "bin/wineserver": "669b467110ae14d561787b6552cec5e7833e50f79d1e0a64543bd1644bcd00f7",
+    "lib/wine/x86_64-unix/winemac.so": "24b1744bc54b1023359ffe5125c70c03714d7646046591d232ee7949cf1e97be",
+    "lib/wine/x86_64-unix/ntdll.so": "f51a982887a7408af33abe573b296ad5eaf0a1337c2aeeae84e5ea6605496bf3",
+}
+DXMT_PREFIX = "wine-dxmt"
+OVERRIDES = "version=n,b;mscoree=n,b;d3d11,dxgi,d3d10core,winemetal=b"
+
+
+def verify_file(path, expected):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Файл DXMT недоступен. {path.name}")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise ValueError(f"Контрольная сумма компонента DXMT не совпала. {path.name}")
+
+
+def pe_machine(path):
+    with path.open("rb") as stream:
+        header = stream.read(64)
+        if len(header) != 64 or header[:2] != b"MZ":
+            raise ValueError(f"DXMT ожидал PE DLL. {path.name}")
+        stream.seek(struct.unpack_from("<I", header, 60)[0])
+        machine = stream.read(6)
+    if len(machine) != 6 or machine[:4] != b"PE\0\0":
+        raise ValueError(f"Повреждён заголовок PE. {path.name}")
+    return struct.unpack_from("<H", machine, 4)[0]
+
+
+def verify_tree(wine):
+    if not wine.is_dir() or wine.is_symlink():
+        raise ValueError("Каталог Wine для DXMT недоступен.")
+    for name, digest in WINE_FILES.items():
+        path = wine / name
+        verify_file(path, digest)
+        cpu, target = support.macho_target(path)
+        if cpu != 0x01000007 or target > (15, 0, 0):
+            raise ValueError(f"Компонент Wine несовместим с macOS 15.0. {name}")
+    for name, digest in MODULES.items():
+        path = wine / "lib/wine" / name
+        verify_file(path, digest)
+        if path.suffix == ".dll":
+            if pe_machine(path) != 0x8664:
+                raise ValueError(f"Ожидался DXMT для x86-64. {name}")
+        elif support.macho_target(path) != (0x01000007, (15, 0, 0)):
+            raise ValueError(f"Компонент DXMT несовместим с macOS 15.0. {name}")
+
+
+def extract_wine(archive_path, destination):
+    with tarfile.open(archive_path, "r:xz") as archive:
+        members = archive.getmembers()
+        if len(members) > 16000 or sum(item.size for item in members) > 2 * 1024**3:
+            raise ValueError("Размер пакета Wine превышает предел.")
+        if any(Path(item.name).parts[:1] != ("wswine.bundle",) or
+               ".." in Path(item.name).parts or item.islnk() for item in members):
+            raise ValueError("Пакет Wine содержит недопустимый путь.")
+        archive.extractall(destination, members=members, filter="data")
+
+
+def install_modules(archive_path, wine):
+    with tarfile.open(archive_path, "r:gz") as archive:
+        for name, expected in MODULES.items():
+            member = archive.getmember(f"v0.81/{name}")
+            if not member.isfile() or not 0 < member.size <= 64 * 1024**2:
+                raise ValueError(f"Недопустимый файл в пакете DXMT. {name}")
+            target = wine / "lib/wine" / name
+            if not target.parent.resolve().is_relative_to(wine):
+                raise ValueError(f"Недопустимый путь установки DXMT. {name}")
+            pending = target.with_suffix(".reborn-part")
+            with archive.extractfile(member) as source, pending.open("xb") as output:
+                shutil.copyfileobj(source, output)
+            verify_file(pending, expected)
+            mode = target.stat().st_mode if target.exists() else 0o644
+            pending.chmod(stat.S_IMODE(mode))
+            pending.replace(target)
+
+
+def prepare_dxmt(ai, fetch, env):
+    local = ai / ".local"
+    destination = local / "wine-dxmt-0.81"
+    if destination.exists():
+        verify_tree(destination)
+        return destination
+    cache = local / "downloads"
+    cache.mkdir(parents=True, mode=0o700, exist_ok=True)
+    wine_archive = cache / "WS12WineSikarugir11.0_1.tar.xz"
+    dxmt_archive = cache / "dxmt-v0.81.tar.gz"
+    print("DXMT. Загрузка Wine и графических компонентов…", flush=True)
+    fetch(*WINE, wine_archive, env)
+    fetch(*DXMT, dxmt_archive, env)
+    print("DXMT. Проверка и подготовка отдельного окружения Wine…", flush=True)
+    with tempfile.TemporaryDirectory(prefix=".dxmt-stage-", dir=local) as work:
+        staging = Path(work).resolve()
+        extract_wine(wine_archive, staging)
+        wine = staging / "wswine.bundle"
+        install_modules(dxmt_archive, wine)
+        verify_tree(wine)
+        wine.rename(destination)
+    return destination
+
+
+def dxmt_session(source):
+    text = overlay.replace_once(source, 'else RUNTIME / "wine"', f'else RUNTIME / "{DXMT_PREFIX}"')
+    text = overlay.replace_once(
+        text, 'WINEDLLOVERRIDES="version=n,b;mscoree=n,b;" + ",".join(DXVK_DLLS) + "=n",',
+        f'WINEDLLOVERRIDES={OVERRIDES!r},')
+    text = overlay.replace_once(
+        text, '        env["WINEDLLOVERRIDES"] = game_overrides\n',
+        '''        env["WINEDLLOVERRIDES"] = game_overrides
+        env["DXMT_LOG_PATH"] = wine_path(LOG_DIR).replace("\\\\", "/")
+        env["DXMT_LOG_LEVEL"] = "info"
+        if not args.smoke:
+            system32 = prefix / "drive_c/windows/system32"
+            if not system32.resolve().is_relative_to(prefix.resolve()):
+                raise ValueError("Каталог DLL выходит за пределы префикса DXMT.")
+            pending = system32 / ".reborn-winemetal.dll"
+            pending.unlink(missing_ok=True)
+            shutil.copyfile(WINE_ROOT / "lib/wine/x86_64-windows/winemetal.dll", pending)
+            pending.replace(system32 / "winemetal.dll")
+''')
+    start = text.index("        # Proton installs these native DXVK DLLs")
+    end = text.index("        if MACOS:", start)
+    # wineboot populates builtin DXMT DLLs from the dedicated Wine tree.
+    # Do not let the upstream copy step install DXVK over those DLLs.
+    text = text[:start] + text[end:]
+    ast.parse(text)
+    return text
+
+
+def capture_unity_log(ai, renderer, logs, started):
+    prefix = ai / ".runtime" / (DXMT_PREFIX if renderer == "dxmt" else "wine")
+    for candidate in prefix.glob("drive_c/users/*/AppData/LocalLow/CDProjektRED/Gwent/output_log.txt"):
+        if (not candidate.is_file() or not candidate.resolve().is_relative_to(prefix.resolve()) or
+                candidate.stat().st_mtime < started):
+            continue
+        with candidate.open("rb") as stream:
+            stream.seek(max(0, candidate.stat().st_size - 2 * 1024**2))
+            (logs / "unity-graphics.log").write_bytes(stream.read(2 * 1024**2))
+        break
+
+@contextlib.contextmanager
+def session_environment(ai, renderer, fetch, env):
+    if renderer == "dxvk":
+        yield env
+        return
+    if renderer != "dxmt":
+        raise ValueError("Неизвестный графический слой.")
+    wine = prepare_dxmt(ai, fetch, env)
+    scripts = ai / "scripts"
+    source = (scripts / "local_session.py").read_text(encoding="utf-8")
+    # Keep the canonical, hash-verified script intact for existing installs
+    # and rollback. The temporary file is next to it for upstream imports.
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".reborn-dxmt-",
+                                     suffix=".py", dir=scripts) as replacement:
+        replacement.write(dxmt_session(source))
+        replacement.flush()
+        yield env | {
+            "GWENT_SESSION_PROGRAM": replacement.name,
+            "GWENT_WINE_ROOT": str(wine),
+            "GWENT_WINE_DEBUG": "+loaddll",
+        }

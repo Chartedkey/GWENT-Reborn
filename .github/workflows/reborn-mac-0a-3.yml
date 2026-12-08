@@ -2,7 +2,7 @@ name: Mac 0A-3 launcher
 
 on:
   push:
-    branches: [feat/mac-0a-3, feat/mac-0.1.1]
+    branches: [feat/mac-0a-3, feat/mac-0.1.1, feat/mac-0.1.2]
     paths: ['mac/**', '.github/workflows/reborn-mac-0a-3.yml']
   workflow_dispatch:
 
@@ -53,9 +53,23 @@ jobs:
         run: |
           legacy="$RUNNER_TEMP/reborn-legacy"
           mkdir "$legacy"
-          git archive f2e5ad9777e3bf75a85bf5953c798e88968a3455 mac | tar -xf - -C "$legacy"
-          "$legacy/mac/app/build.sh" "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3" 0.1.0
-          mac/app/build.sh "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3-next" 0.1.1
+          git archive 471ec8d438b6e16b2609f6e9796a8f33b66863d5 mac | tar -xf - -C "$legacy"
+          "$legacy/mac/app/build.sh" "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3" 0.1.1
+          mac/app/build.sh "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3-next" 0.1.2
+      - name: Verify the optional DXMT runtime
+        run: |
+          set -euo pipefail
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          PYTHONPATH=mac "$REBORN_APP_PYTHON/bin/python3" -B -c '
+          import os, pathlib, subprocess, tempfile
+          import graphics, prototype
+          with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as folder:
+              wine = graphics.prepare_dxmt(pathlib.Path(folder), prototype.fetch, prototype.launch_env())
+              driver = wine / "lib/wine/x86_64-unix/winemac.so"
+              assert "_macdrv_functions" in subprocess.check_output(["nm", "-gU", driver], text=True)
+              subprocess.run([wine / "bin/wine", "--version"], check=True)
+              print("DXMT 0.81 DLL formats, macOS 15 targets and Sikarugir Wine loader verified.")
+          '
       - name: Test updater, platform filtering and rollback
         env:
           REBORN_TEST_BUILT_APPS: ${{ runner.temp }}
@@ -67,5 +81,5 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           archive: false
-          path: ${{ runner.temp }}/mac-0a-3-next/GWENT-Reborn-macOS-0.1.1.zip
+          path: ${{ runner.temp }}/mac-0a-3-next/GWENT-Reborn-macOS-0.1.2.zip
           if-no-files-found: error

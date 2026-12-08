@@ -2,6 +2,7 @@
 """Mac 0A-2. Prepare once, check routing, run one local Practice session."""
 import argparse
 import contextlib
+from contextlib import suppress
 from datetime import datetime
 import fcntl
 import hashlib
@@ -19,6 +20,7 @@ import unicodedata
 import zipfile
 
 import card_text
+import graphics
 import overlay
 import support
 
@@ -174,18 +176,20 @@ def require_ready(root, ready):
         raise ValueError("Prepared component hashes or paths changed. Inspect the private workspace.")
 
 
-def session(root, check, workers, stage, difficulty="hard"):
+def session(root, check, workers, stage, difficulty="hard", renderer="dxvk"):
     ai = root / "gwent-ai"
     log_root = ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
+    started = datetime.now().timestamp()
     label = f"{datetime.now().astimezone():%Y%m%d-%H%M%S}-{os.getpid()}-{stage}"
     logs = log_root / label
     logs.mkdir(mode=0o700)
     env = launch_env(difficulty) | {"REBORN_MAC_RUN_LOGS": str(logs)}
     command = ["/bin/bash", str(ai / "scripts/run-local.sh")]
     command += ["--smoke"] if check else ["--windowed", "--workers", str(workers)]
-    with (logs / "session.log").open("w") as log:
-        print(f"Logs: {logs}", flush=True)
+    with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch, env) as env:
+        print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
+        log.write(f"Renderer: {renderer.upper()}\n")
         for args in (["/usr/bin/sw_vers"], ["/usr/sbin/sysctl", "-n", "hw.memsize"]):
             subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, check=True)
         log.flush()
@@ -215,6 +219,9 @@ def session(root, check, workers, stage, difficulty="hard"):
             if child.poll() is None:
                 child.terminate()
                 child.wait()
+            if not check:
+                with suppress(OSError):
+                    graphics.capture_unity_log(ai, renderer, logs, started)
 
 
 def failure_detail(paths):
@@ -325,6 +332,7 @@ def main():
     play = commands.add_parser("play")
     play.add_argument("--difficulty", choices=("easy", "normal", "hard", "impossible"), default="hard")
     play.add_argument("--workers", type=int, choices=[1, 2], default=1)
+    play.add_argument("--renderer", choices=("dxvk", "dxmt"), default="dxvk")
     play.add_argument("--ru", action="store_true", help="use original Russian card texts for this session")
     args = parser.parse_args()
     if platform.system() != "Darwin" or os.geteuid() == 0:
@@ -347,12 +355,13 @@ def main():
             else:
                 card_text.recover(root)
                 require_ready(root, ready)
-                session(root, True, 1, "check")
+                renderer = args.renderer if args.action == "play" else "dxvk"
+                session(root, True, 1, "check", renderer=renderer)
                 if args.action == "play":
                     games = root / "gwent-ai/data/human-games"
                     before = set(games.glob("*.json"))
                     with card_text.localized(root) if args.ru else contextlib.nullcontext():
-                        session(root, False, args.workers, "practice", args.difficulty)
+                        session(root, False, args.workers, "practice", args.difficulty, renderer)
                     added = len(set(games.glob("*.json")) - before)
                     print(f"New match reports: {added}. Local records: {games}")
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
