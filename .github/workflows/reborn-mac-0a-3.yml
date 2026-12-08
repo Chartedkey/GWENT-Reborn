@@ -1,0 +1,67 @@
+name: Mac 0A-3 launcher
+
+on:
+  push:
+    branches: [feat/mac-0a-3]
+    paths: ['mac/**', '.github/workflows/reborn-mac-0a-3.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: mac-launcher-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac-app:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: 10.0.404
+      - name: Fetch the verified Mac 0A-2 support runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          base="$RUNNER_TEMP/mac-0a-2"
+          mkdir "$base"
+          gh api repos/Chartedkey/GWENT-Reborn/actions/artifacts/16198166092/zip > "$base/runtime.zip"
+          printf '%s  %s\n' fbdf525bd8474dd88a8a498bdec71b9eed03c86a5ffd46779a5fb667d5d94a1f "$base/runtime.zip" | shasum -a 256 -c
+          unzip -q "$base/runtime.zip" 'mac/support/*' -d "$base"
+      - name: Get the pinned Python bootstrap
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/python-bootstrap"
+          mkdir "$work"
+          curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/astral-sh/uv/releases/download/0.10.9/uv-aarch64-apple-darwin.tar.gz -o "$work/uv.tgz"
+          printf '%s  %s\n' a92f61e9ac9b0f29668c15f56152e4a60143fca148ff5bfadb86718472c3f376 "$work/uv.tgz" | shasum -a 256 -c
+          tar -xzf "$work/uv.tgz" -C "$work" --strip-components=1
+          export UV_PYTHON_INSTALL_DIR="$work/python"
+          "$work/uv" python install 3.12.12
+          interpreter="$("$work/uv" python find --managed-python 3.12.12)"
+          echo "REBORN_APP_PYTHON=$(dirname "$(dirname "$interpreter")")" >> "$GITHUB_ENV"
+      - name: Build ARM64 applications
+        run: |
+          mac/app/build.sh "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3" 0.1.0
+          mac/app/build.sh "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3-next" 0.1.1
+      - name: Test updater, platform filtering and rollback
+        env:
+          REBORN_TEST_BUILT_APPS: ${{ runner.temp }}
+        run: |
+          python3 -B -m unittest discover -s mac -p 'test_*.py' -v
+          dotnet run --project mac/app/windows-isolation/IsolatedUpdateTests.csproj -c Release
+          python3 -B -m unittest discover -s mac/app -p 'test_*.py' -v
+      - name: Upload the tested packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GWENT-Reborn-Mac-0A-3
+          path: ${{ runner.temp }}/mac-0a-3/
+          if-no-files-found: error

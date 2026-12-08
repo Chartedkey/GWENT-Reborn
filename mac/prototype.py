@@ -121,12 +121,12 @@ def fetch(url, expected, target, env):
         pending.unlink(missing_ok=True)
 
 
-def launch_env():
+def launch_env(difficulty="hard"):
     env = {key: value for key, value in os.environ.items()
            if key in ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "TERM") or key.startswith("LC_")}
     return env | {
         "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-        "PYTHONDONTWRITEBYTECODE": "1", "GWENT_AI_TIER": "hard",
+        "PYTHONDONTWRITEBYTECODE": "1", "GWENT_AI_TIER": difficulty,
         "GWENT_AI_THINK_MS": "20000", "GWENT_AI_COACH": "0",
         "GWENT_AI_EMOTES": "0", "GWENT_AI_ARENA": "0",
         "GWENT_WORKER_RUNTIME": "mono",
@@ -170,14 +170,14 @@ def require_ready(root, ready):
         raise ValueError("Prepared component hashes or paths changed. Inspect the private workspace.")
 
 
-def session(root, check, workers, stage):
+def session(root, check, workers, stage, difficulty="hard"):
     ai = root / "gwent-ai"
     log_root = ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
     label = f"{datetime.now().astimezone():%Y%m%d-%H%M%S}-{os.getpid()}-{stage}"
     logs = log_root / label
     logs.mkdir(mode=0o700)
-    env = launch_env() | {"REBORN_MAC_RUN_LOGS": str(logs)}
+    env = launch_env(difficulty) | {"REBORN_MAC_RUN_LOGS": str(logs)}
     command = ["/bin/bash", str(ai / "scripts/run-local.sh")]
     command += ["--smoke"] if check else ["--windowed", "--workers", str(workers)]
     with (logs / "session.log").open("w") as log:
@@ -218,33 +218,40 @@ def prepare(root, archive, ready):
         verify(archive, ARCHIVE)
         print("The original archive and prepared installation are already verified.")
         return
-    for name in ("gwent-ai", "client"):
-        if (root / name).exists():
-            raise ValueError("Incomplete preparation. Preserve its logs and use a new REBORN_MAC_ROOT.")
-    support_archive = Path(__file__).with_name("support") / "runtime.tar.xz"
-    if not support_archive.is_file():
-        raise ValueError("Use the Mac 0A-2 CI artifact containing mac/support/runtime.tar.xz.")
     verify(archive, ARCHIVE)
-    cache = root / "downloads"
-    cache.mkdir(mode=0o700, exist_ok=True)
-    release, unity = cache / "gwent-ai-v0.5.0.zip", cache / "UnityPlayerP.dll"
     env = launch_env()
-    print("Downloading verified upstream and Unity components…", flush=True)
-    fetch(*AI, release, env)
-    fetch(*UNITY, unity, env)
-    with tempfile.TemporaryDirectory(prefix="stage-", dir=root) as scratch:
-        staging = Path(scratch)
-        print("Importing the verified local archive…", flush=True)
-        safe_extract(release, staging, "gwent-ai")
-        safe_extract(archive, staging / "client")
-        work = staging / "client"
-        verify(work / "Gwent.exe", GAME)
-        verify(work / "UnityPlayer.dll", ORIGINAL_UNITY)
-        shutil.copyfile(unity, work / "UnityPlayer.dll")
-        overlay.apply(staging / "gwent-ai")
-        support.install(support_archive, staging / "gwent-ai", staging / "support")
+    imported = root / "launcher-client-imported"
+    if imported.is_file():
+        verify(root / "client/Gwent.exe", GAME)
+        verify(root / "client/UnityPlayer.dll", UNITY[1])
+        print("Продолжается подготовка уже импортированной копии…", flush=True)
+    else:
         for name in ("gwent-ai", "client"):
-            (staging / name).rename(root / name)
+            if (root / name).exists():
+                raise ValueError("Incomplete preparation. Preserve its logs and use a new REBORN_MAC_ROOT.")
+        support_archive = Path(os.environ.get("REBORN_MAC_SUPPORT", Path(__file__).with_name("support"))) / "runtime.tar.xz"
+        if not support_archive.is_file():
+            raise ValueError("Use the Mac 0A-2 CI artifact containing mac/support/runtime.tar.xz.")
+        cache = root / "downloads"
+        cache.mkdir(mode=0o700, exist_ok=True)
+        release, unity = cache / "gwent-ai-v0.5.0.zip", cache / "UnityPlayerP.dll"
+        print("Downloading verified upstream and Unity components…", flush=True)
+        fetch(*AI, release, env)
+        fetch(*UNITY, unity, env)
+        with tempfile.TemporaryDirectory(prefix="stage-", dir=root) as scratch:
+            staging = Path(scratch)
+            print("Importing the verified local archive…", flush=True)
+            safe_extract(release, staging, "gwent-ai")
+            safe_extract(archive, staging / "client")
+            work = staging / "client"
+            verify(work / "Gwent.exe", GAME)
+            verify(work / "UnityPlayer.dll", ORIGINAL_UNITY)
+            shutil.copyfile(unity, work / "UnityPlayer.dll")
+            overlay.apply(staging / "gwent-ai")
+            support.install(support_archive, staging / "gwent-ai", staging / "support")
+            for name in ("gwent-ai", "client"):
+                (staging / name).rename(root / name)
+        imported.touch()
     ai = root / "gwent-ai"
     print("Preparing the upstream macOS runtime…", flush=True)
     with (root / "prepare.log").open("w") as log:
@@ -256,6 +263,7 @@ def prepare(root, archive, ready):
     pending = ready.with_suffix(".part")
     pending.write_text(json.dumps(component_manifest(root), indent=2, sort_keys=True) + "\n")
     pending.replace(ready)
+    imported.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager
@@ -275,11 +283,14 @@ def main():
     commands.add_parser("prepare").add_argument("archive", type=Path)
     commands.add_parser("check")
     play = commands.add_parser("play")
+    play.add_argument("--difficulty", choices=("easy", "normal", "hard", "impossible"), default="hard")
     play.add_argument("--workers", type=int, choices=[1, 2], default=1)
     play.add_argument("--ru", action="store_true", help="use original Russian card texts for this session")
     args = parser.parse_args()
     if platform.system() != "Darwin" or os.geteuid() == 0:
         parser.error("Use run.command on macOS as a regular user.")
+    if subprocess.run(["/usr/bin/arch", "-x86_64", "/usr/bin/true"], capture_output=True).returncode:
+        parser.exit(1, "REBORN_ROSETTA\n")
     root = args.root.resolve(strict=True)
     ready = root / "ready.json"
     try:
@@ -294,7 +305,7 @@ def main():
                     games = root / "gwent-ai/data/human-games"
                     before = set(games.glob("*.json"))
                     with card_text.localized(root) if args.ru else contextlib.nullcontext():
-                        session(root, False, args.workers, "practice")
+                        session(root, False, args.workers, "practice", args.difficulty)
                     added = len(set(games.glob("*.json")) - before)
                     print(f"New match reports: {added}. Local records: {games}")
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:

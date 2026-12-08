@@ -1,0 +1,72 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd -P)"
+native_support="$1"
+python_root="$2"
+output="$(mkdir -p "$3" && cd "$3" && pwd -P)"
+version="$4"
+[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+app="$work/GWENT Reborn.app"
+resources="$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$resources/mac/app"
+for file in prototype.py overlay.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py THIRD-PARTY-NOTICES.md; do
+  cp "$root/mac/$file" "$resources/mac/"
+done
+cp "$root/mac/app/updates.py" "$resources/mac/app/"
+/usr/bin/ditto "$python_root" "$resources/python"
+# Remove cached bytecode generated at its original path before signing.
+find "$resources/python" -type d -name __pycache__ -prune -exec rm -rf {} +
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>GWENT Reborn</string>
+<key>CFBundleIdentifier</key><string>com.chartedkey.gwent-reborn</string>
+<key>CFBundleName</key><string>GWENT Reborn</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 -O "$root/mac/app/main.swift" -o "$app/Contents/MacOS/GWENT Reborn"
+[[ "$(/usr/bin/lipo -archs "$app/Contents/MacOS/GWENT Reborn")" == arm64 ]]
+[[ "$(/usr/bin/lipo -archs "$resources/python/bin/python3")" == arm64 ]]
+/usr/bin/codesign --force --deep --sign - "$app"
+/usr/bin/codesign --verify --deep --strict "$app"
+test "$("$app/Contents/MacOS/GWENT Reborn" --reborn-ci-smoke)" = com.chartedkey.gwent-reborn
+"$resources/python/bin/python3" -E -s -B "$resources/mac/app/updates.py" --help >/dev/null
+/usr/bin/ditto -c -k --norsrc --keepParent "$app" "$output/GWENT-Reborn-macOS-arm64-app.zip"
+(
+  cd "$native_support"
+  shasum -a 256 -c runtime.tar.xz.sha256
+  /usr/bin/zip -0 "$output/GWENT-Reborn-macOS-runtime-arm64.zip" runtime.tar.xz runtime.tar.xz.sha256
+)
+mkdir -p "$resources/mac/support"
+cp "$native_support/runtime.tar.xz" "$native_support/runtime.tar.xz.sha256" "$resources/mac/support/"
+if [[ -d "$native_support/notices" ]]; then /usr/bin/ditto "$native_support/notices" "$resources/mac/support/notices"; fi
+/usr/bin/codesign --force --deep --sign - "$app"
+/usr/bin/codesign --verify --deep --strict "$app"
+/usr/bin/ditto -c -k --norsrc --keepParent "$app" "$output/GWENT-Reborn-Mac-0A-3.zip"
+(
+  cd "$output"
+  python3 -B - "$version" "$native_support" <<'PY'
+import hashlib, json, pathlib, sys
+def sha(name):
+    with open(name, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+manifest = {
+    "schema": 1, "platform": "macos-arm64", "min_macos": "15.0", "tag": "mac-v" + sys.argv[1],
+    "client_sha256": "145cb314466fae0c8db0347875d2468f20d8281c3cee0fcdbe32758aee1235ff",
+    "launcher_sha256": sha("GWENT-Reborn-macOS-arm64-app.zip"),
+    "runtime_asset_sha256": sha("GWENT-Reborn-macOS-runtime-arm64.zip"),
+    "runtime_sha256": sha(pathlib.Path(sys.argv[2]) / "runtime.tar.xz"),
+}
+pathlib.Path("GWENT-Reborn-macOS-update.json").write_text(json.dumps(manifest, indent=2) + "\n")
+PY
+  shasum -a 256 -- *.zip GWENT-Reborn-macOS-update.json > SHA256SUMS
+)
