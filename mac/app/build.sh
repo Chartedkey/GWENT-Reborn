@@ -57,6 +57,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 -O "$root/mac/app/ma
 /usr/bin/codesign --force --deep --sign - "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
 test "$("$app/Contents/MacOS/GWENT Reborn" --reborn-ci-smoke)" = com.chartedkey.gwent-reborn
+test "$("$app/Contents/MacOS/GWENT Reborn" --reborn-ci-version)" = "macOS · $version"
 "$resources/python/bin/python3" -E -s -B "$resources/mac/app/updates.py" --help >/dev/null
 /usr/bin/ditto -c -k --norsrc --keepParent "$app" "$output/GWENT-Reborn-macOS-arm64-app.zip"
 (
@@ -69,7 +70,6 @@ cp "$native_support/runtime.tar.xz" "$native_support/runtime.tar.xz.sha256" "$re
 if [[ -d "$native_support/notices" ]]; then /usr/bin/ditto "$native_support/notices" "$resources/mac/support/notices"; fi
 /usr/bin/codesign --force --deep --sign - "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
-/usr/bin/ditto -c -k --norsrc --keepParent "$app" "$output/GWENT-Reborn-Mac-0A-3.zip"
 (
   cd "$output"
   python3 -B - "$version" "$native_support" <<'PY'
@@ -88,3 +88,10 @@ pathlib.Path("GWENT-Reborn-macOS-update.json").write_text(json.dumps(manifest, i
 PY
   shasum -a 256 -- *.zip GWENT-Reborn-macOS-update.json > SHA256SUMS
 )
+
+install="$output/install/GWENT Reborn"
+mkdir -p "$install"
+/usr/bin/ditto "$app" "$install/GWENT Reborn.app"
+for name in GWENT-Reborn-macOS-update.json GWENT-Reborn-macOS-arm64-app.zip GWENT-Reborn-macOS-runtime-arm64.zip SHA256SUMS; do
+  cp "$output/$name" "$install/"
+done

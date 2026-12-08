@@ -1,11 +1,13 @@
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import stat
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import card_text
@@ -71,6 +73,51 @@ class PrototypeTests(unittest.TestCase):
                                           3, 6, 1, 24, 0, 0, 0x32, 24, 1,
                                           15 << 16, 26 << 16, 0))
             self.assertEqual(support.macho_target(binary), (0x01000007, (15, 0, 0)))
+
+    def test_discover_checked_archive_in_cyrillic_path(self):
+        with tempfile.TemporaryDirectory(prefix="Каталог с пробелами ") as work:
+            folder = Path(work) / "GWENT Reborn"
+            folder.mkdir()
+            (folder / "Wrong.zip").write_bytes(b"bad")
+            valid = folder.parent / "Мой оригинал.ZIP"
+            valid.write_bytes(b"yes")
+            with patch.object(prototype, "ARCHIVE_SIZE", 3), \
+                    patch.object(prototype, "ARCHIVE", hashlib.sha256(b"yes").hexdigest()):
+                self.assertEqual(prototype.discover_archive(folder), valid.resolve())
+                valid.unlink()
+                self.assertIsNone(prototype.discover_archive(folder))
+
+    def test_en_ru_en_keeps_full_worker_guard_and_restores_exact_files(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            definitions = root / card_text.DEFINITIONS
+            definitions.parent.mkdir(parents=True)
+            data = root / card_text.MANIFEST
+            data.parent.mkdir(parents=True)
+            with zipfile.ZipFile(definitions, "w") as archive:
+                archive.writestr(card_text.EN, '"source file";"Key";"en_us"\n"cards";"100_name";"Card"\n')
+                archive.writestr(card_text.RU, '"source file";"Key";"ru_ru"\n"cards";"100_name";"Карта"\n')
+                archive.writestr("Templates.xml", b"mechanics")
+            before = definitions.read_bytes()
+            manifest = {"engine_sha256": "unchanged", "definitions_sha256": card_text.digest(definitions)}
+            data.write_text(json.dumps(manifest, indent=2))
+            original_manifest = data.read_bytes()
+            hashes = {"Templates.xml": hashlib.sha256(b"mechanics").hexdigest()}
+            with patch.object(card_text, "MECHANICS", hashes):
+                with self.assertRaisesRegex(RuntimeError, "worker exit"):
+                    with card_text.localized(root):
+                        current = json.loads(data.read_text())
+                        self.assertEqual(current["engine_sha256"], manifest["engine_sha256"])
+                        self.assertNotEqual(current["definitions_sha256"], manifest["definitions_sha256"])
+                        self.assertEqual(current["definitions_sha256"], card_text.digest(definitions))
+                        with zipfile.ZipFile(definitions) as localized:
+                            self.assertIn("Карта", localized.read(card_text.EN).decode())
+                        raise RuntimeError("worker exit")
+                self.assertEqual(definitions.read_bytes(), before)
+                self.assertEqual(data.read_bytes(), original_manifest)
+            with self.assertRaisesRegex(ValueError, "Templates.xml"):
+                with card_text.localized(root):
+                    self.fail("Touched mechanics were accepted")
 
     def test_ru_keeps_gameplay_and_fallback(self):
         with tempfile.TemporaryDirectory() as work:

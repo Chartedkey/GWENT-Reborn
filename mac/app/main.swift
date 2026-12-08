@@ -2,6 +2,8 @@ import AppKit
 import Darwin
 import UniformTypeIdentifiers
 
+private func versionLabel(_ version: String) -> String { "macOS · " + version }
+
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 510, height: 355),
@@ -20,7 +22,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let python = Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3")
     private let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"
     private var child: Process?
     private var availableUpdate: String?
     private var updateStatus = ""
@@ -33,7 +35,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
-        } catch { abortLaunch("Не удалось открыть папку данных. (error.localizedDescription)"); return }
+        } catch { abortLaunch("Не удалось открыть папку данных. " + error.localizedDescription); return }
         lockFD = Darwin.open(root.appendingPathComponent("launcher.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
             abortLaunch("Закройте другой экземпляр лаунчера и повторите запуск."); return
@@ -44,7 +46,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.ready = self.hasPrepared && code == 0
             self.finish(code == 0 ? (self.ready ? "Окружение готово." : "Выберите локальный ZIP GWENT Open Beta 0.9.24.3.432.") :
                             self.errorText(output, fallback: "Не удалось открыть установленное окружение."))
-            if code == 0 { self.checkUpdates() }
+            if code == 0 {
+                self.checkUpdates()
+                if !self.ready { self.findArchive() }
+            }
         }
     }
 
@@ -78,7 +83,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func layout() {
         let heading = NSTextField(labelWithString: "GWENT Reborn")
         heading.font = NSFont.systemFont(ofSize: 24, weight: .semibold)
-        let subtitle = NSTextField(labelWithString: "macOS · (version)")
+        let subtitle = NSTextField(labelWithString: versionLabel(version))
         subtitle.textColor = .secondaryLabelColor
         language.addItems(withTitles: ["Русский", "English"])
         difficulty.addItems(withTitles: ["Easy", "Normal", "Hard", "Impossible"])
@@ -229,6 +234,30 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func findArchive() {
+        let folder = Bundle.main.bundleURL.deletingLastPathComponent()
+        start("Поиск оригинального архива рядом с приложением…")
+        invoke("prototype.py", ["--root", root.path, "discover", folder.path], showProgress: true) { code, output in
+            let path = (try? JSONSerialization.jsonObject(with: Data(output.utf8), options: .fragmentsAllowed)) as? String
+            if code == 0, let path {
+                self.prepareArchive(URL(fileURLWithPath: path))
+            } else {
+                self.finish("Выберите локальный ZIP GWENT Open Beta 0.9.24.3.432.")
+                self.chooseArchive()
+            }
+        }
+    }
+
+    private func prepareArchive(_ url: URL) {
+        start("Проверка архива и подготовка окружения…")
+        invoke("prototype.py", ["--root", root.path, "prepare", url.path], showProgress: true) { code, output in
+            self.ready = code == 0 && self.hasPrepared
+            self.finish(self.ready ? "Окружение готово. Нажмите «Играть»." :
+                self.errorText(output, fallback: "Не удалось подготовить игру."))
+            if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
+        }
+    }
+
     @objc private func chooseArchive() {
         let panel = NSOpenPanel()
         panel.title = "Выберите оригинальный ZIP GWENT Open Beta"
@@ -237,13 +266,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.allowsMultipleSelection = false
         panel.beginSheetModal(for: window) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
-            self.start("Проверка архива и подготовка окружения…")
-            self.invoke("prototype.py", ["--root", self.root.path, "prepare", url.path], showProgress: true) { code, output in
-                self.ready = code == 0 && self.hasPrepared
-                self.finish(self.ready ? "Окружение готово. Нажмите «Играть»." :
-                    self.errorText(output, fallback: "Не удалось подготовить игру."))
-                if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
-            }
+            self.prepareArchive(url)
         }
     }
 
@@ -303,7 +326,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func installUpdate() {
         guard let tag = availableUpdate, !busy else { return }
-        confirm("Установить (tag.dropFirst(5))?", text: "Обновление будет загружено из GitHub Releases. Профиль и история останутся в папке данных.") {
+        confirm("Установить " + String(tag.dropFirst(5)) + "?", text: "Обновление будет загружено из GitHub Releases. Профиль и история останутся в папке данных.") {
             self.updateAction("install", tag)
         }
     }
@@ -341,6 +364,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 if CommandLine.arguments.contains("--reborn-ci-smoke") {
     // Foundation and the bundle are exercised without an interactive WindowServer.
     print(Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String ?? "")
+} else if CommandLine.arguments.contains("--reborn-ci-version") {
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    print(versionLabel(version))
 } else {
     let owner = Launcher()
     NSApplication.shared.delegate = owner

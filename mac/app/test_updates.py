@@ -3,6 +3,8 @@ import io
 import json
 import os
 import stat
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -182,8 +184,8 @@ class UpdatesTests(unittest.TestCase):
 class BuiltAppTests(unittest.TestCase):
     def test_real_bundles_update_and_rollback(self):
         temp = Path(os.environ["REBORN_TEST_BUILT_APPS"])
-        with tempfile.TemporaryDirectory() as work:
-            root = Path(work)
+        with tempfile.TemporaryDirectory(prefix="Проверка обновления ") as work:
+            root = Path(work).resolve()
             start, next_dir = temp / "mac-0a-3", temp / "mac-0a-3-next"
             updates.extract_zip(start / updates.APP_ASSET, root, {updates.APP_NAME})
             current = root / updates.APP_NAME
@@ -191,22 +193,54 @@ class BuiltAppTests(unittest.TestCase):
             updates.extract_zip(start / updates.RUNTIME_ASSET, updates.active_support(root),
                                 {updates.RUNTIME_NAME, updates.RUNTIME_NAME + ".sha256"})
             data = root / "player-records"
-            data.write_text("persistent")
-            paths = [next_dir / name for name in (updates.MANIFEST, updates.APP_ASSET, updates.RUNTIME_ASSET)]
-            release = asset_release("mac-v0.1.1", paths)
-
-            def open_asset(url):
-                return next(path for path in paths if path.name == url.rsplit("/", 1)[-1]).open("rb")
-
-            with patch.object(updates, "find_release", return_value=("mac-v0.1.1", updates.release_assets(release))), \
-                    patch.object(updates, "open_https", side_effect=open_asset) as fetch:
-                updates.install(root, current, "mac-v0.1.0", "mac-v0.1.1")
-                self.assertEqual(fetch.call_count, 2)
-            self.assertEqual(updates.read_bundle(current)["CFBundleShortVersionString"], "0.1.1")
-            self.assertEqual(data.read_text(), "persistent")
+            data.mkdir()
+            for name in ("gwent.db", "match.json", "settings.plist"):
+                (data / name).write_text(name)
+            old_module = current / "Contents/Resources/mac/app/updates.py"
+            # Load the updater shipped in the actual 0.1.0 bundle before
+            # executing the production digest, install and rollback paths.
+            subprocess.run([sys.executable, "-B", "-c", """
+from pathlib import Path
+import json
+import sys
+from unittest.mock import patch
+old_module, root, current, release_path = map(Path, sys.argv[1:])
+sys.path.insert(0, str(old_module.parent))
+import updates
+tag = "mac-v0.1.1"
+release = json.loads(release_path.read_text())
+assets = updates.release_assets(release)
+assert assets is not None
+def open_asset(url):
+    return (release_path.parent / url.rsplit("/", 1)[-1]).open("rb")
+with patch.object(updates, "api", return_value=[release]), \
+     patch.object(updates, "verified_build", return_value=True), \
+     patch.object(updates, "open_https", side_effect=open_asset) as fetch:
+    assert updates.find_release("mac-v0.1.0")[0] == tag
+    updates.install(root, current, "mac-v0.1.0", tag)
+    assert fetch.call_count == 2  # unchanged runtime was not downloaded
+""", str(old_module), str(root), str(current), str(self.metadata(next_dir))], check=True)
+            executable = current / "Contents/MacOS/GWENT Reborn"
+            self.assertEqual(subprocess.check_output([executable, "--reborn-ci-version"],
+                                                     text=True).strip(), "macOS · 0.1.1")
             updates.Transaction(root).undo()
             self.assertEqual(updates.read_bundle(current)["CFBundleShortVersionString"], "0.1.0")
-            self.assertEqual(data.read_text(), "persistent")
+            for name in ("gwent.db", "match.json", "settings.plist"):
+                self.assertEqual((data / name).read_text(), name)
+
+    def metadata(self, directory):
+        paths = [directory / name for name in (updates.MANIFEST, updates.APP_ASSET, updates.RUNTIME_ASSET)]
+        path = directory / "fixture-release.json"
+        path.write_text(json.dumps(asset_release("mac-v0.1.1", paths)))
+        return path
+
+    def test_single_install_directory(self):
+        root = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/install"
+        self.assertEqual([directory.name for directory in root.iterdir()], ["GWENT Reborn"])
+        install = root / "GWENT Reborn"
+        self.assertEqual({entry.name for entry in install.iterdir()},
+                         {updates.APP_NAME, updates.APP_ASSET, updates.RUNTIME_ASSET, updates.MANIFEST, "SHA256SUMS"})
+        self.assertEqual(updates.read_bundle(install / updates.APP_NAME)["CFBundleShortVersionString"], "0.1.1")
 
 
 if __name__ == "__main__":

@@ -31,6 +31,8 @@ UNITY = (
     "9a4698ca96b3035c16bd3f2ec27880782d21d0bd/UnityPlayerP.dll",
     "9af1cd57294d0435213661096aab7c50b6ff19ea64a95cec24045e731d9cb817",
 )
+AI_DLL = "054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26"
+ARCHIVE_SIZE = 2428834206
 ARCHIVE = "145cb314466fae0c8db0347875d2468f20d8281c3cee0fcdbe32758aee1235ff"
 GAME = "bacc0d9774640213f698ae0400023041f8df5aba753ea595fa3b449206198231"
 ORIGINAL_UNITY = "c3be8f2223a10315cc110f13a3c3899f251ab9cd9c82c98c0d3e4881e1af14c6"
@@ -158,8 +160,10 @@ def assert_authoritative_components(root):
     patched = json.loads(Path(__file__).with_name("restoration-tls.delta.json").read_text())
     for path in (ai / "dist/GwentBetaRestorationMod.dll", client / "Mods/GwentBetaRestorationMod.dll"):
         verify(path, patched["output_sha256"])
-    mod = digest(ai / "dist/host/GwentAI.dll")
-    verify(client / "Mods/GwentAI.dll", mod)
+    for path in (client / "Mods/GwentAI.dll", ai / "dist/GwentAI.dll",
+                 ai / "dist/host/GwentAI.dll", ai / "dist/host-core/GwentAI.dll"):
+        verify(path, AI_DLL)
+    card_text.verify_mechanics(root / card_text.DEFINITIONS)
 
 
 def require_ready(root, ready):
@@ -202,13 +206,45 @@ def session(root, check, workers, stage, difficulty="hard"):
                     log.write(line)
                     log.flush()
             if code := child.wait():
-                raise subprocess.CalledProcessError(code, command)
+                detail = failure_detail([logs / "worker-0.log", logs / "worker-1.log",
+                                         logs / "game.log", logs / "session.log"])
+                raise ValueError(detail or f"Игровой процесс завершился с кодом {code}. Журнал: {logs / 'session.log'}")
         finally:
             for sig, previous in handlers.items():
                 signal.signal(sig, previous)
             if child.poll() is None:
                 child.terminate()
                 child.wait()
+
+
+def failure_detail(paths):
+    for path in paths:
+        if not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 32768))
+            lines = stream.read().decode(errors="replace").splitlines()
+        for line in reversed(lines):
+            if any(word in line.lower() for word in ("does not match", "exception:",
+                   "address already in use", "permission denied", "fatal", "error:", "failed",
+                   "did not start", "runtimeerror:")):
+                return line.strip()[:360]
+    return None
+
+
+def discover_archive(folder):
+    directories = [folder]
+    if folder.name == "GWENT Reborn":
+        directories.append(folder.parent)
+    for directory in directories:
+        for path in sorted(directory.iterdir()):
+            try:
+                if (path.suffix.lower() == ".zip" and path.is_file() and
+                        path.stat().st_size == ARCHIVE_SIZE and digest(path) == ARCHIVE):
+                    return path.resolve()
+            except OSError:
+                continue
+    return None
 
 
 def prepare(root, archive, ready):
@@ -256,8 +292,11 @@ def prepare(root, archive, ready):
     print("Preparing the upstream macOS runtime…", flush=True)
     with (root / "prepare.log").open("w") as log:
         print(f"Setup log: {log.name}", flush=True)
-        subprocess.run(["/bin/bash", "scripts/setup.sh", "--play", "--prebuilt"],
-                       cwd=ai, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+        result = subprocess.run(["/bin/bash", "scripts/setup.sh", "--play", "--prebuilt"],
+                                cwd=ai, env=env, stdout=log, stderr=subprocess.STDOUT)
+        if result.returncode:
+            detail = failure_detail([root / "prepare.log"])
+            raise ValueError(detail or f"Подготовка завершилась с кодом {result.returncode}. См. prepare.log.")
     assert_authoritative_components(root)
     session(root, True, 1, "prepare-check")
     pending = ready.with_suffix(".part")
@@ -282,6 +321,7 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("prepare").add_argument("archive", type=Path)
     commands.add_parser("check")
+    commands.add_parser("discover").add_argument("folder", type=Path)
     play = commands.add_parser("play")
     play.add_argument("--difficulty", choices=("easy", "normal", "hard", "impossible"), default="hard")
     play.add_argument("--workers", type=int, choices=[1, 2], default=1)
@@ -289,6 +329,13 @@ def main():
     args = parser.parse_args()
     if platform.system() != "Darwin" or os.geteuid() == 0:
         parser.error("Use run.command on macOS as a regular user.")
+    if args.action == "discover":
+        try:
+            candidate = discover_archive(args.folder.resolve())
+        except OSError:
+            candidate = None
+        print(json.dumps(str(candidate) if candidate else None), flush=True)
+        return
     if subprocess.run(["/usr/bin/arch", "-x86_64", "/usr/bin/true"], capture_output=True).returncode:
         parser.exit(1, "REBORN_ROSETTA\n")
     root = args.root.resolve(strict=True)

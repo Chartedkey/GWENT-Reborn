@@ -2,7 +2,7 @@ name: Mac 0A-3 launcher
 
 on:
   push:
-    branches: [feat/mac-0a-3]
+    branches: [feat/mac-0a-3, feat/mac-0.1.1]
     paths: ['mac/**', '.github/workflows/reborn-mac-0a-3.yml']
   workflow_dispatch:
 
@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: 10.0.404
@@ -50,7 +51,10 @@ jobs:
           echo "REBORN_APP_PYTHON=$(dirname "$(dirname "$interpreter")")" >> "$GITHUB_ENV"
       - name: Build ARM64 applications
         run: |
-          mac/app/build.sh "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3" 0.1.0
+          legacy="$RUNNER_TEMP/reborn-legacy"
+          mkdir "$legacy"
+          git archive f2e5ad9777e3bf75a85bf5953c798e88968a3455 mac | tar -xf - -C "$legacy"
+          "$legacy/mac/app/build.sh" "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3" 0.1.0
           mac/app/build.sh "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3-next" 0.1.1
       - name: Test updater, platform filtering and rollback
         env:
@@ -62,6 +66,6 @@ jobs:
       - name: Upload the tested packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: GWENT-Reborn-Mac-0A-3
-          path: ${{ runner.temp }}/mac-0a-3/
+          name: GWENT-Reborn-macOS-0.1.1
+          path: ${{ runner.temp }}/mac-0a-3-next/install/
           if-no-files-found: error
