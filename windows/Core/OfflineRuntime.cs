@@ -298,6 +298,11 @@ public sealed class OfflineRuntime(string userRoot)
         var clock = SearchClock.BaseMilliseconds(speed);
         if (clock > 0)
             info.Environment[SearchClock.OverrideVariable] = clock.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        const string experimentVariable = "REBORN_MULLIGAN";
+        var mulligan = Environment.GetEnvironmentVariable(experimentVariable);
+        info.Environment.Remove(experimentVariable);
+        if (mulligan is "phase" or "phase-stop" or "stock-shadow")
+            info.Environment["GWENT_REBORN_MULLIGAN"] = mulligan;
         info.Environment["REBORN_MATCHES"] = matches;
         info.ArgumentList.Add("-B");
         info.ArgumentList.Add(script);

@@ -143,6 +143,26 @@ try
     Require(launch.Environment["GWENT_AI_DEAL"] == "mirror", "Mirror maps to upstream deal");
     Require(launch.ArgumentList.Contains("--smoke") && Path.IsPathFullyQualified(launch.FileName), "offline process arguments");
     Require(!launch.Environment.ContainsKey(SearchClock.OverrideVariable), "Stock clears any inherited clock override");
+    const string mulliganVariable = "REBORN_MULLIGAN";
+    const string childMulliganVariable = "GWENT_REBORN_MULLIGAN";
+    var previousMulligan = Environment.GetEnvironmentVariable(mulliganVariable);
+    var previousChild = Environment.GetEnvironmentVariable(childMulliganVariable);
+    try
+    {
+        Environment.SetEnvironmentVariable(childMulliganVariable, "phase-stop");
+        Environment.SetEnvironmentVariable(mulliganVariable, "invalid");
+        var stockMulligan = OfflineRuntime.StartInfo(root, "windows_play.py", ["run"], 2, 0, "matches");
+        Require(!stockMulligan.Environment.ContainsKey(childMulliganVariable), "Mulligan is stock by default and rejects overrides");
+        Environment.SetEnvironmentVariable(mulliganVariable, "phase");
+        var fixedMulligan = OfflineRuntime.StartInfo(root, "windows_play.py", ["run"], 2, 0, "matches");
+        Require(fixedMulligan.Environment[childMulliganVariable] == "phase" &&
+            !fixedMulligan.Environment.ContainsKey(mulliganVariable), "Mulligan experiment is explicit and validated");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable(mulliganVariable, previousMulligan);
+        Environment.SetEnvironmentVariable(childMulliganVariable, previousChild);
+    }
     foreach (var (speed, expected) in new[]
     {
         (SearchSpeed.Lightning, 666), (SearchSpeed.Fast, 2000), (SearchSpeed.Balanced, 3333),

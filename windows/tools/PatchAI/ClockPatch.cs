@@ -68,6 +68,7 @@ internal static class ClockPatch
             Instruction.Create(OpCodes.Call, fixedRow),
             Instruction.Create(OpCodes.Ret));
         HideCoachRows(page);
+        MulliganPatch.Apply(module);
 
         using var output = new MemoryStream();
         assembly.Write(output);
