@@ -33,6 +33,24 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+# LaunchServices can present the system Rosetta prompt when opening this
+# empty Intel app. The launcher never installs Rosetta itself.
+rosetta="$app/Contents/Helpers/Rosetta Check.app/Contents"
+mkdir -p "$rosetta/MacOS"
+printf 'int main(void) { return 0; }\n' | xcrun clang -x c - -arch x86_64 -mmacosx-version-min=15.0 -o "$rosetta/MacOS/Rosetta Check"
+cat > "$rosetta/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Rosetta Check</string>
+<key>CFBundleIdentifier</key><string>com.chartedkey.gwent-reborn.rosetta-check</string>
+<key>CFBundleName</key><string>Rosetta Check</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+PLIST
+test "$(/usr/bin/lipo -archs "$rosetta/MacOS/Rosetta Check")" = x86_64
 xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 -O "$root/mac/app/main.swift" -o "$app/Contents/MacOS/GWENT Reborn"
 [[ "$(/usr/bin/lipo -archs "$app/Contents/MacOS/GWENT Reborn")" == arm64 ]]
 [[ "$(/usr/bin/lipo -archs "$resources/python/bin/python3")" == arm64 ]]

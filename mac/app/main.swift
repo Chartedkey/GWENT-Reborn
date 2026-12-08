@@ -171,6 +171,19 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             fallback + "\n" + String(line.prefix(200))
     }
 
+    private func showRosettaPrompt() {
+        confirm("Требуется Rosetta", text: "macOS может предложить установить Rosetta для Wine. После установки повторите действие в лаунчере.") {
+            let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Rosetta Check.app")
+            NSWorkspace.shared.openApplication(at: helper, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                if let error {
+                    DispatchQueue.main.async {
+                        self.status.stringValue = "macOS не открыла окно Rosetta. " + error.localizedDescription
+                    }
+                }
+            }
+        }
+    }
+
     private func updater(_ command: String, _ value: String? = nil) -> [String] {
         ["--root", root.path, "--app", Bundle.main.bundleURL.path, "--tag", "mac-v" + version, command] +
             (value.map { [$0] } ?? [])
@@ -229,6 +242,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.ready = code == 0 && self.hasPrepared
                 self.finish(self.ready ? "Окружение готово. Нажмите «Играть»." :
                     self.errorText(output, fallback: "Не удалось подготовить игру."))
+                if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
             }
         }
     }
@@ -247,6 +261,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true) { code, output in
             self.finish(code == 0 ? "Игровой сеанс завершён." :
                 self.errorText(output, fallback: "Игра завершилась с ошибкой."))
+            if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
         }
     }
 
