@@ -52,8 +52,9 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
-        CardTextOptions? cardTexts = null)
+        CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default)
     {
+        var arguments = SessionArguments(windowed, searchWorkers);
         using var operation = Lock();
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
@@ -91,17 +92,25 @@ public sealed class OfflineRuntime(string userRoot)
         var definitions = Path.Combine(Client, CardLocalization.RelativePath);
         CardLocalization.VerifyMechanics(definitions);
         localization.Apply(textOptions);
-        try { await RunAsync(SessionArguments(windowed), difficulty, deal, token); }
+        try { await RunAsync(arguments, difficulty, deal, token); }
         finally { localization.Recover(); }
         return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));
     }
 
-    internal static string[] SessionArguments(bool windowed) =>
-        windowed ? ["run", "--workers", "1", "--windowed"] : ["run", "--workers", "1"];
+    internal static string[] SessionArguments(bool windowed, int searchWorkers = SearchWorkers.Default, bool smoke = false)
+    {
+        if (!SearchWorkers.IsExplicit(searchWorkers))
+            throw new ArgumentOutOfRangeException(nameof(searchWorkers));
+        string[] arguments = ["run", "--workers", searchWorkers.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+        if (smoke) return [.. arguments, "--smoke"];
+        return windowed ? [.. arguments, "--windowed"] : arguments;
+    }
 
     public async Task PrepareAsync(string imported, string package, int difficulty, int deal,
-        CancellationToken token, IProgress<PreparationProgress>? progress = null)
+        CancellationToken token, IProgress<PreparationProgress>? progress = null,
+        int searchWorkers = SearchWorkers.Default)
     {
+        var smokeArguments = SessionArguments(windowed: false, searchWorkers, smoke: true);
         using var operation = Lock();
         if (File.Exists(Ready))
         {
@@ -109,6 +118,8 @@ public sealed class OfflineRuntime(string userRoot)
             RuntimeUpgrade.Apply(userRoot, Ready, package);
             await RepairUnity(imported,token);
             RuntimeUpgrade.Repair(userRoot, Ready, package, imported);
+            progress?.Report(new(PreparationStage.Smoke));
+            await RunAsync(smokeArguments, difficulty, deal, token);
             return;
         }
         string? incomplete = null;
@@ -136,7 +147,7 @@ public sealed class OfflineRuntime(string userRoot)
             await RunAsync(["setup", "--client", Client], difficulty, deal, token);
             RestoreUserState(token);
             progress?.Report(new(PreparationStage.Smoke));
-            await RunAsync(["run", "--smoke", "--workers", "1"], difficulty, deal, token);
+            await RunAsync(smokeArguments, difficulty, deal, token);
             progress?.Report(new(PreparationStage.Manifest));
             RuntimeUpgrade.DisableReporters(userRoot);
             PreparedIntegrity.Record(userRoot, Ready, Path.Combine(package, "SHA256SUMS"));
@@ -323,7 +334,7 @@ public sealed class OfflineRuntime(string userRoot)
             return "Занят локальный порт. Проверьте runtime.log.";
         if (transcript.Contains("Search worker",StringComparison.OrdinalIgnoreCase) ||
             transcript.Contains("AI card data",StringComparison.OrdinalIgnoreCase))
-            return "Не запустился поисковый процесс ИИ. Проверьте runtime.log и worker-0.log.";
+            return "Сбой поискового процесса ИИ. Проверьте runtime.log и соответствующий worker-N.log.";
         if (transcript.Contains("TLS",StringComparison.OrdinalIgnoreCase) ||
             transcript.Contains("CERTIFICATE_VERIFY",StringComparison.OrdinalIgnoreCase))
             return "Локальный сервер не прошёл проверку TLS. См. runtime.log.";

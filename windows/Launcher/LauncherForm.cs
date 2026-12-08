@@ -5,7 +5,7 @@ internal sealed class LauncherForm : Form
 {
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
         CardTextOptions? CardText = null, UpdateChannel Channel = UpdateChannel.Beta,
-        bool CheckOnStartup = true, bool AutoDownload = false);
+        bool CheckOnStartup = true, bool AutoDownload = false, int Workers = SearchWorkers.Default);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -14,6 +14,8 @@ internal sealed class LauncherForm : Form
     private readonly ClientStore store;
     private readonly OfflineRuntime offline;
     private readonly ComboBox difficulty = Picker("Easy", "Normal", "Hard", "Impossible");
+    private static readonly int[] WorkerModes = [SearchWorkers.Default, 2, 4, 6, SearchWorkers.Automatic];
+    private readonly ComboBox workers = Picker("1", "2", "4", "6", "Auto");
     private readonly ComboBox deck = Picker("Historical roster", "Practice roster");
     private readonly ComboBox language = Picker("Русский", "English");
     private readonly CheckBox windowed = new() { AutoSize = true };
@@ -86,7 +88,8 @@ internal sealed class LauncherForm : Form
         var previous = table.Controls.Cast<Control>().ToArray();
         table.Controls.Clear();
         foreach (var control in previous)
-            if (control != status && control != preparation && control != difficulty && control != deck && control != language && control != windowed)
+            if (control != status && control != preparation && control != difficulty && control != workers &&
+                control != deck && control != language && control != windowed)
                 control.Dispose();
 
         table.Controls.Add(new Label { Text = "GWENT: Reborn", AutoSize = true,
@@ -135,6 +138,9 @@ internal sealed class LauncherForm : Form
         AddButton("Экспорт аудита локализации", "Export localization audit", ExportLocalization);
         table.Controls.Add(new Label { Text = T("Сложность ИИ", "AI difficulty"), AutoSize = true });
         table.Controls.Add(difficulty);
+        table.Controls.Add(new Label { Text = T("Поисковые процессы ИИ", "AI search workers"), AutoSize = true });
+        workers.Items[WorkerModes.Length - 1] = T("Авто", "Auto");
+        table.Controls.Add(workers);
         table.Controls.Add(new Label { Text = T("Колоды ИИ", "AI deck selection"), AutoSize = true });
         deck.Items.Clear();
         deck.Items.AddRange([T("Историческая библиотека", "Historical roster"), T("Зеркальная колода", "Mirror deck"),
@@ -205,14 +211,17 @@ internal sealed class LauncherForm : Form
         AddButton("Выход", "Exit", Close);
 
         difficulty.SelectedIndexChanged -= SavePreferences;
+        workers.SelectedIndexChanged -= SavePreferences;
         deck.SelectedIndexChanged -= SavePreferences;
         windowed.CheckedChanged -= SavePreferences;
         language.SelectedIndexChanged -= ChangeLanguage;
         difficulty.SelectedIndex = Math.Clamp(preferences.Difficulty, 0, 3);
+        workers.SelectedIndex = Math.Max(0, Array.IndexOf(WorkerModes, preferences.Workers));
         deck.SelectedIndex = Math.Clamp(preferences.Deck, 0, 2);
         windowed.Checked = preferences.Windowed;
         language.SelectedIndex = preferences.Russian ? 0 : 1;
         difficulty.SelectedIndexChanged += SavePreferences;
+        workers.SelectedIndexChanged += SavePreferences;
         deck.SelectedIndexChanged += SavePreferences;
         windowed.CheckedChanged += SavePreferences;
         language.SelectedIndexChanged += ChangeLanguage;
@@ -370,9 +379,20 @@ internal sealed class LauncherForm : Form
         Perform(() =>
         {
             var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
-                preferences.Windowed, session.Token, CardText).GetAwaiter().GetResult();
+                preferences.Windowed, session.Token, CardText, ResolveSearchWorkers()).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
+    }
+
+    private int ResolveSearchWorkers()
+    {
+        ulong availableMemory = 0;
+        if (preferences.Workers == SearchWorkers.Automatic)
+        {
+            try { availableMemory = new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory; }
+            catch (InvalidOperationException error) { Log(error); }
+        }
+        return SearchWorkers.Resolve(preferences.Workers, Environment.ProcessorCount, availableMemory);
     }
 
     private static ComboBox Picker(params string[] values)
@@ -426,9 +446,8 @@ internal sealed class LauncherForm : Form
         store.Verify();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
         offline.PrepareAsync(store.Current, AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
-            timeout.Token, progress).GetAwaiter().GetResult();
-        return T("Unity исправлен. Локальный TLS и поисковый процесс проверены.",
-            "Unity patched. Local TLS and a search worker passed.");
+            timeout.Token, progress, ResolveSearchWorkers()).GetAwaiter().GetResult();
+        return T("Игровое окружение подготовлено.", "Game environment prepared.");
     }
 
     private IProgress<PreparationProgress> NewProgress() => new Progress<PreparationProgress>(update =>
@@ -443,7 +462,7 @@ internal sealed class LauncherForm : Form
             PreparationStage.RuntimeFiles => T("Копирование компонентов сервера", "Copying runtime"),
             PreparationStage.Unity => T("Проверка и исправление Unity", "Checking and patching Unity"),
             PreparationStage.Setup => T("Настройка локального сервера", "Configuring local services"),
-            PreparationStage.Smoke => T("Проверка TLS и поискового процесса", "Testing TLS and search worker"),
+            PreparationStage.Smoke => T("Проверка TLS и поисковых процессов", "Testing TLS and search workers"),
             _ => T("Запись манифеста готовности", "Recording integrity manifest")
         };
         status.Text = update.Percent is int percent ? $"{phase} — {percent}%" : phase;
@@ -532,7 +551,8 @@ internal sealed class LauncherForm : Form
         preferences = preferences with
         {
             Russian = language.SelectedIndex == 0, Difficulty = difficulty.SelectedIndex,
-            Deck = deck.SelectedIndex, Windowed = windowed.Checked
+            Deck = deck.SelectedIndex, Windowed = windowed.Checked,
+            Workers = WorkerModes[workers.SelectedIndex]
         };
         WritePreferences();
     }

@@ -13,6 +13,7 @@ import zipfile
 
 BASE = Path(__file__).resolve().parents[1]
 LOCK = json.loads((BASE / "security/runtime-lock.json").read_text(encoding="utf-8"))
+WORKER_PORT_START = 39057
 
 def fetch(item, cache):
     target = cache / item["file"]
@@ -102,7 +103,7 @@ def assemble(root, cache):
                    input=patch.read_bytes().replace(b"\r\n", b"\n"))
     shutil.rmtree(ai / ".git")
     replace(ai / "scripts/local_session.py", "        self.port = free_port()",
-            '        self.port = 39057 + index if sys.platform == "win32" else free_port()')
+            f'        self.port = {WORKER_PORT_START} + index if sys.platform == "win32" else free_port()')
     native = ai / "platform/windows/session_net.c"
     replace(native, "#include <wchar.h>", """#include <wchar.h>
 #ifdef _MSC_VER
@@ -177,7 +178,9 @@ def assemble(root, cache):
                     flush=True,
                 )''', '''                if not endpoints:
                     raise RuntimeError("Search worker did not answer.")
-                print("PASS: a search worker answers", flush=True)''')
+                print(f"PASS: {args.workers} search worker(s) ready", flush=True)''')
+    replace(session, "start_workers(1, playtest, ls.LOG_DIR, worker_job)",
+            "start_workers(args.workers, playtest, ls.LOG_DIR, worker_job)")
 
     replace(session,
             '            if endpoints:\n                game_env["GWENT_SEARCH_WORKERS"] = endpoints',
@@ -198,14 +201,75 @@ def assemble(root, cache):
     replace(session, '        elif game.returncode:', '            raise RuntimeError("Game network routing failed.")\n'
             '        elif game.returncode:')
 
-    replace(session, "    busy = ports_free([*ls.BACKEND_PORTS, ls.GALAXY_PORT])",
-            "    busy = ports_free([*ls.BACKEND_PORTS, ls.GALAXY_PORT, 39057])")
-    replace(session, "        while True:\n            try:\n                with socket.create_connection",
-            "        while True:\n            if worker.process.poll() is not None:\n"
-            "                raise RuntimeError(f\"Search worker {worker.index} stopped during startup.\")\n"
-            "            try:\n                with socket.create_connection")
+    replace(session, '        with socket.socket() as probe:\n            try:',
+            '        with socket.socket() as probe:\n'
+            '            if sys.platform == "win32":\n'
+            '                probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)\n'
+            '            try:')
+    replace(session, "def check_ports():\n    busy = ports_free([*ls.BACKEND_PORTS, ls.GALAXY_PORT])",
+            f"""def check_ports(count):
+    if count not in (0, 1, 2, 4, 6):
+        raise ValueError(f"Unsupported search worker count: {{count}}")
+    worker_ports = range({WORKER_PORT_START}, {WORKER_PORT_START} + count)
+    busy = ports_free([*ls.BACKEND_PORTS, ls.GALAXY_PORT, *worker_ports])""")
+    replace(session, '    check_ports()\n', '')
+    replace(session, '    test_data = None\n',
+            '    check_ports(args.workers if args.smoke or not args.stock_ai else 0)\n    test_data = None\n')
+    replace(session, '''    for worker in ls.WORKERS:
+        while True:
+            try:
+                with socket.create_connection(("127.0.0.1", worker.port), timeout=0.5):
+                    break
+            except OSError:
+                if worker.process.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError(
+                        f"Search worker {worker.index} did not start; see {log_dir}\\\\worker-{worker.index}.log"
+                    )
+                time.sleep(0.2)''',
+            '''    for worker in ls.WORKERS:
+        require_search_worker(worker, deadline, log_dir)
+    for worker in ls.WORKERS:
+        if worker.process.poll() is not None:
+            raise RuntimeError(f"Search worker {worker.index} stopped during startup.")''')
+    replace(session, 'def start_workers(count, playtest, log_dir, job):', '''def search_worker_ready(worker):
+    endpoint = ("127.0.0.1", worker.port)
+    if tcp_listeners({worker.process.pid}, port=worker.port) != [endpoint[0]]:
+        return False
+    try:
+        with socket.create_connection(endpoint, timeout=0.1):
+            return worker.process.poll() is None
+    except OSError:
+        return False
 
-    replace(session, "def tcp_listeners(pids):", "def tcp_listeners(pids, *, peers=False):")
+
+def require_search_worker(worker, deadline, log_dir):
+    while worker.process.poll() is None and time.monotonic() < deadline:
+        if search_worker_ready(worker):
+            return
+        time.sleep(0.2)
+    raise RuntimeError(
+        f"Search worker {worker.index} did not open its loopback port {worker.port}; "
+        f"see {log_dir / f'worker-{worker.index}.log'}"
+    )
+
+
+def start_workers(count, playtest, log_dir, job):''')
+    replace(session, '''                if worker_job and worker.process.pid != pid:
+                    worker_job.add(worker.process.pid)''', '''                if worker.process.pid != pid:
+                    if worker_job:
+                        worker_job.add(worker.process.pid)
+                    restarting[worker.index] = time.monotonic() + 120
+                elif worker.process.poll() is not None:
+                    raise RuntimeError(f"Search worker {worker.index} exhausted its restart attempts; see {ls.LOG_DIR}.")
+                if worker.index in restarting:
+                    if search_worker_ready(worker):
+                        del restarting[worker.index]
+                    elif time.monotonic() >= restarting[worker.index]:
+                        raise RuntimeError(f"Search worker {worker.index} did not reopen port {worker.port}.")''')
+
+    replace(session, "def tcp_listeners(pids):", "def tcp_listeners(pids, *, peers=False, port=None):")
+    replace(session, "            if row.pid in pids:",
+            "            if row.pid in pids and (port is None or socket.ntohs(row.local_port & 0xFFFF) == port):")
     replace(session, "                TCP_TABLE_OWNER_PID_LISTENER,",
             "                5 if peers else TCP_TABLE_OWNER_PID_LISTENER,")
     replace(session, "                address = socket.inet_ntop(family, bytes(row.local_addr))",
@@ -214,7 +278,8 @@ def assemble(root, cache):
             "                    continue\n"
             "                address = socket.inet_ntop(family, raw)")
     replace(session, "        while game.poll() is None:",
-            '''        while game.poll() is None:
+            '''        restarting = {}
+        while game.poll() is None:
             members = {game.pid} | {process.pid for process in ls.PROCESSES} | {
                 worker.process.pid for worker in ls.WORKERS}
             members |= child_pids(members)

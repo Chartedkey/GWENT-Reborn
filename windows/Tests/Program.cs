@@ -145,6 +145,21 @@ try
 
     var play = OfflineRuntime.SessionArguments(windowed: true);
     Require(play.SequenceEqual(new[] { "run", "--workers", "1", "--windowed" }), "play starts a worker and a windowed game");
+    const ulong gib = 1024UL * 1024 * 1024;
+    foreach (var count in new[] { 1, 2, 4, 6 })
+    {
+        Require(SearchWorkers.Resolve(count, 1, gib) == count, "manual worker count overrides automatic resource selection");
+        Require(OfflineRuntime.SessionArguments(false, count).SequenceEqual(["run", "--workers", count.ToString()]),
+            "play passes the selected worker count");
+        Require(OfflineRuntime.SessionArguments(false, count, smoke: true)
+            .SequenceEqual(["run", "--workers", count.ToString(), "--smoke"]), "preparation verifies all selected workers");
+    }
+    Require(SearchWorkers.Resolve(3, 32, 32 * gib) == 1, "invalid saved worker preference falls back to baseline");
+    Require(SearchWorkers.Resolve(SearchWorkers.Automatic, 2, 32 * gib) == 1, "auto reserves one logical CPU");
+    Require(SearchWorkers.Resolve(SearchWorkers.Automatic, 8, 0) == 1, "auto handles unavailable memory telemetry");
+    Require(SearchWorkers.Resolve(SearchWorkers.Automatic, 8, 4 * gib) == 2, "auto is limited by available memory");
+    Require(SearchWorkers.Resolve(SearchWorkers.Automatic, 6, 32 * gib) == 4, "auto rounds down to a supported count");
+    Require(SearchWorkers.Resolve(SearchWorkers.Automatic, 8, 8 * gib) == 6, "auto uses six workers with sufficient resources");
 
     var prepared = Path.Combine(root, "prepared");
     var client = Path.Combine(prepared, "client");
