@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import stat
 from pathlib import Path
 import tempfile
 import unittest
@@ -84,6 +85,21 @@ class UpdatesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             updates.extract_zip(package, self.root / "extract", {updates.APP_NAME})
         self.assertFalse((self.root / "escape").exists())
+
+    def test_extract_bundle_links_through_parent_alias(self):
+        real = self.root / "private"
+        real.mkdir()
+        alias = self.root / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        package = self.root / "signed-layout.zip"
+        link = zipfile.ZipInfo(updates.APP_NAME + "/python3")
+        link.create_system = 3
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        with zipfile.ZipFile(package, "w") as archive:
+            archive.writestr(updates.APP_NAME + "/python3.12", b"interpreter")
+            archive.writestr(link, "python3.12")
+        updates.extract_zip(package, alias, {updates.APP_NAME})
+        self.assertEqual((real / updates.APP_NAME / "python3").read_bytes(), b"interpreter")
 
     def stage_release(self, runtime_data, platform=updates.PLATFORM):
         app = self.source / updates.APP_ASSET

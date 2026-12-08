@@ -183,6 +183,7 @@ def check_app(app, current, tag):
 def extract_zip(package, directory, allowed):
     # The application package may contain relative Python symlinks. Validate
     # lexical containment before creating any link, and create links last.
+    directory = directory.resolve()
     links = []
     folded = {}
     with zipfile.ZipFile(package) as archive:
@@ -206,8 +207,8 @@ def extract_zip(package, directory, allowed):
             elif stat.S_ISLNK(mode):
                 target = archive.read(item).decode("utf-8")
                 if not target or target.startswith("/") or not (destination.parent / target).resolve().is_relative_to(directory / parts[0]):
-                    raise ValueError("Обновление содержит внешнюю символьную ссылку.")
-                links.append((destination, target))
+                    raise ValueError(f"Обновление содержит внешнюю символьную ссылку. {name}")
+                links.append((destination, target, directory / parts[0]))
             elif stat.S_IFMT(mode) in (0, stat.S_IFREG):
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(item) as source, destination.open("xb") as output:
@@ -215,9 +216,16 @@ def extract_zip(package, directory, allowed):
                 destination.chmod(0o755 if mode & 0o111 else 0o644)
             else:
                 raise ValueError("Обновление содержит специальный файл.")
-    for destination, target in links:
+    link_names = {destination for destination, _, _ in links}
+    for destination, _, _ in links:
+        if any(parent in link_names for parent in destination.parents):
+            raise ValueError(f"Символьная ссылка находится внутри другой ссылки. {destination.name}")
+    for destination, target, _ in links:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.symlink_to(target)
+    for destination, _, root in links:
+        if not destination.resolve().is_relative_to(root):
+            raise ValueError(f"Цепочка ссылок выходит за пределы пакета. {destination.name}")
 
 
 def atomic_json(path, value):
