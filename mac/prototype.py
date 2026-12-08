@@ -213,6 +213,7 @@ def session(root, check, workers, stage):
 
 def prepare(root, archive, ready):
     if ready.exists():
+        card_text.recover(root)
         require_ready(root, ready)
         verify(archive, ARCHIVE)
         print("The original archive and prepared installation are already verified.")

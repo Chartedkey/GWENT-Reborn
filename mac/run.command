@@ -24,6 +24,10 @@ mkdir -p "$root"
 root="$(cd "$root" && pwd -P)"
 python="$root/gwent-ai/.venv/bin/python"
 if [[ "$1" == prepare && ! -x "$python" ]]; then
+    [[ -f "$here/support/runtime.tar.xz" ]] || {
+        echo "Use the completed Mac 0A-2 CI artifact containing mac/support/runtime.tar.xz." >&2
+        exit 1
+    }
     # uv fetches a managed ARM64 Python. No system Python or Xcode install.
     tmp="$(mktemp -d "$root/bootstrap.XXXXXX")"
     trap 'rm -rf "$tmp"' EXIT
