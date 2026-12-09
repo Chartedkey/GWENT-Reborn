@@ -67,7 +67,11 @@ def install_fixture(root, archive, uv, env):
     (runtime / "hosts").write_text("127.0.0.1 localhost " + " ".join(hosts) + "\n::1 localhost\n")
     maker = runpy.run_path(str(ai / "scripts/selfsigned.py"))
     maker["ensure"](runtime / "certs", hosts=(*hosts, "localhost"))
-    # The upstream collection checks require game card definitions.
+    # The fixture has no card data. Keep profile registration on the real API.
+    source = overlay.replace_once(
+        source, '            profile = request("/register", {"username": name, "full_collection": True})',
+        '            profile = request("/register", {"username": name, "full_collection": False})',
+    )
     source = overlay.replace_once(source, "            smoke()\n", '''            name = f"CI-{time.time_ns()}"
             profile = request("/register", {"username": name, "full_collection": False})
             assert request("/login", {"username": name, "id": profile["id"]})["id"] == profile["id"]
