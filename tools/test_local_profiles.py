@@ -12,6 +12,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import local_profiles as profiles
 
 

@@ -52,7 +52,8 @@ jobs:
       - name: Verify local profile recovery against the packaged AI backend
         run: |
           $env:REBORN_TEST_AI = (Resolve-Path smoke/runtime/ai).Path
-          ./smoke/runtime/python/python.exe -B ../tools/test_local_profiles.py -v
+          Copy-Item ../tools/test_local_profiles.py smoke/tools/
+          ./smoke/runtime/python/python.exe -B ./smoke/tools/test_local_profiles.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Local profiles regression failed.' }
       - name: Verify settings migration and capture the launcher
         run: |
