@@ -1,0 +1,57 @@
+id,seed,seat,round,tier,mode,workers,requests,searches,sims,fallbacks,unfinished,sharedRequests,firstMove,allMoves,answerMs,pauseMs,ms,mainRequestMs,secondaryAnswerMs
+1,1729,P1,1,easy,stock,1,2,2,417,0,0,0,P1 play 5 P2 Melee 0,"[""P1 play 5 P2 Melee 0"",""P1 choose 1000""]",904.313,1467.322,2395.818,895.309,9.005
+1,1729,P1,1,easy,shared,1,2,2,278,0,0,1,P1 play 5 P2 Melee 0,"[""P1 play 5 P2 Melee 0"",""P1 choose 1000""]",493.797,149.145,645.798,493.611,0.186
+5,2731,P1,2,easy,shared,1,1,1,320,0,0,0,P1 pass,"[""P1 pass""]",293.603,106.129,400.08,293.603,0
+5,2731,P1,2,easy,stock,1,1,1,120,0,0,0,P1 pass,"[""P1 pass""]",340.15,511.098,851.645,340.15,0
+7,1729,P1,3,easy,stock,1,3,2,520,0,0,0,P1 play 22 P1 Melee 0,"[""P1 play 22 P1 Melee 0"",""P1 choose 1002"",""P1 target 22"",""P1 finish-targets""]",399.635,2907.087,3313.333,265.012,134.623
+7,1729,P1,3,easy,shared,1,3,2,424,0,0,2,P1 play 22 P1 Melee 0,"[""P1 play 22 P1 Melee 0"",""P1 choose 1002"",""P1 target 22"",""P1 finish-targets""]",439.068,259.381,699.713,382.414,56.654
+9,4271,P2,3,easy,shared,1,3,2,323,0,0,2,P2 play 42 P2 Graveyard -3,"[""P2 play 42 P2 Graveyard -3"",""P2 choose 1000"",""P2 play 33 P2 Melee 2""]",489.267,216.239,706.974,407.204,82.062
+9,4271,P2,3,easy,stock,1,3,2,510,0,0,0,P2 play 42 P2 Graveyard -3,"[""P2 play 42 P2 Graveyard -3"",""P2 choose 1000"",""P2 play 33 P2 Ranged 0""]",773.113,3067.399,3850.156,390.348,382.765
+1,1729,P1,1,normal,stock,1,2,2,456,0,0,0,P1 play 12 P1 Siege 0,"[""P1 play 12 P1 Siege 0"",""P1 target 35"",""P1 finish-targets""]",1038.067,1336.247,2375.057,783.315,254.751
+1,1729,P1,1,normal,shared,1,2,2,454,0,0,1,P1 play 12 P1 Ranged 0,"[""P1 play 12 P1 Ranged 0"",""P1 target 35"",""P1 finish-targets""]",855.076,96.123,952.018,801.433,53.642
+5,2731,P1,2,normal,shared,1,1,1,360,0,0,0,P1 pass,"[""P1 pass""]",330.021,69.122,399.512,330.021,0
+5,2731,P1,2,normal,stock,1,1,1,260,0,0,0,P1 pass,"[""P1 pass""]",284.347,567.117,851.966,284.347,0
+7,1729,P1,3,normal,stock,1,3,2,1100,0,0,0,P1 play 22 P1 Melee 0,"[""P1 play 22 P1 Melee 0"",""P1 choose 1002"",""P1 target 22"",""P1 finish-targets""]",786.942,2518.564,3308.977,647.272,139.671
+7,1729,P1,3,normal,shared,1,3,2,1054,0,0,2,P1 play 22 P1 Melee 0,"[""P1 play 22 P1 Melee 0"",""P1 choose 1002"",""P1 target 22"",""P1 finish-targets""]",741.633,257.196,1000.745,667.72,73.914
+9,4271,P2,3,normal,shared,1,7,7,882,0,0,6,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Siege 0"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Ranged 1"",""P2 target 17"",""P2 finish-targets""]",1263.608,446.53,1714.511,808.275,455.333
+9,4271,P2,3,normal,stock,1,7,7,1605,0,0,0,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Siege 2"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Siege 6"",""P2 target 17"",""P2 finish-targets""]",2146.213,5179.921,7332.72,708.548,1437.665
+1,1729,P1,1,hard,stock,1,2,2,1566,0,0,0,P1 play 12 P1 Siege 0,"[""P1 play 12 P1 Siege 0"",""P1 target 35"",""P1 finish-targets""]",2482.02,250.161,2732.832,1825.896,656.124
+1,1729,P1,1,hard,shared,1,2,2,1256,0,0,1,P1 play 12 P1 Siege 0,"[""P1 play 12 P1 Siege 0"",""P1 target 35"",""P1 finish-targets""]",2014.93,47.092,2063.025,1912.563,102.367
+3,4271,P2,1,hard,shared,1,2,2,1113,0,0,1,P2 play 30 P2 Ranged 2,"[""P2 play 30 P2 Ranged 2"",""P2 target 33"",""P2 finish-targets""]",1916.451,45.103,1962.365,1811.467,104.984
+3,4271,P2,1,hard,stock,1,2,2,1374,0,0,0,P2 play 30 P2 Ranged 2,"[""P2 play 30 P2 Ranged 2"",""P2 target 39"",""P2 finish-targets""]",2454.425,0,2455.121,1846.613,607.812
+5,2731,P1,2,hard,stock,1,1,1,560,0,0,0,P1 pass,"[""P1 pass""]",626.255,225.149,851.812,626.255,0
+5,2731,P1,2,hard,shared,1,1,1,720,0,0,0,P1 pass,"[""P1 pass""]",620.615,0,621.418,620.615,0
+6,4271,P1,2,hard,shared,1,4,3,2475,0,0,3,P1 play 14 P1 Melee 0,"[""P1 play 14 P1 Melee 0"",""P1 choose 1000"",""P1 choose 1000"",""P1 play 5 P1 Melee 1""]",1561.351,149.103,1711.667,618.061,943.291
+6,4271,P1,2,hard,stock,1,4,3,2560,0,0,0,P1 play 14 P1 Melee 0,"[""P1 play 14 P1 Melee 0"",""P1 choose 1000"",""P1 choose 1000"",""P1 play 5 P1 Melee 1""]",1637.459,3948.533,5588.598,645.756,991.704
+7,1729,P1,3,hard,stock,1,3,2,3460,0,0,0,P1 play 22 P1 Melee 0,"[""P1 play 22 P1 Melee 0"",""P1 choose 1002"",""P1 target 22"",""P1 finish-targets""]",1959.505,1438.276,3401.578,1748.99,210.515
+7,1729,P1,3,hard,shared,1,3,2,3302,0,0,2,P1 play 22 P1 Melee 0,"[""P1 play 22 P1 Melee 0"",""P1 choose 1002"",""P1 target 22"",""P1 finish-targets""]",1918.791,185.431,2105.657,1805.57,113.22
+9,4271,P2,3,hard,shared,1,7,7,1593,0,0,6,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Siege 2"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Melee 2"",""P2 target 50"",""P2 finish-targets""]",2418.786,68.198,2490.855,732.327,1686.459
+9,4271,P2,3,hard,stock,1,7,7,2860,0,0,0,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Melee 0"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Siege 6"",""P2 target 17"",""P2 finish-targets""]",3655.709,3667.413,7329.263,747.186,2908.523
+10,1729,P1,2,hard,stock,1,6,6,4003,0,0,0,P1 play 13 P1 Siege 1,"[""P1 play 13 P1 Siege 1"",""P1 choose 1000"",""P1 play 1 P1 Siege 2"",""P1 choose 1002"",""P1 play 23 P1 Melee 0"",""P1 target 31"",""P1 finish-targets""]",6259.365,568.238,6829.542,952.892,5306.473
+10,1729,P1,2,hard,shared,1,6,6,1817,0,0,5,P1 play 13 P1 Siege 1,"[""P1 play 13 P1 Siege 1"",""P1 choose 1000"",""P1 play 1 P1 Siege 2"",""P1 choose 1002"",""P1 play 23 P1 Siege 3"",""P1 target 31"",""P1 finish-targets""]",2251.129,112.436,2365.559,1209.851,1041.278
+12,4271,P2,3,hard,shared,1,2,2,1283,0,0,1,P2 play 34 P2 Siege 5,"[""P2 play 34 P2 Siege 5"",""P2 target 44"",""P2 finish-targets""]",1118.329,0,1119.38,619.849,498.479
+12,4271,P2,3,hard,stock,1,2,2,920,0,0,0,P2 play 34 P2 Siege 5,"[""P2 play 34 P2 Siege 5"",""P2 target 58"",""P2 finish-targets""]",873.748,1647.872,2523.1,622.399,251.349
+1,1729,P1,1,impossible,stock,1,2,2,1878,0,0,0,P1 play 12 P1 Siege 0,"[""P1 play 12 P1 Siege 0"",""P1 target 35"",""P1 finish-targets""]",2907.669,1.09,2910.499,2002.845,904.824
+1,1729,P1,1,impossible,shared,1,2,2,1524,0,0,1,P1 play 12 P1 Siege 0,"[""P1 play 12 P1 Siege 0"",""P1 target 35"",""P1 finish-targets""]",2359.953,0,2360.936,1961.048,398.906
+3,4271,P2,1,impossible,shared,1,2,2,1439,0,0,1,P2 play 30 P2 Ranged 2,"[""P2 play 30 P2 Ranged 2"",""P2 target 33"",""P2 finish-targets""]",2968.43,0,2969.091,2810.774,157.656
+3,4271,P2,1,impossible,stock,1,2,2,2048,0,0,0,P2 play 30 P2 Ranged 2,"[""P2 play 30 P2 Ranged 2"",""P2 target 55"",""P2 finish-targets""]",3678.87,0,3679.463,2745.416,933.454
+5,2731,P1,2,impossible,stock,1,1,1,1060,0,0,0,P1 pass,"[""P1 pass""]",949.859,0,950.089,949.859,0
+5,2731,P1,2,impossible,shared,1,1,1,960,0,0,0,P1 pass,"[""P1 pass""]",914.949,0,915.149,914.949,0
+6,4271,P1,2,impossible,shared,1,4,3,3201,0,0,3,P1 play 14 P1 Melee 0,"[""P1 play 14 P1 Melee 0"",""P1 choose 1000"",""P1 choose 1000"",""P1 play 5 P1 Melee 1""]",2285.894,149.156,2437.24,938.554,1347.34
+6,4271,P1,2,impossible,stock,1,4,3,3400,0,0,0,P1 play 14 P1 Melee 0,"[""P1 play 14 P1 Melee 0"",""P1 choose 1000"",""P1 choose 1000"",""P1 play 5 P1 Melee 1""]",2244.722,3340.597,5587.37,931.508,1313.214
+7,1729,P1,3,impossible,stock,1,3,2,3740,0,0,0,P1 play 22 P1 Melee 0,"[""P1 play 22 P1 Melee 0"",""P1 choose 1002"",""P1 target 22"",""P1 finish-targets""]",2144.519,1325.244,3471.096,1820.258,324.261
+7,1729,P1,3,impossible,shared,1,3,2,3984,0,0,2,P1 play 22 P1 Melee 0,"[""P1 play 22 P1 Melee 0"",""P1 choose 1002"",""P1 target 22"",""P1 finish-targets""]",2287.087,149.144,2437.675,1849.61,437.478
+9,4271,P2,3,impossible,shared,1,7,7,2373,0,0,6,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Melee 0"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Siege 6"",""P2 target 17"",""P2 finish-targets""]",3400.27,0,3402.014,926.44,2473.83
+9,4271,P2,3,impossible,stock,1,7,7,3740,0,0,0,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Melee 0"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Siege 6"",""P2 target 17"",""P2 finish-targets""]",4994.895,2337.395,7335.822,1018.661,3976.234
+10,1729,P1,2,impossible,stock,1,6,6,8204,0,0,0,P1 play 13 P1 Siege 1,"[""P1 play 13 P1 Siege 1"",""P1 choose 1000"",""P1 play 1 P1 Siege 0"",""P1 choose 1002"",""P1 play 23 P1 Melee 2"",""P1 target 30"",""P1 finish-targets""]",9304.648,0,9311.977,1172.343,8132.305
+10,1729,P1,2,impossible,shared,1,6,6,2800,0,0,5,P1 play 13 P1 Siege 1,"[""P1 play 13 P1 Siege 1"",""P1 choose 1000"",""P1 play 1 P1 Siege 2"",""P1 choose 1002"",""P1 play 23 P1 Melee 0"",""P1 target 30"",""P1 finish-targets""]",3330.168,0,3334.113,1079.433,2250.735
+12,4271,P2,3,impossible,shared,1,2,2,1795,0,0,1,P2 play 34 P2 Siege 5,"[""P2 play 34 P2 Siege 5"",""P2 target 44"",""P2 finish-targets""]",1700.165,0,1707.031,954.788,745.376
+12,4271,P2,3,impossible,stock,1,2,2,1100,0,0,0,P2 play 34 P2 Siege 5,"[""P2 play 34 P2 Siege 5"",""P2 target 58"",""P2 finish-targets""]",1281.583,1239.303,2521.943,928.076,353.507
+1,1729,P1,1,easy,repeat-stock,1,2,2,293,0,0,0,P1 play 5 P2 Melee 0,"[""P1 play 5 P2 Melee 0"",""P1 choose 1000""]",869.354,1504.275,2375.249,869.297,0.057
+9,4271,P2,3,easy,repeat-stock,1,3,2,510,0,0,0,P2 play 42 P2 Graveyard -3,"[""P2 play 42 P2 Graveyard -3"",""P2 choose 1000"",""P2 play 33 P2 Ranged 0""]",810.869,3029.443,3841.585,430.651,380.218
+1,1729,P1,1,normal,repeat-stock,1,2,2,599,0,0,0,P1 play 12 P1 Ranged 0,"[""P1 play 12 P1 Ranged 0"",""P1 target 35"",""P1 finish-targets""]",1040.099,1334.787,2379.259,786.323,253.775
+9,4271,P2,3,normal,repeat-stock,1,7,7,1555,0,0,0,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Siege 2"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Siege 6"",""P2 target 17"",""P2 finish-targets""]",2182.888,5142.796,7329.63,671.441,1511.447
+1,1729,P1,1,hard,repeat-stock,1,2,2,1465,0,0,0,P1 play 12 P1 Ranged 0,"[""P1 play 12 P1 Ranged 0"",""P1 target 35"",""P1 finish-targets""]",2494.963,245.133,2741.157,1833.845,661.119
+9,4271,P2,3,hard,repeat-stock,1,7,7,2700,0,0,0,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Melee 0"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Siege 6"",""P2 target 17"",""P2 finish-targets""]",3514.198,3810.211,7328.402,638.533,2875.664
+1,1729,P1,1,impossible,repeat-stock,1,2,2,1836,0,0,0,P1 play 12 P1 Siege 0,"[""P1 play 12 P1 Siege 0"",""P1 target 35"",""P1 finish-targets""]",3012.318,2.09,3015.03,2108.15,904.168
+9,4271,P2,3,impossible,repeat-stock,1,7,7,3780,0,0,0,P2 play 43 P2 Siege 4,"[""P2 play 43 P2 Siege 4"",""P2 choose 1001"",""P2 play 50 P1 Melee 0"",""P2 play 46 P2 Siege 5"",""P2 choose 1000"",""P2 play 7 P2 Siege 6"",""P2 target 17"",""P2 finish-targets""]",4909.757,2415.757,7340.22,918.773,3990.984
