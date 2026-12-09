@@ -54,8 +54,8 @@ class GraphicsTests(unittest.TestCase):
                     with graphics.session_environment(ai, "dxmt", None, env) as dxmt:
                         temporary = Path(dxmt["GWENT_SESSION_PROGRAM"])
                         self.assertTrue(temporary.exists())
-                        self.assertIn("DYLD_LIBRARY_PATH", temporary.read_text())
-                        self.assertNotIn("DYLD_LIBRARY_PATH", dxmt)
+                        self.assertIn("DYLD_FALLBACK_LIBRARY_PATH", temporary.read_text())
+                        self.assertNotIn("DYLD_FALLBACK_LIBRARY_PATH", dxmt)
                         self.assertEqual(dxmt["GWENT_WINE_ROOT"], str(ai / "isolated"))
                         raise RuntimeError("Wine failed")
                 self.assertFalse(temporary.exists())

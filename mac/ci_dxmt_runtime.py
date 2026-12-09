@@ -65,7 +65,7 @@ def test_session(ai, implementation, env, smoke, expected_failure=False):
 
 def check_mach_dependencies(wine):
     env = graphics.wine_library_environment(wine)
-    library_dirs = [Path(folder) for folder in env["DYLD_LIBRARY_PATH"].split(os.pathsep)]
+    library_dirs = [Path(folder) for folder in env["DYLD_FALLBACK_LIBRARY_PATH"].split(os.pathsep)]
     unix = library_dirs[-1]
     pending = [wine / "bin/wine", wine / "bin/wineserver", *unix.glob("*.so")]
     inspected = set()

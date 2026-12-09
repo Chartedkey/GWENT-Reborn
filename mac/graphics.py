@@ -168,8 +168,10 @@ def prepare_frameworks(wine, cache, fetch, env):
 def wine_library_environment(wine):
     frameworks = wine / "Frameworks"
     gstreamer = frameworks / GSTREAMER
+    # Resolve Wine’s missing @rpath dependencies after system install names.
+    # An override path would shadow macOS libiconv in system frameworks.
     return {
-        "DYLD_LIBRARY_PATH": os.pathsep.join(map(str, (
+        "DYLD_FALLBACK_LIBRARY_PATH": os.pathsep.join(map(str, (
             frameworks, gstreamer / "lib", wine / "lib/wine/x86_64-unix",
         ))),
         "GST_PLUGIN_SYSTEM_PATH_1_0": str(gstreamer / "lib/gstreamer-1.0"),
