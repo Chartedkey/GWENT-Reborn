@@ -16,6 +16,7 @@ def session(args, env):
         env.update(
             WINEDLLOVERRIDES="version=n,b;mscoree=n,b;" + ",".join(DXVK_DLLS) + "=n",
         )
+        wine_log = (LOG_DIR / "wine-setup.log").open("w")
         env["WINEDLLOVERRIDES"] = game_overrides
         # Proton installs these native DXVK DLLs when it manages a prefix.
         for arch in DXVK_DIR:
@@ -32,6 +33,7 @@ class GraphicsTests(unittest.TestCase):
         rendered = graphics.dxmt_session(SOURCE)
         ast.parse(rendered)
         self.assertIn('if args.smoke else RUNTIME / "wine-dxmt"', rendered)
+        self.assertIn("env.update(REBORN_DXMT_LIBRARIES)", rendered)
         self.assertIn("d3d11,dxgi,d3d10core,winemetal=b", rendered)
         self.assertIn('pending.replace(system32 / "winemetal.dll")', rendered)
         self.assertNotIn("DXVK_DIR", rendered)
@@ -52,6 +54,8 @@ class GraphicsTests(unittest.TestCase):
                     with graphics.session_environment(ai, "dxmt", None, env) as dxmt:
                         temporary = Path(dxmt["GWENT_SESSION_PROGRAM"])
                         self.assertTrue(temporary.exists())
+                        self.assertIn("DYLD_LIBRARY_PATH", temporary.read_text())
+                        self.assertNotIn("DYLD_LIBRARY_PATH", dxmt)
                         self.assertEqual(dxmt["GWENT_WINE_ROOT"], str(ai / "isolated"))
                         raise RuntimeError("Wine failed")
                 self.assertFalse(temporary.exists())

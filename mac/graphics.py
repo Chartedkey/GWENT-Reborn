@@ -17,6 +17,12 @@ DXMT = ("https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.g
         "476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3")
 WINE = ("https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir11.0_1.tar.xz",
         "67e29fb3d74f363af39c69ba11f9b13a79812c5db07cf4748672658e4a200a0e")
+TEMPLATE = ("https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.26.tar.xz",
+            "547ae98121ca80ce1c259eff44c4365d62c915ac47d5453e9480ef1f3f51eb9f")
+FRAMEWORK_ROOT = "Template-1.0.26.app/Contents/Frameworks"
+GSTREAMER = "GStreamer.framework/Versions/1.0"
+# This digest covers the selected regular files and relative symlinks.
+FRAMEWORK_DIGEST = "f6a288b66dff87aef16661edae33a541a06cd5e1841088bff097920fadea41c3"
 # Pin the matching x86-64 PE/Unix pieces. DXMT v0.81 ships Wine builtin
 # DLLs. Override them as builtin and leave the DXVK prefix untouched.
 MODULES = {
@@ -104,13 +110,82 @@ def install_modules(archive_path, wine):
             pending.replace(target)
 
 
+def framework_digest(frameworks):
+    check = hashlib.sha256()
+    for path in sorted(frameworks.rglob("*"), key=lambda item: item.relative_to(frameworks).as_posix()):
+        name = path.relative_to(frameworks).as_posix().encode()
+        if path.is_symlink():
+            if not path.resolve(strict=True).is_relative_to(frameworks.resolve()):
+                raise ValueError(f"Недопустимая ссылка в библиотеках DXMT. {path.name}")
+            content = b"L" + os.readlink(path).encode()
+        elif path.is_file():
+            with path.open("rb") as stream:
+                content = b"F" + hashlib.file_digest(stream, "sha256").digest()
+        elif path.is_dir():
+            continue
+        else:
+            raise ValueError(f"Недопустимый файл в библиотеках DXMT. {path.name}")
+        check.update(name + b"\0" + content + b"\0")
+    return check.hexdigest()
+
+
+def extract_frameworks(archive_path, destination):
+    with tarfile.open(archive_path, "r:xz") as archive:
+        members = []
+        prefix = FRAMEWORK_ROOT + "/"
+        for member in archive:
+            if not member.name.startswith(prefix):
+                continue
+            relative = member.name[len(prefix):]
+            path = Path(relative)
+            if (not path.parts or path.is_absolute() or ".." in path.parts or member.islnk()):
+                raise ValueError("Пакет библиотек DXMT содержит недопустимый путь.")
+            if (len(path.parts) == 1 and path.suffix == ".dylib") or path.parts[0] == "GStreamer.framework":
+                members.append(member.replace(name=relative))
+        if not members or len(members) > 16000 or sum(item.size for item in members) > 1024**3:
+            raise ValueError("Недопустимый размер пакета библиотек DXMT.")
+        archive.extractall(destination, members=members, filter="data")
+
+
+def prepare_frameworks(wine, cache, fetch, env):
+    destination = wine / "Frameworks"
+    if destination.exists() or destination.is_symlink():
+        if destination.is_symlink() or framework_digest(destination) != FRAMEWORK_DIGEST:
+            raise ValueError("Нарушена целостность локальных библиотек DXMT.")
+        return
+    print("DXMT. Подготовка локальных динамических библиотек Wine…", flush=True)
+    cache.mkdir(parents=True, mode=0o700, exist_ok=True)
+    archive = cache / "Template-1.0.26.tar.xz"
+    fetch(*TEMPLATE, archive, env)
+    with tempfile.TemporaryDirectory(prefix=".reborn-frameworks-", dir=wine) as staging:
+        frameworks = Path(staging) / "Frameworks"
+        extract_frameworks(archive, frameworks)
+        if framework_digest(frameworks) != FRAMEWORK_DIGEST:
+            raise ValueError("Контрольная сумма библиотек DXMT не совпала.")
+        frameworks.rename(destination)
+
+
+def wine_library_environment(wine):
+    frameworks = wine / "Frameworks"
+    gstreamer = frameworks / GSTREAMER
+    return {
+        "DYLD_LIBRARY_PATH": os.pathsep.join(map(str, (
+            frameworks, gstreamer / "lib", wine / "lib/wine/x86_64-unix",
+        ))),
+        "GST_PLUGIN_SYSTEM_PATH_1_0": str(gstreamer / "lib/gstreamer-1.0"),
+        "GST_PLUGIN_PATH_1_0": "",
+        "GST_PLUGIN_SCANNER_1_0": str(gstreamer / "libexec/gstreamer-1.0/gst-plugin-scanner"),
+    }
+
+
 def prepare_dxmt(ai, fetch, env):
     local = ai / ".local"
     destination = local / "wine-dxmt-0.81"
+    cache = local / "downloads"
     if destination.exists():
         verify_tree(destination)
+        prepare_frameworks(destination, cache, fetch, env)
         return destination
-    cache = local / "downloads"
     cache.mkdir(parents=True, mode=0o700, exist_ok=True)
     wine_archive = cache / "WS12WineSikarugir11.0_1.tar.xz"
     dxmt_archive = cache / "dxmt-v0.81.tar.gz"
@@ -124,6 +199,7 @@ def prepare_dxmt(ai, fetch, env):
         wine = staging / "wswine.bundle"
         install_modules(dxmt_archive, wine)
         verify_tree(wine)
+        prepare_frameworks(wine, cache, fetch, env)
         wine.rename(destination)
     return destination
 
@@ -147,6 +223,11 @@ def dxmt_session(source):
             shutil.copyfile(WINE_ROOT / "lib/wine/x86_64-windows/winemetal.dll", pending)
             pending.replace(system32 / "winemetal.dll")
 ''')
+    # Apply the loader environment inside the Python session. Protected system
+    # executables in run-local.sh can strip DYLD_* while starting the session.
+    text = overlay.replace_once(text, '        wine_log = (LOG_DIR / "wine-setup.log").open("w")',
+                                '        env.update(REBORN_DXMT_LIBRARIES)\n'
+                                '        wine_log = (LOG_DIR / "wine-setup.log").open("w")')
     start = text.index("        # Proton installs these native DXVK DLLs")
     end = text.index("        if MACOS:", start)
     # wineboot populates builtin DXMT DLLs from the dedicated Wine tree.
@@ -181,6 +262,7 @@ def session_environment(ai, renderer, fetch, env):
     # and rollback. The temporary file is next to it for upstream imports.
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".reborn-dxmt-",
                                      suffix=".py", dir=scripts) as replacement:
+        replacement.write("REBORN_DXMT_LIBRARIES = " + repr(wine_library_environment(wine)) + "\n")
         replacement.write(dxmt_session(source))
         replacement.flush()
         yield env | {

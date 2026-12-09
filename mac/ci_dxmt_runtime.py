@@ -1,0 +1,107 @@
+"""Run the launcher's Wine setup on macOS without the original game."""
+import importlib.util
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import graphics
+import overlay
+import prototype
+
+
+def install_fixture(root, shim):
+    ai = root / "gwent-ai"
+    download = root / "gwent-ai-v0.5.0.zip"
+    env = prototype.launch_env()
+    prototype.fetch(*prototype.AI, download, env)
+    prototype.safe_extract(download, root)
+    launcher = ai / "scripts/run-local.sh"
+    launcher.write_text(overlay.configure_launcher(launcher.read_text()))
+    script = ai / "scripts/local_session.py"
+    source = overlay.configure_session(script.read_text())
+    # Use the actual Wine block and cleanup, with no protected client assets.
+    start = source.index('    nginx_root = RUNTIME / ("nginx-smoke"')
+    end = source.index('        wine = str(wine_binary(', start)
+    source = source[:start] + "    try:\n" + source[end:]
+    source = overlay.replace_once(source, '        wine_command("wineboot", "-u")',
+                                  '''        wine_command("wineboot", "-u")
+        assert (prefix / "system.reg").is_file()
+        assert (prefix / "drive_c/windows/system32/kernel32.dll").is_file()
+        wine_command("cmd", "/c", "echo REBORN_DXMT_PREFIX_READY")
+        print("PASS: wineserver --persistent and wineboot through run-local.sh", flush=True)
+        return''')
+    script.write_text(source)
+    (root / "client").mkdir()
+    (ai / ".runtime/home").mkdir(parents=True)
+    (ai / ".venv/bin").mkdir(parents=True)
+    (ai / ".venv/bin/python").symlink_to(sys.executable)
+    (ai / "dist").mkdir(exist_ok=True)
+    shutil.copyfile(shim, ai / "dist/session_net.dylib")
+    return ai
+
+
+def test_session(ai, implementation, env, smoke, expected_failure=False):
+    with implementation.session_environment(ai, "dxmt", prototype.fetch, env) as launch:
+        result = subprocess.run(
+            ["/bin/bash", ai / "scripts/run-local.sh", *(["--smoke"] if smoke else ["--windowed"])],
+            cwd=ai, env=launch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=160,
+        )
+    log = ai / ".runtime" / ("logs-smoke" if smoke else "logs") / "wine-setup.log"
+    details = log.read_text(errors="replace") if log.exists() else ""
+    if expected_failure:
+        assert result.returncode and "libinotify.0.dylib" in details, result.stdout + details[-6000:]
+        assert "SIGABRT" in result.stdout, result.stdout
+        print("PASS: 0.1.2 reproduces the missing libinotify and SIGABRT", flush=True)
+    else:
+        assert not result.returncode, result.stdout + details[-6000:]
+        assert "REBORN_DXMT_PREFIX_READY" in details, details[-6000:]
+        print(result.stdout.strip(), flush=True)
+
+
+def check_mach_dependencies(wine):
+    env = graphics.wine_library_environment(wine)
+    library_dirs = [Path(folder) for folder in env["DYLD_LIBRARY_PATH"].split(os.pathsep)]
+    unix = library_dirs[-1]
+    binaries = [wine / "bin/wine", wine / "bin/wineserver", *unix.glob("*.so")]
+    for binary in binaries:
+        loads = subprocess.check_output(["otool", "-arch", "x86_64", "-L", binary], text=True)
+        for row in loads.splitlines()[1:]:
+            name = row.strip().split(" (compatibility version", 1)[0]
+            if name.startswith("@rpath/"):
+                assert any((folder / name.removeprefix("@rpath/")).is_file() for folder in library_dirs), (binary, name)
+    print("PASS: all direct @rpath imports of Wine and DXMT in the installed tree are present")
+
+
+def main():
+    old, shim = map(Path, sys.argv[1:])
+    spec = importlib.util.spec_from_file_location("graphics_012", old)
+    legacy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(legacy)
+    with tempfile.TemporaryDirectory(prefix="DXMT проверка ", dir=os.environ["RUNNER_TEMP"]) as folder:
+        root = Path(folder).resolve()
+        ai = install_fixture(root, shim)
+        env = prototype.launch_env()
+        installed = legacy.prepare_dxmt(ai, prototype.fetch, env)
+        assert not (installed / "Frameworks").exists()
+        original_server = prototype.digest(installed / "bin/wineserver")
+        test_session(ai, legacy, env, True, expected_failure=True)
+        test_session(ai, graphics, env, True)
+        test_session(ai, graphics, env, False)
+        assert not (ai / ".runtime/wine").exists()
+        assert (ai / ".runtime/wine-dxmt/system.reg").is_file()
+        assert prototype.digest(installed / "bin/wineserver") == original_server
+        check_mach_dependencies(installed)
+
+        def no_download(*args):
+            raise AssertionError("Repaired DXMT must be usable offline")
+
+        assert graphics.prepare_dxmt(ai, no_download, env) == installed
+        print("PASS: existing 0.1.2 runtime repaired in place and reused offline", flush=True)
+
+
+if __name__ == "__main__":
+    main()
