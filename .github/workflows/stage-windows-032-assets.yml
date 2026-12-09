@@ -60,11 +60,22 @@ jobs:
             (cd "$version" && sha256sum --strict --check ../verified.sha256 && sha256sum --strict --check GWENT-Reborn-Windows-x64.zip.sha256)
             count="$(($(wc -l < verified.sha256)+1))"
             test "$(find "$version" -type f | wc -l)" -eq "$count"
-            gh release upload "$tag" "$version/GWENT-Reborn-Windows-x64.zip" "$version/GWENT-Reborn-Windows-x64.zip.sha256" "$version"/update/*
-            gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" --jq ".[][] | select(.tag_name==\"$tag\" and .draft and (.prerelease|not)) | .assets[]" > assets.jsonl
-            test "$(wc -l < assets.jsonl)" -eq "$count"
+            release_id="$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" | jq -er --arg tag "$tag" '[.[][] | select(.tag_name==$tag and .draft and (.prerelease|not))] | if length==1 then .[0].id else error("Expected one ordinary draft") end')"
+            (cd "$version" && sha256sum GWENT-Reborn-Windows-x64.zip.sha256) >> verified.sha256
+            gh api "repos/$GH_REPO/releases/$release_id/assets?per_page=100" > assets.json
+            files=()
             while read -r hash path; do
-              jq -es --arg name "${path##*/}" --arg sha "sha256:$hash" 'any(.[]; .name==$name and .digest==$sha)' assets.jsonl >/dev/null
+              name="${path##*/}"
+              old="$(jq -er --arg name "$name" '[.[] | select(.name==$name)] | if length==0 then "" elif length==1 and .[0].state=="uploaded" then .[0].digest else error("Unexpected draft asset state") end' assets.json)"
+              if [[ -z "$old" ]]; then files+=("$version/$path")
+              else test "$old" = "sha256:$hash"
+              fi
+            done < verified.sha256
+            if (("${#files[@]}" > 0)); then gh release upload "$tag" "${files[@]}"; fi
+            gh api "repos/$GH_REPO/releases/$release_id/assets?per_page=100" > assets.json
+            test "$(jq 'length' assets.json)" -eq "$count"
+            while read -r hash path; do
+              jq -e --arg name "${path##*/}" --arg sha "sha256:$hash" 'any(.[]; .name==$name and .digest==$sha and .state=="uploaded")' assets.json >/dev/null
             done < verified.sha256
             echo "DRAFT_ASSETS_VERIFIED $tag $count"
           done
