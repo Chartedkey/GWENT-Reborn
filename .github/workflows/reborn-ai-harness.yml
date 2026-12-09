@@ -1,0 +1,32 @@
+name: Headless AI harness
+
+on:
+  push:
+    branches:
+      - feat/005-windows-launcher
+    paths:
+      - tools/ai-harness/**
+      - data/deck-library/**
+      - .github/workflows/reborn-ai-harness.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    name: Harness tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -B -m unittest discover -s tools/ai-harness -v

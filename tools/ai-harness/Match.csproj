@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TieredCompilation>false</TieredCompilation>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="GwentHost.Core" HintPath="$(HostDir)/GwentHost.Core.dll" Private="false" />
+    <Reference Include="GwentAI" HintPath="$(HostDir)/GwentAI.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(HostDir)/0Harmony.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(ClientDir)/Gwent_Data/Managed/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="RedLogger" HintPath="$(ClientDir)/Gwent_Data/Managed/RedLogger.dll" Private="false" />
+    <Reference Include="RedTools" HintPath="$(ClientDir)/Gwent_Data/Managed/RedTools.dll" Private="false" />
+  </ItemGroup>
+</Project>
