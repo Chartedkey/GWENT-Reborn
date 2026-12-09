@@ -15,8 +15,15 @@ private struct GameOptions {
     }
 
     static func workerIndex(_ defaults: UserDefaults) -> Int {
-        let saved = defaults.object(forKey: "workers") as? Int ?? 1
-        return workerModes.firstIndex(of: saved) ?? 0
+        if let saved = defaults.object(forKey: "workerMode") as? Int,
+           let index = workerModes.firstIndex(of: saved) { return index }
+        return defaults.integer(forKey: "workers") == 2 ? 1 : 0
+    }
+
+    static func saveWorkerMode(_ mode: Int, defaults: UserDefaults) {
+        defaults.set(mode, forKey: "workerMode")
+        // The older launcher understands only 1 and 2, and writes this key on play.
+        if mode == 1 || mode == 2 { defaults.set(mode, forKey: "workers") }
     }
 
     static func automaticWorkers(cores: Int, bytes: UInt64) -> Int {
@@ -336,7 +343,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func rememberOptions() {
         let defaults = UserDefaults.standard
         defaults.set(difficulty.indexOfSelectedItem, forKey: "tier")
-        defaults.set(GameOptions.workerModes[workers.indexOfSelectedItem], forKey: "workers")
+        GameOptions.saveWorkerMode(GameOptions.workerModes[workers.indexOfSelectedItem], defaults: defaults)
         defaults.set(graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk", forKey: "graphics")
         defaults.set(language.indexOfSelectedItem == 0 ? "ru" : "en", forKey: "language")
         defaults.set(GameOptions.speeds[speed.indexOfSelectedItem], forKey: "speed")
@@ -456,7 +463,9 @@ if CommandLine.arguments.contains("--reborn-ci-settings") {
     guard GameOptions.workerIndex(before) == 0 else { exit(1) }
     before.set(2, forKey: "workers")
     guard GameOptions.workerIndex(before) == 1 else { exit(1) }
-    before.set(0, forKey: "workers")
+    GameOptions.saveWorkerMode(0, defaults: before)
+    guard before.integer(forKey: "workers") == 2 else { exit(1) }
+    before.set(1, forKey: "workers") // A game was launched after rolling back to 0.1.4.
     before.set("balanced", forKey: "speed")
     before.set("fast", forKey: "pace")
     before.set("maximized", forKey: "display")
