@@ -224,7 +224,7 @@ def main():
             deck = read_deck(ROOT, decks[args.deck_id])
             technical = validate_legality(deck, cards)
             require(technical["status"] == "valid", f"Cannot export a deck with legality {technical['status']}")
-            print(json.dumps(to_deckspec(deck), ensure_ascii=False, indent=2))
+            print(json.dumps(to_deckspec(deck), indent=2))
             return 0
         results = []
         for deck_id, entry in decks.items():
