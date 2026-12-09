@@ -87,12 +87,24 @@
     "MetaDeckPresets": [
       "open7-53714",
       "open7-53726",
-      "open7-53718"
+      "open7-53718",
+      "open7-53725",
+      "snapshot3-monsters-nekker-consume",
+      "snapshot3-nilfgaard-spies",
+      "snapshot3-northernrealms-foltest-40",
+      "snapshot3-scoiatael-dwarfs",
+      "snapshot3-skellige-veterans"
     ],
     "HistoricalMetaDecks": [
       "open7-53714",
       "open7-53726",
-      "open7-53718"
+      "open7-53718",
+      "open7-53725",
+      "snapshot3-monsters-nekker-consume",
+      "snapshot3-nilfgaard-spies",
+      "snapshot3-northernrealms-foltest-40",
+      "snapshot3-scoiatael-dwarfs",
+      "snapshot3-skellige-veterans"
     ],
     "AIStressTestDecks": [
       "open7-53714",
@@ -203,7 +215,193 @@
         "silver": 6,
         "gold": 4
       }
+    },
+    {
+      "deck_id": "open7-53725",
+      "archetype_id": "nilfgaard-alchemy",
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/open7/gwentdb-53725-kacper322-s-nilfgaard-gwent-open-7.json",
+      "ordered_sha256": "ad73ecc82b908b81f7faf6cedcd402358e0f9b2fe78a6ff33107682722de77d5",
+      "source": {
+        "provider": "GwentDB",
+        "id": 53725,
+        "player": "kacper322",
+        "upstream_path": "data/decks/roster/gwentdb-53725-kacper322-s-nilfgaard-gwent-open-7.json",
+        "sha256": "8e5c92cf16db742be40a69d2c57484357bd28a9f80b4fb42288200dd4ed9acb4"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "https://web.archive.org/web/20190113150715/https://www.gwentdb.com/decks/53725-kacper322s-nilfgaard-gwent-open-7",
+        "snapshot_sha256": "72b0828be84959e7eb08cc42ea399f4fd1b61c72e9f3c5efe1a830d7429fc243",
+        "patch_label": "Swap Update",
+        "source_date": "2018-10-13",
+        "same_name_alternatives": [
+          [
+            113310,
+            201708
+          ]
+        ],
+        "deckspec_sha256": "77126f33203d0a8595023e52f069bca27e3c8d303ae2f69dffb90a1ac5c069d5"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 27,
+        "gold": 4,
+        "silver": 6,
+        "bronze": 17
+      }
+    },
+    {
+      "deck_id": "snapshot3-monsters-nekker-consume",
+      "archetype_id": "consume-nekkers",
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/snapshot3/snapshot3-monsters-nekker-consume.json",
+      "ordered_sha256": "cc22a6d0eb64fa2f6c293158e8c81d12f6b98630eb87f3561f2879e2ee75a015",
+      "source": {
+        "provider": "Team Aretuza / Team Nova",
+        "id": "snapshot3-monsters-nekker-consume",
+        "upstream_path": "data/decks/roster/snapshot3-monsters-nekker-consume.json",
+        "sha256": "245ee2222ea3872102e7abc0e89a8e03ef736102873c9f59f60706d14b109a89"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "http://web.archive.org/web/20180820172642/http://teamaretuza.com/meta-snapshot/",
+        "snapshot_sha256": "63b7ed5f75dce9a7c7a8b632daedfb2924740fa48e7db9e490fa5ff8b177569a",
+        "patch_label": "0.9.24.3.432",
+        "source_date": "2018-07-27",
+        "same_name_alternatives": [],
+        "deckspec_sha256": "cc88bb4b6c9a110aabf8bcf39ed5f1cc56bbb6e613c8b51695650bf0b57352e4"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 25,
+        "gold": 4,
+        "silver": 6,
+        "bronze": 15
+      }
+    },
+    {
+      "deck_id": "snapshot3-nilfgaard-spies",
+      "archetype_id": "emhyr-spies",
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/snapshot3/snapshot3-nilfgaard-spies.json",
+      "ordered_sha256": "10d9444b8d7f1bf34b1757149218c0d0cb1f91f94cfbd60cb7063e57087baf45",
+      "source": {
+        "provider": "Team Aretuza / Team Nova",
+        "id": "snapshot3-nilfgaard-spies",
+        "upstream_path": "data/decks/roster/snapshot3-nilfgaard-spies.json",
+        "sha256": "cfd439964389bd8f9e36ccb8242a9f5dd135572a22b97548f56c2b9279a9c834"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "http://web.archive.org/web/20180820172642/http://teamaretuza.com/meta-snapshot/",
+        "snapshot_sha256": "63b7ed5f75dce9a7c7a8b632daedfb2924740fa48e7db9e490fa5ff8b177569a",
+        "patch_label": "0.9.24.3.432",
+        "source_date": "2018-07-27",
+        "same_name_alternatives": [],
+        "deckspec_sha256": "80d59bed4add3824fb0fd566884f82b61d69ccd8af39156493f05ec870b6138e"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 25,
+        "gold": 4,
+        "silver": 6,
+        "bronze": 15
+      }
+    },
+    {
+      "deck_id": "snapshot3-northernrealms-foltest-40",
+      "archetype_id": "40-card-foltest",
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/snapshot3/snapshot3-northernrealms-foltest-40.json",
+      "ordered_sha256": "d8ee655ef5d8fd71b104b2c00e51335d1100f73d58b9b8af9baddafe7bd6cf3e",
+      "source": {
+        "provider": "Team Aretuza / Team Nova",
+        "id": "snapshot3-northernrealms-foltest-40",
+        "upstream_path": "data/decks/roster/snapshot3-northernrealms-foltest-40.json",
+        "sha256": "ae9049a273943148a08278522fb13302c260f0a7b91663d4f076fb51750306db"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "http://web.archive.org/web/20180820172642/http://teamaretuza.com/meta-snapshot/",
+        "snapshot_sha256": "63b7ed5f75dce9a7c7a8b632daedfb2924740fa48e7db9e490fa5ff8b177569a",
+        "patch_label": "0.9.24.3.432",
+        "source_date": "2018-07-27",
+        "same_name_alternatives": [],
+        "deckspec_sha256": "4c75b23a3db64f57112d8bc066a9af8812907d2cf8198bac403095a6165274e6"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 40,
+        "gold": 4,
+        "silver": 6,
+        "bronze": 30
+      }
+    },
+    {
+      "deck_id": "snapshot3-scoiatael-dwarfs",
+      "archetype_id": "scoiatael-dwarves",
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/snapshot3/snapshot3-scoiatael-dwarfs.json",
+      "ordered_sha256": "c7c56900a1dd15ecaa01c800da62b3eaca6bcffb6987786a289e20106cca8c2a",
+      "source": {
+        "provider": "Team Aretuza / Team Nova",
+        "id": "snapshot3-scoiatael-dwarfs",
+        "upstream_path": "data/decks/roster/snapshot3-scoiatael-dwarfs.json",
+        "sha256": "4252bdc4ddbfe08b6f87da0ff9bcec8407acd051e45f9b13e70df8bd039e4185"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "http://web.archive.org/web/20180820172642/http://teamaretuza.com/meta-snapshot/",
+        "snapshot_sha256": "63b7ed5f75dce9a7c7a8b632daedfb2924740fa48e7db9e490fa5ff8b177569a",
+        "patch_label": "0.9.24.3.432",
+        "source_date": "2018-07-27",
+        "same_name_alternatives": [],
+        "deckspec_sha256": "bf4e7b063b3c485d56fa7ba0fe20f68b425d04b135e5906d751231ecdbc7e402"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 25,
+        "gold": 4,
+        "silver": 6,
+        "bronze": 15
+      }
+    },
+    {
+      "deck_id": "snapshot3-skellige-veterans",
+      "archetype_id": "veterans",
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/snapshot3/snapshot3-skellige-veterans.json",
+      "ordered_sha256": "ec76f0443e6450ddf879a3b5ce99e69c4f4c02e4f85d40a96c9a56405e7d361c",
+      "source": {
+        "provider": "Team Aretuza / Team Nova",
+        "id": "snapshot3-skellige-veterans",
+        "upstream_path": "data/decks/roster/snapshot3-skellige-veterans.json",
+        "sha256": "a01afb6c552d17ff33ae16bbaa878f61a41ffa4faa40433e1c777608ecd9ba49"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "http://web.archive.org/web/20180820172642/http://teamaretuza.com/meta-snapshot/",
+        "snapshot_sha256": "63b7ed5f75dce9a7c7a8b632daedfb2924740fa48e7db9e490fa5ff8b177569a",
+        "patch_label": "0.9.24.3.432",
+        "source_date": "2018-07-27",
+        "same_name_alternatives": [],
+        "deckspec_sha256": "494390e2a9a25e496e103adc44915503419fff5b33a75145d9de65eabf166e25"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 25,
+        "gold": 4,
+        "silver": 6,
+        "bronze": 15
+      }
     }
   ],
-  "card_index_sha256": "c67d869af75faab81f13b2dea34a90e9694c89b789fa30a658e055cc7588574a"
+  "card_index_sha256": "35a21c6935c88a44d5b371da52e96fb68ae56c393030bceabc1c49c3497e1ed6"
 }

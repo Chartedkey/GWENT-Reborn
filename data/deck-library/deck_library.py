@@ -13,6 +13,8 @@ VERSION = "0.9.24.3.432"
 CATALOGS = {"MetaDeckPresets", "HistoricalMetaDecks", "AIStressTestDecks"}
 FACTIONS = {"Monsters", "Nilfgaard", "NorthernRealms", "Scoiatael", "Skellige"}
 TIERS = {"leader", "bronze", "silver", "gold"}
+SNAPSHOT3_PROVIDER = "Team Aretuza / Team Nova"
+SNAPSHOT3_URL = "http://web.archive.org/web/20180820172642/http://teamaretuza.com/meta-snapshot/"
 
 
 def require(condition, message):
@@ -128,16 +130,29 @@ def validate_history(entry, deck, archive_dir=None):
     history = entry.get("history")
     if not history or history.get("status") != "archive_matched":
         return {"status": "unverified"}
+    provider = entry["source"]["provider"]
     external_id = entry["source"]["id"]
     url = history["snapshot_url"]
-    if (entry["source"]["provider"] != "GwentDB" or not positive_integer(external_id)
-            or not re.fullmatch(r"https://web\.archive\.org/web/[0-9]+(?:id_)?/https://www\.gwentdb\.com/decks/"
-                                + str(external_id) + r"-[a-z0-9-]+", url)
-            or url != deck.get("source") or history["patch_label"] != "Swap Update"
-            or not is_sha(history["snapshot_sha256"]) or history["deckspec_sha256"] != deckspec_digest(deck)):
+    if (url != deck.get("source") or not is_sha(history["snapshot_sha256"])
+            or history["deckspec_sha256"] != deckspec_digest(deck)):
+        return {"status": "mismatch"}
+    source_file = Path(entry["source_file"])
+    if provider == "GwentDB":
+        if (not positive_integer(external_id) or history["patch_label"] != "Swap Update"
+                or not re.fullmatch(r"https://web\.archive\.org/web/[0-9]+(?:id_)?/https://www\.gwentdb\.com/decks/"
+                                    + str(external_id) + r"-[a-z0-9-]+", url)):
+            return {"status": "mismatch"}
+        snapshot_name = source_file.with_suffix(".html").name
+    elif provider == SNAPSHOT3_PROVIDER:
+        if (url != SNAPSHOT3_URL or history["patch_label"] != VERSION
+                or not re.fullmatch(r"snapshot3-[a-z0-9-]+", source_file.stem)
+                or external_id != source_file.stem):
+            return {"status": "mismatch"}
+        snapshot_name = "aretuza.html"
+    else:
         return {"status": "mismatch"}
     if archive_dir is not None:
-        snapshot = archive_dir / Path(entry["source_file"]).with_suffix(".html").name
+        snapshot = archive_dir / snapshot_name
         if not snapshot.is_file():
             return {"status": "unverified", "reason": "local snapshot missing"}
         if sha256(snapshot.read_bytes()) != history["snapshot_sha256"]:

@@ -9,6 +9,12 @@ import unittest
 
 import deck_library as library
 
+CONTROL_DECKS = {
+    "open7-53714": ("a748d479caa483568db3b2757a8947b274ad3fdd11aa2f99ed63d688ae844863", 200164, 26, 16),
+    "open7-53726": ("d59816ff71fc7777ff99c26fe11b60fdd70e672c6094a2f0e26f8976064feb2d", 200167, 25, 15),
+    "open7-53718": ("3390859b398e167e6511ac37ec66c3c7730520e532c364daee94632547d9b902", 200164, 25, 15),
+}
+
 
 class DeckLibraryTests(unittest.TestCase):
     def setUp(self):
@@ -17,30 +23,53 @@ class DeckLibraryTests(unittest.TestCase):
         self.deck = library.read_deck(library.ROOT, self.entry)
 
     def test_control_files_match_the_pinned_roster_and_engine_counts(self):
+        for deck_id, (checksum, leader, size, bronze) in CONTROL_DECKS.items():
+            with self.subTest(deck_id=deck_id):
+                self.assert_verified_deck(deck_id, checksum, leader, size, bronze)
+
+    def test_added_decks_match_the_pinned_roster_and_engine_counts(self):
         expected = {
-            "open7-53714": ("a748d479caa483568db3b2757a8947b274ad3fdd11aa2f99ed63d688ae844863", 200164, 26, 16),
-            "open7-53726": ("d59816ff71fc7777ff99c26fe11b60fdd70e672c6094a2f0e26f8976064feb2d", 200167, 25, 15),
-            "open7-53718": ("3390859b398e167e6511ac37ec66c3c7730520e532c364daee94632547d9b902", 200164, 25, 15),
+            "open7-53725": ("8e5c92cf16db742be40a69d2c57484357bd28a9f80b4fb42288200dd4ed9acb4", 200164, 27, 17),
+            "snapshot3-monsters-nekker-consume": (
+                "245ee2222ea3872102e7abc0e89a8e03ef736102873c9f59f60706d14b109a89", 201743, 25, 15),
+            "snapshot3-nilfgaard-spies": (
+                "cfd439964389bd8f9e36ccb8242a9f5dd135572a22b97548f56c2b9279a9c834", 200162, 25, 15),
+            "snapshot3-northernrealms-foltest-40": (
+                "ae9049a273943148a08278522fb13302c260f0a7b91663d4f076fb51750306db", 200168, 40, 30),
+            "snapshot3-scoiatael-dwarfs": (
+                "4252bdc4ddbfe08b6f87da0ff9bcec8407acd051e45f9b13e70df8bd039e4185", 200166, 25, 15),
+            "snapshot3-skellige-veterans": (
+                "a01afb6c552d17ff33ae16bbaa878f61a41ffa4faa40433e1c777608ecd9ba49", 200160, 25, 15),
         }
-        self.assertEqual(self.decks.keys(), expected.keys())
+        self.assertEqual(self.decks.keys() - CONTROL_DECKS.keys(), expected.keys())
+        factions = set()
         for deck_id, (checksum, leader, size, bronze) in expected.items():
             with self.subTest(deck_id=deck_id):
-                entry = self.decks[deck_id]
-                raw = (library.ROOT / entry["source_file"]).read_bytes()
-                self.assertEqual(library.sha256(raw), checksum)
-                deck = library.read_deck(library.ROOT, entry)
-                self.assertEqual(deck["leader"]["id"], leader)
-                self.assertEqual(library.validate_history(entry, deck)["status"], "archive_matched")
-                verdict = library.validate_legality(deck, self.cards)
-                self.assertEqual(verdict["status"], "valid")
-                self.assertEqual(verdict["counts"], dict(size=size, bronze=bronze, silver=6, gold=4))
+                deck = self.assert_verified_deck(deck_id, checksum, leader, size, bronze)
+                factions.add(deck["faction"])
+        self.assertEqual(factions, library.FACTIONS)
+
+    def assert_verified_deck(self, deck_id, checksum, leader, size, bronze):
+        entry = self.decks[deck_id]
+        raw = (library.ROOT / entry["source_file"]).read_bytes()
+        self.assertEqual(library.sha256(raw), checksum)
+        deck = library.read_deck(library.ROOT, entry)
+        self.assertEqual(deck["leader"]["id"], leader)
+        self.assertEqual(library.validate_history(entry, deck)["status"], "archive_matched")
+        verdict = library.validate_legality(deck, self.cards)
+        self.assertEqual(verdict["status"], "valid")
+        self.assertEqual(verdict["counts"], dict(size=size, bronze=bronze, silver=6, gold=4))
+        self.assertEqual(entry["engine_check"], dict(verdict["counts"], status="valid"))
+        return deck
 
     def test_catalogs_reference_one_composition_and_all_19_archetypes_exist(self):
         data = library.read_json((library.ROOT / "library.json").read_bytes())
         self.assertEqual(len(data["archetypes"]), 19)
-        self.assertEqual(len({entry["source_file"] for entry in self.decks.values()}), 3)
-        for catalog in data["catalogs"].values():
-            self.assertEqual(set(catalog), set(self.decks))
+        self.assertEqual(len({entry["source_file"] for entry in self.decks.values()}), len(self.decks))
+        catalogs = data["catalogs"]
+        self.assertEqual(set(catalogs["MetaDeckPresets"]), set(self.decks))
+        self.assertEqual(set(catalogs["HistoricalMetaDecks"]), set(self.decks))
+        self.assertEqual(catalogs["AIStressTestDecks"], list(CONTROL_DECKS))
 
     def test_deckspec_export_preserves_original_order_without_roster_metadata(self):
         for deck_id, entry in self.decks.items():
@@ -98,6 +127,21 @@ class DeckLibraryTests(unittest.TestCase):
         for reason in ("outside 25–40", "invalid leader", "card 201708", "card 200164",
                        "belongs to Nilfgaard", "maximum 3", "maximum 1", "maximum 4", "maximum 6"):
             self.assertTrue(any(reason in issue for issue in result["problems"]), reason)
+
+    def test_snapshot3_requires_the_pinned_patch_and_uses_shared_archive(self):
+        entry = copy.deepcopy(self.decks["snapshot3-northernrealms-foltest-40"])
+        deck = library.read_deck(library.ROOT, entry)
+        entry["history"]["patch_label"] = "Swap Update"
+        self.assertEqual(library.validate_history(entry, deck)["status"], "mismatch")
+        entry["history"]["patch_label"] = library.VERSION
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            self.assertEqual(library.validate_history(entry, deck, root)["status"], "unverified")
+            snapshot = root / "aretuza.html"
+            snapshot.write_bytes(b"changed archive")
+            self.assertEqual(library.validate_history(entry, deck, root)["status"], "mismatch")
+            entry["history"]["snapshot_sha256"] = library.sha256(snapshot.read_bytes())
+            self.assertEqual(library.validate_history(entry, deck, root)["status"], "archive_matched")
 
     def test_reject_unknown_catalog_reference(self):
         with tempfile.TemporaryDirectory() as work:

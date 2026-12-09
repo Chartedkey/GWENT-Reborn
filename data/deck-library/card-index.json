@@ -17,6 +17,21 @@
       "tier": "silver",
       "collectible": true
     },
+    "113201": {
+      "faction": "Neutral",
+      "tier": "silver",
+      "collectible": true
+    },
+    "113209": {
+      "faction": "Neutral",
+      "tier": "silver",
+      "collectible": true
+    },
+    "113302": {
+      "faction": "Neutral",
+      "tier": "bronze",
+      "collectible": true
+    },
     "113310": {
       "faction": "Neutral",
       "tier": "bronze",
@@ -27,9 +42,119 @@
       "tier": "bronze",
       "collectible": true
     },
+    "122101": {
+      "faction": "NorthernRealms",
+      "tier": "gold",
+      "collectible": true
+    },
+    "122102": {
+      "faction": "NorthernRealms",
+      "tier": "gold",
+      "collectible": true
+    },
+    "122103": {
+      "faction": "NorthernRealms",
+      "tier": "gold",
+      "collectible": true
+    },
+    "122207": {
+      "faction": "NorthernRealms",
+      "tier": "silver",
+      "collectible": true
+    },
+    "122211": {
+      "faction": "NorthernRealms",
+      "tier": "silver",
+      "collectible": true
+    },
+    "122301": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "122307": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "122310": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "122311": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "122313": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "122316": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "122318": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
+      "collectible": true
+    },
     "122403": {
       "faction": "Nilfgaard",
       "tier": "bronze",
+      "collectible": true
+    },
+    "123201": {
+      "faction": "NorthernRealms",
+      "tier": "silver",
+      "collectible": true
+    },
+    "131102": {
+      "faction": "Monsters",
+      "tier": "gold",
+      "collectible": true
+    },
+    "132204": {
+      "faction": "Monsters",
+      "tier": "silver",
+      "collectible": true
+    },
+    "132211": {
+      "faction": "Monsters",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "132305": {
+      "faction": "Monsters",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "132308": {
+      "faction": "Monsters",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "132406": {
+      "faction": "Monsters",
+      "tier": "silver",
+      "collectible": true
+    },
+    "133302": {
+      "faction": "Monsters",
+      "tier": "silver",
+      "collectible": true
+    },
+    "142106": {
+      "faction": "Scoiatael",
+      "tier": "gold",
+      "collectible": true
+    },
+    "142108": {
+      "faction": "Scoiatael",
+      "tier": "gold",
       "collectible": true
     },
     "142202": {
@@ -72,7 +197,17 @@
       "tier": "bronze",
       "collectible": true
     },
+    "142305": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
     "142308": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "142311": {
       "faction": "Scoiatael",
       "tier": "bronze",
       "collectible": true
@@ -80,6 +215,51 @@
     "142316": {
       "faction": "Scoiatael",
       "tier": "bronze",
+      "collectible": true
+    },
+    "152107": {
+      "faction": "Skellige",
+      "tier": "gold",
+      "collectible": true
+    },
+    "152209": {
+      "faction": "Skellige",
+      "tier": "silver",
+      "collectible": true
+    },
+    "152211": {
+      "faction": "Skellige",
+      "tier": "silver",
+      "collectible": true
+    },
+    "152214": {
+      "faction": "Skellige",
+      "tier": "silver",
+      "collectible": true
+    },
+    "152304": {
+      "faction": "Skellige",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "152310": {
+      "faction": "Skellige",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "152317": {
+      "faction": "Skellige",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "153201": {
+      "faction": "Skellige",
+      "tier": "silver",
+      "collectible": true
+    },
+    "162102": {
+      "faction": "Nilfgaard",
+      "tier": "gold",
       "collectible": true
     },
     "162104": {
@@ -117,14 +297,64 @@
       "tier": "silver",
       "collectible": true
     },
+    "162213": {
+      "faction": "Nilfgaard",
+      "tier": "silver",
+      "collectible": true
+    },
     "162304": {
       "faction": "Nilfgaard",
       "tier": "bronze",
       "collectible": true
     },
+    "162307": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "162308": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "162310": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "162314": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "200019": {
+      "faction": "Neutral",
+      "tier": "silver",
+      "collectible": true
+    },
+    "200022": {
+      "faction": "Neutral",
+      "tier": "silver",
+      "collectible": true
+    },
     "200032": {
       "faction": "Nilfgaard",
       "tier": "gold",
+      "collectible": true
+    },
+    "200033": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "200046": {
+      "faction": "Skellige",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "200049": {
+      "faction": "NorthernRealms",
+      "tier": "bronze",
       "collectible": true
     },
     "200050": {
@@ -137,13 +367,48 @@
       "tier": "gold",
       "collectible": true
     },
+    "200088": {
+      "faction": "NorthernRealms",
+      "tier": "silver",
+      "collectible": true
+    },
+    "200102": {
+      "faction": "Skellige",
+      "tier": "gold",
+      "collectible": true
+    },
+    "200118": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
     "200124": {
       "faction": "Nilfgaard",
       "tier": "bronze",
       "collectible": true
     },
+    "200144": {
+      "faction": "Skellige",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "200160": {
+      "faction": "Skellige",
+      "tier": "leader",
+      "collectible": true
+    },
+    "200162": {
+      "faction": "Nilfgaard",
+      "tier": "leader",
+      "collectible": true
+    },
     "200164": {
       "faction": "Nilfgaard",
+      "tier": "leader",
+      "collectible": true
+    },
+    "200166": {
+      "faction": "Scoiatael",
       "tier": "leader",
       "collectible": true
     },
@@ -152,14 +417,39 @@
       "tier": "leader",
       "collectible": true
     },
+    "200168": {
+      "faction": "NorthernRealms",
+      "tier": "leader",
+      "collectible": true
+    },
     "200183": {
       "faction": "Neutral",
       "tier": "gold",
       "collectible": false
     },
+    "200212": {
+      "faction": "Skellige",
+      "tier": "silver",
+      "collectible": true
+    },
+    "200221": {
+      "faction": "Monsters",
+      "tier": "gold",
+      "collectible": true
+    },
+    "200222": {
+      "faction": "Monsters",
+      "tier": "gold",
+      "collectible": true
+    },
     "200223": {
       "faction": "Neutral",
       "tier": "silver",
+      "collectible": true
+    },
+    "200225": {
+      "faction": "Neutral",
+      "tier": "gold",
       "collectible": true
     },
     "200235": {
@@ -172,8 +462,43 @@
       "tier": "gold",
       "collectible": true
     },
+    "200293": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
     "200519": {
       "faction": "Neutral",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "200520": {
+      "faction": "Scoiatael",
+      "tier": "silver",
+      "collectible": true
+    },
+    "200528": {
+      "faction": "Skellige",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "200539": {
+      "faction": "Monsters",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201559": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201579": {
+      "faction": "Neutral",
+      "tier": "gold",
+      "collectible": true
+    },
+    "201606": {
+      "faction": "Monsters",
       "tier": "bronze",
       "collectible": true
     },
@@ -182,9 +507,19 @@
       "tier": "bronze",
       "collectible": true
     },
+    "201615": {
+      "faction": "Scoiatael",
+      "tier": "gold",
+      "collectible": true
+    },
     "201617": {
       "faction": "Nilfgaard",
       "tier": "bronze",
+      "collectible": true
+    },
+    "201618": {
+      "faction": "NorthernRealms",
+      "tier": "gold",
       "collectible": true
     },
     "201619": {
@@ -202,6 +537,11 @@
       "tier": "bronze",
       "collectible": true
     },
+    "201696": {
+      "faction": "Scoiatael",
+      "tier": "silver",
+      "collectible": true
+    },
     "201697": {
       "faction": "Neutral",
       "tier": "silver",
@@ -216,6 +556,11 @@
       "faction": "Neutral",
       "tier": "bronze",
       "collectible": false
+    },
+    "201743": {
+      "faction": "Monsters",
+      "tier": "leader",
+      "collectible": true
     },
     "201773": {
       "faction": "Neutral",
