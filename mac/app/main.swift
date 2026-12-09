@@ -45,6 +45,26 @@ private struct GameOptions {
         return automaticWorkers(cores: budgetCPU, bytes: info.physicalMemory)
     }
 
+    static func workArea(frame: NSRect, visible: NSRect, primaryTop: CGFloat) -> String? {
+        let work = frame.intersection(visible)
+        guard !work.isEmpty else { return nil }
+        // AppKit points, with the primary screen's top as Wine's y=0.
+        // Leave scale selection to the actual Win32 monitor.
+        let bounds = [frame.minX, primaryTop - frame.maxY, frame.maxX, primaryTop - frame.minY]
+        let insets = [work.minX - frame.minX, frame.maxY - work.maxY,
+                      frame.maxX - work.maxX, work.minY - frame.minY]
+        return (bounds.map { Int($0.rounded()) } + insets.map { Int(ceil($0)) })
+            .map { String($0) }.joined(separator: ",")
+    }
+
+    static func currentWorkAreas() -> String {
+        let screens = NSScreen.screens
+        guard let primary = screens.first else { return "" }
+        return screens.compactMap {
+            workArea(frame: $0.frame, visible: $0.visibleFrame, primaryTop: primary.frame.maxY)
+        }.joined(separator: ";")
+    }
+
     static func launchSize(visible: NSSize, scale: CGFloat) -> (Int, Int) {
         // Wine RetinaMode uses backing pixels. Leave room for window chrome.
         (max(1, min(1280, Int(visible.width * scale))),
@@ -74,7 +94,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let python = Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3")
     private let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.5"
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.6"
     private var child: Process?
     private var availableUpdate: String?
     private var updateStatus = ""
@@ -358,18 +378,18 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let russian = language.indexOfSelectedItem == 0
         let renderer = graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk"
         let defaults = UserDefaults.standard
-        // Unity starts on the primary display. For maximization Wine obtains
-        // the work area of the actual game window instead of assuming its origin.
+        // Keep the existing Unity startup dimensions for every mode.
         let screen = NSScreen.screens.first ?? window.screen
         let (width, height) = screen.map {
             GameOptions.launchSize(visible: $0.visibleFrame.size, scale: $0.backingScaleFactor)
         } ?? (1280, 720)
         start("Проверка окружения и запуск игры…")
-        let args = ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
+        let mode = GameOptions.displays[display.indexOfSelectedItem]
+        var args = ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
                     "--renderer", renderer, "--speed", GameOptions.speeds[speed.indexOfSelectedItem],
                     "--pace", GameOptions.paces[pace.indexOfSelectedItem],
-                    "--display", GameOptions.displays[display.indexOfSelectedItem],
-                    "--width", String(width), "--height", String(height)]
+                    "--display", mode, "--width", String(width), "--height", String(height)]
+        if mode == "maximized" { args += ["--work-areas", GameOptions.currentWorkAreas()] }
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true) { code, output in
             if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
                 self.graphics.selectItem(at: 0)
@@ -456,7 +476,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
-if CommandLine.arguments.contains("--reborn-ci-settings") {
+if CommandLine.arguments.contains("--reborn-ci-work-areas") {
+    print(GameOptions.currentWorkAreas())
+} else if CommandLine.arguments.contains("--reborn-ci-settings") {
     let suite = "com.chartedkey.gwent-reborn.ci." + UUID().uuidString
     let before = UserDefaults(suiteName: suite)!
     defer { before.removePersistentDomain(forName: suite) }
@@ -479,7 +501,13 @@ if CommandLine.arguments.contains("--reborn-ci-settings") {
           GameOptions.automaticWorkers(cores: 8, bytes: 8 << 30) == 1,
           GameOptions.launchSize(visible: NSSize(width: 600, height: 340), scale: 2) == (1200, 608)
     else { exit(1) }
-    print("PASS: macOS preferences, legacy workers, automatic worker limits and Retina sizing")
+    let above = NSRect(x: -1600, y: 900, width: 1600, height: 900)
+    guard GameOptions.workArea(frame: above, visible: NSRect(x: -1520, y: 970, width: 1520, height: 806),
+                               primaryTop: 900) == "-1600,-900,0,0,80,24,0,70",
+          GameOptions.workArea(frame: above, visible: NSRect(x: -1600, y: 900, width: 1510, height: 900),
+                               primaryTop: 900) == "-1600,-900,0,0,0,0,90,0"
+    else { exit(1) }
+    print("PASS: macOS preferences, automatic workers, Retina sizing and native work area")
 } else if CommandLine.arguments.contains("--reborn-ci-smoke") {
     // Foundation and the bundle are exercised without an interactive WindowServer.
     print(Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String ?? "")

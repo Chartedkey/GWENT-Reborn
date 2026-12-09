@@ -16,7 +16,7 @@ ORIGINAL = "054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26"
 RESOURCES = Path(__file__).with_name("session-assets")
 
 
-def overrides(speed, pace, display, width, height):
+def overrides(speed, pace, display, width, height, work_areas=""):
     clock = CLOCKS[speed]
     env = {"REBORN_WINDOW_WIDTH": str(width), "REBORN_WINDOW_HEIGHT": str(height)}
     if clock:
@@ -29,6 +29,7 @@ def overrides(speed, pace, display, width, height):
         if sha(helper.read_bytes()) != bundle["window_sha256"]:
             raise ValueError("Помощник окна не прошёл проверку.")
         env["REBORN_MAC_WINDOW_HELPER"] = str(helper.resolve(strict=True))
+        env["REBORN_MAC_WORK_AREAS"] = work_areas
     return env
 
 

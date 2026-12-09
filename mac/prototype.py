@@ -178,7 +178,7 @@ def require_ready(root, ready):
 
 
 def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
-            speed="stock", pace="original", display="windowed", width=1280, height=720):
+            speed="stock", pace="original", display="windowed", width=1280, height=720, work_areas=""):
     ai = root / "gwent-ai"
     log_root = ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
@@ -192,7 +192,7 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
     if check:
         command += ["--smoke"]
     else:
-        env.update(launch_options.overrides(speed, pace, display, width, height))
+        env.update(launch_options.overrides(speed, pace, display, width, height, work_areas))
         command += ["--workers", str(workers)]
         if display != "fullscreen":
             command.append("--windowed")
@@ -346,6 +346,7 @@ def main():
     play.add_argument("--display", choices=("windowed", "maximized", "fullscreen"), default="windowed")
     play.add_argument("--width", type=int, choices=range(1, 1281), default=1280, metavar="1..1280")
     play.add_argument("--height", type=int, choices=range(1, 721), default=720, metavar="1..720")
+    play.add_argument("--work-areas", default="", help=argparse.SUPPRESS)
     play.add_argument("--renderer", choices=("dxvk", "dxmt"), default="dxvk")
     play.add_argument("--ru", action="store_true", help="use original Russian card texts for this session")
     args = parser.parse_args()
@@ -379,7 +380,7 @@ def main():
                         card_text.localized(root) if args.ru else contextlib.nullcontext()
                     ):
                         session(root, False, args.workers, "practice", args.difficulty, renderer,
-                                args.speed, args.pace, args.display, args.width, args.height)
+                                args.speed, args.pace, args.display, args.width, args.height, args.work_areas)
                     added = len(set(games.glob("*.json")) - before)
                     print(f"New match reports: {added}. Local records: {games}")
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:

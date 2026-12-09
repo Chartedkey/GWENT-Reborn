@@ -2,22 +2,30 @@
 #define UNICODE
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <wchar.h>
+
+static RECT initial;
+static ULONGLONG started;
 
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_TIMER) {
-        if (IsZoomed(window)) {
-            MONITORINFO area = { sizeof(area) };
-            RECT client;
-            POINT corner = {0, 0};
-            GetClientRect(window, &client);
-            ClientToScreen(window, &corner);
-            if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &area) ||
-                corner.x < area.rcWork.left || corner.y < area.rcWork.top ||
-                corner.x + client.right > area.rcWork.right || corner.y + client.bottom > area.rcWork.bottom)
-                PostQuitMessage(4);
-            else
-                PostQuitMessage(0);
-        } else if (GetTickCount64() - w > 8000) {
+        MONITORINFO area = { sizeof(area) };
+        RECT outer, client;
+        if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &area) ||
+            !GetWindowRect(window, &outer) || !GetClientRect(window, &client)) {
+            PostQuitMessage(4);
+            return 0;
+        }
+        // CI uses artificial Dock insets that are larger than the runner's.
+        if (!EqualRect(&initial, &outer) && outer.left >= area.rcMonitor.left + 80 &&
+            outer.right <= area.rcMonitor.right - 60 && outer.top >= area.rcMonitor.top + 27 &&
+            outer.bottom <= area.rcMonitor.bottom - 100 && !IsZoomed(window) &&
+            labs(client.right * 9 - client.bottom * 16) <= 32) {
+            if (GetTickCount64() - started > 2000) PostQuitMessage(0);
+        } else if (GetTickCount64() - started > 10000) {
+            fwprintf(stderr, L"Unexpected fixture frame %ld,%ld,%ld,%ld, client %ldx%ld\n",
+                     outer.left, outer.top, outer.right, outer.bottom, client.right, client.bottom);
             PostQuitMessage(5);
         }
         return 0;
@@ -25,7 +33,17 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w, LPARAM 
     return DefWindowProcW(window, message, w, l);
 }
 
-int wmain(void) {
+int wmain(int argc, wchar_t **argv) {
+    if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+        SetProcessDPIAware();
+    if (argc == 2 && !wcscmp(argv[1], L"--print-ci-work-area")) {
+        MONITORINFO area = { sizeof(area) };
+        POINT origin = {0, 0};
+        if (!GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &area)) return 7;
+        wprintf(L"%ld,%ld,%ld,%ld,80,27,60,100\n",
+                area.rcMonitor.left, area.rcMonitor.top, area.rcMonitor.right, area.rcMonitor.bottom);
+        return 0;
+    }
     HINSTANCE instance = GetModuleHandleW(NULL);
     WNDCLASSW type = {0};
     type.lpfnWndProc = window_proc;
@@ -34,7 +52,8 @@ int wmain(void) {
     if (!RegisterClassW(&type)) return 2;
     HWND window = CreateWindowW(type.lpszClassName, L"Reborn test window",
         WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 480, 320, NULL, NULL, instance, NULL);
-    if (!window || !SetTimer(window, (UINT_PTR)GetTickCount64(), 75, NULL)) return 3;
+    started = GetTickCount64();
+    if (!window || !GetWindowRect(window, &initial) || !SetTimer(window, 1, 75, NULL)) return 3;
     MSG message;
     int status;
     while ((status = GetMessageW(&message, NULL, 0, 0)) > 0) {

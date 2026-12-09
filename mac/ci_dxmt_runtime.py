@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -91,6 +92,16 @@ def install_fixture(root, archive, uv, env):
         assert (prefix / "system.reg").is_file()
         assert (prefix / "drive_c/windows/system32/kernel32.dll").is_file()
         print("PASS: GalaxyCommunication reports SERVICE_RUNNING in " + prefix.name, flush=True)
+        if os.environ.get("REBORN_CI_WINDOW_AREAS"):
+            env["REBORN_MAC_WORK_AREAS"] = os.environ["REBORN_CI_WINDOW_AREAS"]
+            helper = ROOT.parent / "RebornWindow.exe"
+            fixture = ROOT.parent / "fixture with spaces.exe"
+            result = subprocess.run(
+                [wine, str(helper), wine_path(fixture), "-screen-fullscreen", "0"],
+                env=env, cwd=fixture.parent, text=True, capture_output=True, timeout=30,
+            )
+            print(result.stdout + result.stderr, flush=True)
+            assert result.returncode == 0 and "Maximized frame verified." in result.stdout, result
 ''' + source[end:]
     script.write_text(source)
     return ai
@@ -122,7 +133,7 @@ def test_session(ai, implementation, env, renderer, smoke=False, expected_failur
 
 
 def main():
-    old, archive, uv = map(Path, sys.argv[1:])
+    old, archive, uv, *window = map(Path, sys.argv[1:])
     spec = importlib.util.spec_from_file_location("graphics_013", old)
     legacy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(legacy)
@@ -154,6 +165,21 @@ def main():
         test_session(ai, graphics, env, "dxmt")
         assert prototype.digest(dxmt / SERVICE) == prototype.digest(original)
         assert saved.read_text() == "existing prefix"
+        if window:
+            assets, launcher = window
+            for name in ("RebornWindow.exe", "fixture with spaces.exe"):
+                shutil.copyfile(assets / name, root / name)
+            areas = subprocess.check_output([launcher, "--reborn-ci-work-areas"], text=True).strip()
+            assert areas, "The ARM64 runner has no AppKit screen for the Wine fixture."
+            # Overlay test insets onto the real geometry to exercise a Dock
+            # larger than whatever is installed on the hosted runner.
+            artificial = []
+            for area in areas.split(";"):
+                values = list(map(int, area.split(",")))
+                assert len(values) == 8, values
+                values[4:] = [max(a, b) for a, b in zip(values[4:], (80, 27, 60, 100))]
+                artificial.append(",".join(map(str, values)))
+            env["REBORN_CI_WINDOW_AREAS"] = ";".join(artificial)
         test_session(ai, graphics, env, "dxvk")
         assert prototype.digest(dxvk / SERVICE) == legacy_digest
         test_session(ai, graphics, env, "dxmt")

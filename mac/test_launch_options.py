@@ -48,8 +48,14 @@ class LaunchOptionsTests(unittest.TestCase):
                 self.assertTrue(all(path.read_bytes() == original for path in paths))
                 self.assertFalse((root / ".reborn-ai-session").exists())
                 self.assertEqual(data.read_bytes(), b"history")
-                self.assertEqual(options.overrides("stock", "original", "maximized", 1280, 720)
-                                 ["REBORN_MAC_WINDOW_HELPER"], str((resources / "RebornWindow.exe").resolve(strict=True)))
+                areas = "-1600,-900,0,0,80,24,0,70"
+                launch = options.overrides("stock", "original", "maximized", 1280, 720, areas)
+                helper = (resources / "RebornWindow.exe").resolve(strict=True)
+                self.assertEqual(launch["REBORN_MAC_WINDOW_HELPER"], str(helper))
+                self.assertEqual(launch["REBORN_MAC_WORK_AREAS"], areas)
+                for mode in ("windowed", "fullscreen"):
+                    self.assertNotIn("REBORN_MAC_WORK_AREAS",
+                                     options.overrides("stock", "original", mode, 1280, 720, areas))
 
     def test_does_not_apply_to_modified_ai(self):
         with tempfile.TemporaryDirectory() as work:
