@@ -171,8 +171,21 @@ def assemble(root, cache):
     env["GWENT_AI_COACH"] = "0"
     if "GWENT_REBORN_CLOCK_MS" in env:
         print(f"Launcher search base: {env['GWENT_REBORN_CLOCK_MS']} ms (adaptive ceiling x1.5)", flush=True)'''.lstrip("\n"))
+    replace(session, '        profile = ls.session_profile(paths.RUNTIME, args.username)', '''
+        import runpy
+        profiles = runpy.run_path(os.environ["REBORN_PROFILE_MODULE"])
+        profile = profiles["session_profile"](paths.RUNTIME, ls.request, ls.default_username,
+                                               os.environ.get("REBORN_CREATE_PROFILE"))
+        if "REBORN_CREATE_PROFILE" in os.environ:
+            return'''.lstrip("\n"))
     replace(session, '        games = paths.ROOT / "data" / "human-games"',
-            '        games = Path(os.environ["REBORN_MATCHES"])')
+            '        games = profiles["match_dir"](Path(os.environ["REBORN_MATCHES"]), profile["id"])\n'
+            '        previous_reports = set(games.glob("*.json"))')
+    replace(session, '    finally:\n        stop_all()\n        if test_data:',
+            '    finally:\n        stop_all()\n'
+            '        if "previous_reports" in locals():\n'
+            '            profiles["record_profile"](games, previous_reports, profile["id"])\n'
+            '        if test_data:')
     replace(session, '        game_exe = os.environ.get("GWENT_GAME_EXE") or str(client / "Gwent.exe")',
             '        game_exe = str(client / "Gwent.exe")')
     replace(session, '''                print(

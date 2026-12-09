@@ -25,7 +25,7 @@ try {
   ./tools/BuildSessionNet.ps1 $bundle
   Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
-  Copy-Item tools/AuditLocalization.py $tools
+  Copy-Item tools/AuditLocalization.py, ../tools/local_profiles.py $tools
   Copy-Item tools/ProbeRuntime.py, tools/RunRuntime.py (Join-Path $bundle 'runtime')
   $licenses = New-Item -ItemType Directory -Path (Join-Path $bundle 'licenses')
   Get-ChildItem -LiteralPath $cache -Recurse -File |

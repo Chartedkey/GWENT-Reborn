@@ -248,6 +248,11 @@ try
     File.WriteAllText(packageManifest, "updated package");
     Expect<InvalidDataException>(() => PreparedIntegrity.Verify(prepared, receipt, packageManifest));
 
+    var profileState = Path.Combine(prepared, "runtime", "ai", ".runtime");
+    Directory.CreateDirectory(Path.Combine(profileState, "server-data"));
+    var profileFiles = new[] { "profile.json", "profiles.json", "server-data/gwent.db", "server-data/gwent.db-wal" };
+    foreach (var name in profileFiles) File.WriteAllText(Path.Combine(profileState, name), "fixture " + name);
+
     var versionPackage = Path.Combine(root, "promotion");
     var relativeRuntime = "runtime/ai/dist/session_net.dll";
     var before = ClientStore.SafePath(prepared, relativeRuntime);
@@ -281,6 +286,15 @@ try
     File.AppendAllText(nextManifest, $"{Digest(after)}  runtime/unexpected.dll\n");
     Expect<InvalidDataException>(() => RuntimeUpgrade.Apply(prepared, receipt, versionPackage, verifyPackage: false));
     PreparedIntegrity.Verify(prepared, receipt, packageManifest);
+
+    Require(profileFiles.All(name => File.ReadAllText(Path.Combine(profileState, name)) == "fixture " + name),
+        "component update and rollback retain the database, WAL and selectors");
+    var profileRuntime = new OfflineRuntime(prepared);
+    profileRuntime.Remove();
+    Directory.CreateDirectory(profileState);
+    profileRuntime.RestoreUserState(CancellationToken.None);
+    Require(profileFiles.All(name => File.ReadAllText(Path.Combine(profileState, name)) == "fixture " + name),
+        "removal and re-preparation preserve all local player data");
 
     var sha = new string('a', 64);
     byte[] Metadata(bool immutable = true, string owner = "Chartedkey", string? digest = null,

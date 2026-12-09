@@ -228,6 +228,7 @@ internal sealed class LauncherForm : Form
             offline.Remove();
             return T("Копия восстановлена.", "Client copy restored.");
         }));
+        AddButton("Локальные профили", "Local profiles", ManageProfiles);
         AddButton("История матчей", "Match history", ShowHistory);
         AddButton("Локализация карт", "Card localization", ShowLocalization);
         AddButton("Экспорт аудита локализации", "Export localization audit", ExportLocalization);
@@ -605,13 +606,80 @@ internal sealed class LauncherForm : Form
             "TLS: expected certificate accepted, unexpected certificate rejected.");
     });
 
+    private async void ManageProfiles()
+    {
+        if (busy || !packageVerified || offline.LaunchBlocker() is not null) return;
+        busy = true;
+        table.Enabled = false;
+        OfflineRuntime.ProfileCatalog catalog;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            catalog = await offline.ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
+        }
+        catch (Exception error)
+        {
+            Log(error);
+            MessageBox.Show(this, error.Message, T("Локальные профили", "Local profiles"));
+            return;
+        }
+        finally
+        {
+            busy = false;
+            table.Enabled = true;
+            RefreshPlay();
+        }
+
+        using var dialog = new Form { Text = T("Локальные профили", "Local profiles"),
+            ClientSize = new(420, 212), StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        var existing = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 374 };
+        existing.Items.AddRange(catalog.Profiles);
+        var index = Array.FindIndex(catalog.Profiles, profile => profile.Id == catalog.ActiveId);
+        if (index >= 0) existing.SelectedIndex = index;
+        var name = new TextBox { Width = 374, MaxLength = 40 };
+        var use = new Button { Text = T("Выбрать", "Select"), AutoSize = true,
+            DialogResult = DialogResult.OK, Enabled = existing.SelectedIndex >= 0 };
+        var create = new Button { Text = T("Создать", "Create"), AutoSize = true,
+            DialogResult = DialogResult.Yes, Enabled = false };
+        existing.SelectedIndexChanged += (_, _) => use.Enabled = existing.SelectedIndex >= 0;
+        name.TextChanged += (_, _) => create.Enabled = !string.IsNullOrWhiteSpace(name.Text);
+        var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new(12) };
+        panel.Controls.Add(new Label { Text = T("Существующий профиль", "Existing profile"), AutoSize = true });
+        panel.Controls.Add(existing);
+        panel.Controls.Add(use);
+        panel.Controls.Add(new Label { Text = T("Имя нового профиля", "New profile name"), AutoSize = true });
+        panel.Controls.Add(name);
+        panel.Controls.Add(create);
+        dialog.Controls.Add(panel);
+        var response = dialog.ShowDialog(this);
+        if (response == DialogResult.OK && existing.SelectedItem is OfflineRuntime.LocalProfile profile)
+        {
+            Perform(() =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                offline.ProfilesAsync(AppContext.BaseDirectory, profile.Id, timeout.Token).GetAwaiter().GetResult();
+                return T($"Выбран профиль {profile.Username}.", $"Selected profile {profile.Username}.");
+            });
+        }
+        else if (response == DialogResult.Yes)
+        {
+            var username = name.Text.Trim();
+            Perform(() =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                offline.CreateProfileAsync(AppContext.BaseDirectory, username, timeout.Token).GetAwaiter().GetResult();
+                return T($"Создан профиль {username}.", $"Created profile {username}.");
+            });
+        }
+    }
+
     private void ShowHistory()
     {
         var path = Path.Combine(root, "userdata", "human-games");
-        var games = Directory.Exists(path)
-            ? Directory.EnumerateFiles(path, "*.json").Select(Path.GetFileNameWithoutExtension)
-                .OrderDescending(StringComparer.Ordinal).Take(20).ToArray()
-            : [];
+        var legacy = Directory.Exists(path) ? Directory.GetFiles(path, "*.json") : [];
+        var games = legacy.Concat(offline.ProfileMatchReports()).Select(Path.GetFileNameWithoutExtension)
+            .OrderDescending(StringComparer.Ordinal).Take(20).ToArray();
         MessageBox.Show(this, games.Length == 0 ? T("Локальных записей пока нет.", "No local match records yet.")
             : string.Join(Environment.NewLine, games), T("История матчей", "Match history"));
     }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text;
 
 namespace Reborn;
@@ -11,7 +12,16 @@ public sealed class OfflineRuntime(string userRoot)
     private string Client => Path.Combine(userRoot, "client");
     private string Matches => Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "human-games");
     private string Ready => Path.Combine(userRoot, "prepared.json");
-    private string SessionState => Path.Combine(Runtime, "ai", ".runtime", "windows.json");
+    private string AiState => Path.Combine(Runtime, "ai", ".runtime");
+    private string SessionState => Path.Combine(AiState, "windows.json");
+    private static readonly string[] ProfileFiles = ["profile.json", "profiles.json"];
+
+    public sealed record LocalProfile(long Id, string Username)
+    {
+        public override string ToString() => Username;
+    }
+
+    public sealed record ProfileCatalog(LocalProfile[] Profiles, long? ActiveId);
 
     public string? LaunchBlocker()
     {
@@ -79,7 +89,7 @@ public sealed class OfflineRuntime(string userRoot)
             throw new InvalidDataException("Prepared game path does not match the session copy.");
 
         Directory.CreateDirectory(Matches);
-        var previous = Directory.EnumerateFiles(Matches, "*.json").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var previous = ProfileMatchReports().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var textOptions = cardTexts ?? new CardTextOptions();
         if (textOptions.Enabled)
         {
@@ -93,9 +103,69 @@ public sealed class OfflineRuntime(string userRoot)
         var definitions = Path.Combine(Client, CardLocalization.RelativePath);
         CardLocalization.VerifyMechanics(definitions);
         localization.Apply(textOptions);
-        try { await RunAsync(arguments, difficulty, deal, token, speed, pace); }
+        try { await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package)); }
         finally { localization.Recover(); }
-        return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));
+        return ProfileMatchReports().Count(path => !previous.Contains(path));
+    }
+
+    private static string ProfileModule(string package) => ClientStore.SafePath(package, "tools/local_profiles.py");
+
+    public string[] ProfileMatchReports()
+    {
+        var path = ClientStore.SafePath(AiState, "profile.json");
+        if (!File.Exists(path)) return [];
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("id", out var value) || value.ValueKind != JsonValueKind.Number ||
+                !value.TryGetInt64(out var id) || id <= 0)
+                return [];
+            var folder = ClientStore.SafePath(Matches, $"profiles/{id}");
+            return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.json") : [];
+        }
+        catch (JsonException) { return []; }
+    }
+
+    public async Task<ProfileCatalog> ProfilesAsync(string package, long? select, CancellationToken token)
+    {
+        using var operation = Lock();
+        if (LaunchBlocker() is not null)
+            throw new InvalidOperationException("The game environment must be prepared first.");
+        var script = ProfileModule(package);
+        string[] args = select is long id
+            ? [AiState, "--select", id.ToString(System.Globalization.CultureInfo.InvariantCulture)] : [AiState];
+        var info = StartInfo(Path.Combine(package, "runtime"), script, args, 0, 0, Matches);
+        using var process = Process.Start(info) ?? throw new IOException("Unable to load local profiles.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        try { await process.WaitForExitAsync(token); }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
+        }
+        if (process.ExitCode != 0) throw new InvalidDataException(await stderr);
+        return JsonSerializer.Deserialize<ProfileCatalog>(await stdout,
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower })
+            ?? throw new InvalidDataException("Local profile catalog is empty.");
+    }
+
+    public async Task CreateProfileAsync(string package, string username, CancellationToken token)
+    {
+        using var operation = Lock();
+        if (LaunchBlocker() is not null)
+            throw new InvalidOperationException("The game environment must be prepared first.");
+        RuntimeUpgrade.Apply(userRoot, Ready, package);
+        const string session = "runtime/ai/scripts/windows_session.py";
+        if (!PreparedIntegrity.Read(Ready).Files.TryGetValue(session, out var expected) ||
+            UnityPatch.Digest(ClientStore.SafePath(userRoot, session)) != expected)
+            throw new InvalidDataException("The prepared profile runtime script has changed.");
+        await RunAsync(SessionArguments(windowed: false), 0, 0, token,
+            profileModule: ProfileModule(package), createProfile: username);
     }
 
     internal static string[] SessionArguments(bool windowed, int searchWorkers = SearchWorkers.Default, bool smoke = false)
@@ -233,9 +303,20 @@ public sealed class OfflineRuntime(string userRoot)
 
     private void PreserveUserState()
     {
+        // An interrupted preparation may have a partial working tree. Keep
+        // the prior complete snapshot until another database is available.
+        if (File.Exists(Path.Combine(ProfileBackup, "server-data", "gwent.db")) &&
+            !File.Exists(Path.Combine(AiState, "server-data", "gwent.db"))) return;
         var pending = ProfileBackup + "." + Guid.NewGuid().ToString("N");
         foreach (var (live, backup) in UserState(pending))
             if (Directory.Exists(live)) CopyTree(live,backup,CancellationToken.None,PreparationStage.Manifest,null);
+        foreach (var name in ProfileFiles)
+        {
+            var live = ClientStore.SafePath(AiState, name);
+            if (!File.Exists(live)) continue;
+            Directory.CreateDirectory(pending);
+            File.Copy(live, Path.Combine(pending, name));
+        }
         if (!Directory.Exists(pending)) return;
         var previous = ProfileBackup + ".previous";
         if (Directory.Exists(previous)) Directory.Delete(previous, recursive: true);
@@ -249,7 +330,7 @@ public sealed class OfflineRuntime(string userRoot)
         if (Directory.Exists(previous)) Directory.Delete(previous, recursive: true);
     }
 
-    private void RestoreUserState(CancellationToken token)
+    internal void RestoreUserState(CancellationToken token)
     {
         foreach (var (live, backup) in UserState(ProfileBackup))
         {
@@ -262,6 +343,12 @@ public sealed class OfflineRuntime(string userRoot)
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(source,target,overwrite:true);
             }
+        }
+        foreach (var name in ProfileFiles)
+        {
+            token.ThrowIfCancellationRequested();
+            var backup = ClientStore.SafePath(ProfileBackup, name);
+            if (File.Exists(backup)) File.Copy(backup, ClientStore.SafePath(AiState, name), overwrite: true);
         }
     }
 
@@ -320,11 +407,16 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
-        SearchSpeed speed = SearchSpeed.Stock, PracticePace pace = PracticePace.Original)
+        SearchSpeed speed = SearchSpeed.Stock, PracticePace pace = PracticePace.Original,
+        string? profileModule = null, string? createProfile = null)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
-        using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace))
-            ?? throw new IOException("Unable to start the local runtime.");
+        var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
+        info.Environment.Remove("REBORN_CREATE_PROFILE");
+        info.Environment.Remove("REBORN_PROFILE_MODULE");
+        if (profileModule is not null) info.Environment["REBORN_PROFILE_MODULE"] = profileModule;
+        if (createProfile is not null) info.Environment["REBORN_CREATE_PROFILE"] = createProfile;
+        using var process = Process.Start(info) ?? throw new IOException("Unable to start the local runtime.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
         try { await process.WaitForExitAsync(token); }
@@ -340,7 +432,12 @@ public sealed class OfflineRuntime(string userRoot)
             File.AppendAllText(Path.Combine(Path.GetDirectoryName(userRoot)!, "runtime.log"), log);
         }
         if (process.ExitCode != 0)
+        {
+            if (createProfile is not null)
+                throw new IOException((await stderr).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .LastOrDefault()?.Trim() ?? "Local profile creation failed.");
             throw new IOException(DiagnoseRuntime(await stdout + "\n" + await stderr));
+        }
     }
 
     internal static string DiagnoseRuntime(string transcript)

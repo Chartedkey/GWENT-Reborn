@@ -1,8 +1,8 @@
 name: Reborn Windows launcher
 on:
   push:
-    branches: [feat/005-windows-launcher]
-    paths: ['windows/**', '.github/workflows/reborn-windows.yml']
+    branches: [feat/005-windows-launcher, feat/033-b-profiles-windows]
+    paths: ['windows/**', 'tools/*local_profiles.py', '.github/workflows/reborn-windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,6 +49,11 @@ jobs:
             }
             if ($process.ExitCode -ne 0) { throw "Launcher failed $check." }
           }
+      - name: Verify local profile recovery against the packaged AI backend
+        run: |
+          $env:REBORN_TEST_AI = (Resolve-Path smoke/runtime/ai).Path
+          ./smoke/runtime/python/python.exe -B ../tools/test_local_profiles.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Local profiles regression failed.' }
       - name: Verify settings migration and capture the launcher
         run: |
           $exe = Resolve-Path smoke/GWENT-Reborn.exe
