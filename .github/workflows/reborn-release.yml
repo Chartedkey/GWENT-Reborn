@@ -1,4 +1,5 @@
 name: Prepare or publish Reborn release
+run-name: Windows release ${{ inputs.version }} from CI ${{ inputs.build_run }}
 on:
   workflow_dispatch:
     inputs:
