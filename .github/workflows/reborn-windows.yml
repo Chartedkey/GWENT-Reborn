@@ -49,6 +49,20 @@ jobs:
             }
             if ($process.ExitCode -ne 0) { throw "Launcher failed $check." }
           }
+      - name: Verify settings migration and capture the launcher
+        run: |
+          $exe = Resolve-Path smoke/GWENT-Reborn.exe
+          $screenshot = Join-Path (Resolve-Path artifacts) 'ai-settings.png'
+          $errors = Join-Path $env:RUNNER_TEMP 'reborn-settings-errors.txt'
+          $process = Start-Process $exe -ArgumentList '--settings-self-test', ('"' + $screenshot + '"') -PassThru -RedirectStandardError $errors
+          if (!$process.WaitForExit(45000)) {
+            $process.Kill()
+            throw 'Settings verification timed out.'
+          }
+          if ($process.ExitCode -ne 0 -or !(Test-Path $screenshot)) {
+            Get-Content $errors
+            throw 'Settings verification or screenshot failed.'
+          }
       - name: Validate signed Unity patch and offline runtime
         run: |
           $pins = Get-Content security/runtime-lock.json -Raw | ConvertFrom-Json
@@ -105,3 +119,7 @@ jobs:
         with:
           name: GWENT-Reborn-Update-Components
           path: windows/artifacts/update/*
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: GWENT-Reborn-AI-Settings
+          path: windows/artifacts/ai-settings.png

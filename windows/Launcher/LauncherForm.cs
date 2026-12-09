@@ -4,20 +4,22 @@ using Reborn;
 internal sealed class LauncherForm : Form
 {
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
-        CardTextOptions? CardText = null, UpdateChannel Channel = UpdateChannel.Beta,
-        bool CheckOnStartup = true, bool AutoDownload = false, int Workers = SearchWorkers.Default,
-        SearchSpeed Speed = SearchSpeed.Stock);
+        CardTextOptions? CardText = null, bool CheckOnStartup = true, bool AutoDownload = false,
+        int Workers = SearchWorkers.Default, SearchSpeed Speed = SearchSpeed.Stock,
+        PracticePace Pace = PracticePace.Original);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
-    private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GWENT-Reborn");
+    private readonly string root;
     private readonly ClientStore store;
     private readonly OfflineRuntime offline;
     private readonly ComboBox difficulty = Picker("Easy", "Normal", "Hard", "Impossible");
     private readonly ComboBox speed = Picker();
     private static readonly int[] WorkerModes = [SearchWorkers.Default, 2, 4, 6, SearchWorkers.Automatic];
     private readonly ComboBox workers = Picker("1", "2", "4", "6", "Auto");
+    private readonly ComboBox pace = Picker();
+    private readonly GroupBox aiSettings = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new(8) };
+    private readonly Label difficultyLabel = new(), workersLabel = new(), speedLabel = new(), paceLabel = new();
     private readonly ComboBox deck = Picker("Historical roster", "Practice roster");
     private readonly ComboBox language = Picker("Русский", "English");
     private readonly CheckBox windowed = new() { AutoSize = true };
@@ -36,8 +38,10 @@ internal sealed class LauncherForm : Form
     private bool loading;
     private Preferences preferences;
 
-    public LauncherForm()
+    public LauncherForm(string? testRoot = null)
     {
+        root = testRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GWENT-Reborn");
         store = new ClientStore(Path.Combine(root, "installation"));
         offline = new OfflineRuntime(Path.Combine(root, "offline-session"));
         preferences = LoadPreferences();
@@ -49,11 +53,26 @@ internal sealed class LauncherForm : Form
         ForeColor = Color.WhiteSmoke;
         Font = new("Segoe UI", 10);
         Controls.Add(table);
+        var settings = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Top, AutoSize = true };
+        settings.ColumnStyles.Add(new(SizeType.Absolute, 173));
+        settings.ColumnStyles.Add(new(SizeType.Absolute, 235));
+        foreach (var (label, picker) in new[] { (difficultyLabel, difficulty), (workersLabel, workers),
+            (speedLabel, speed), (paceLabel, pace) })
+        {
+            label.AutoSize = true;
+            label.Anchor = AnchorStyles.Left;
+            picker.Dock = DockStyle.Fill;
+            settings.Controls.Add(label);
+            settings.Controls.Add(picker);
+        }
+        aiSettings.Controls.Add(settings);
+        aiSettings.ForeColor = ForeColor;
         Build();
         readiness.Tick += (_, _) => RefreshPlay();
         readiness.Start();
         Shown += async (_, _) =>
         {
+            if (testRoot is not null) return;
             try
             {
                 await Task.Run(() => LauncherActivation.VerifyOnFirstRun(AppContext.BaseDirectory));
@@ -83,6 +102,60 @@ internal sealed class LauncherForm : Form
     private string T(string ru, string en) => preferences.Russian ? ru : en;
     private string PreferencesPath => Path.Combine(root, "preferences.json");
 
+    internal static void VerifySettings(string screenshot)
+    {
+        var directory = Directory.CreateTempSubdirectory("reborn-settings-");
+        var path = Path.Combine(directory.FullName, "preferences.json");
+        try
+        {
+            File.WriteAllText(path, """
+                {"Russian":true,"Difficulty":2,"Deck":2,"Windowed":false,"Channel":0,
+                 "CheckOnStartup":false,"AutoDownload":true,"Workers":4,"Speed":2}
+                """);
+            using (var legacy = new LauncherForm(directory.FullName))
+            {
+                if (legacy.difficulty.SelectedIndex != 2 || legacy.workers.SelectedItem is not "4" ||
+                    legacy.speed.SelectedIndex != (int)SearchSpeed.Fast ||
+                    legacy.pace.SelectedIndex != (int)PracticePace.Original ||
+                    legacy.preferences.Deck != 2 || legacy.preferences.Windowed ||
+                    legacy.preferences.CheckOnStartup || !legacy.preferences.AutoDownload)
+                    throw new InvalidDataException("Legacy preferences were not preserved.");
+                legacy.workers.SelectedIndex = Array.IndexOf(WorkerModes, SearchWorkers.Automatic);
+                legacy.speed.SelectedIndex = (int)SearchSpeed.Balanced;
+                legacy.pace.SelectedIndex = (int)PracticePace.Fast;
+            }
+            using var saved = JsonDocument.Parse(File.ReadAllText(path));
+            if (saved.RootElement.TryGetProperty("Channel", out _))
+                throw new InvalidDataException("The legacy update channel is still persisted.");
+
+            using (var reloaded = new LauncherForm(directory.FullName))
+            {
+                if (reloaded.difficulty.SelectedIndex != 2 || reloaded.workers.SelectedItem is not "Авто" ||
+                    reloaded.speed.SelectedIndex != (int)SearchSpeed.Balanced ||
+                    reloaded.pace.SelectedIndex != (int)PracticePace.Fast)
+                    throw new InvalidDataException("AI preferences did not survive a fresh launcher instance.");
+                reloaded.Show();
+                reloaded.Refresh();
+                var group = reloaded.aiSettings;
+                var grid = group.Controls[0];
+                if (group.Width < 400 || group.Height < 100 ||
+                    grid.Controls.Cast<Control>().Any(control => !control.Visible ||
+                        !grid.ClientRectangle.Contains(control.Bounds)))
+                    throw new InvalidDataException("AI settings are clipped or hidden.");
+                using var image = new Bitmap(group.Width, group.Height);
+                group.DrawToBitmap(image, group.ClientRectangle);
+                image.Save(screenshot, System.Drawing.Imaging.ImageFormat.Png);
+            }
+
+            File.WriteAllText(path, """{"Difficulty":99,"Deck":-1,"Workers":3,"Speed":99,"Pace":99}""");
+            using var invalid = new LauncherForm(directory.FullName);
+            if (invalid.preferences is not { Difficulty: 3, Deck: 0, Workers: SearchWorkers.Default,
+                Speed: SearchSpeed.Stock, Pace: PracticePace.Original })
+                throw new InvalidDataException("Invalid stored options were not normalized before use.");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private void Build()
     {
         loading = true;
@@ -90,7 +163,7 @@ internal sealed class LauncherForm : Form
         var previous = table.Controls.Cast<Control>().ToArray();
         table.Controls.Clear();
         foreach (var control in previous)
-            if (control != status && control != preparation && control != difficulty && control != speed && control != workers &&
+            if (control != status && control != preparation && control != aiSettings &&
                 control != deck && control != language && control != windowed)
                 control.Dispose();
 
@@ -102,6 +175,24 @@ internal sealed class LauncherForm : Form
         play = AddButton("Играть", "Play", Play);
         gameGate = new Label { AutoSize = true, MaximumSize = new(535, 0) };
         table.Controls.Add(gameGate);
+        aiSettings.Text = T("Настройки ИИ", "AI settings");
+        difficultyLabel.Text = T("Сложность", "Difficulty");
+        workersLabel.Text = T("Поисковые процессы", "Search workers");
+        speedLabel.Text = T("Скорость поиска", "Search speed");
+        paceLabel.Text = T("Темп Practice", "Practice pace");
+        workers.Items[WorkerModes.Length - 1] = T("Авто", "Auto");
+        speed.Items.Clear();
+        speed.Items.AddRange([
+            T("Штатная", "Stock"),
+            T("Молниеносная · 1 с", "Lightning · 1 s"),
+            T("Быстрая · 3 с", "Fast · 3 s"),
+            T("Сбалансированная · 5 с", "Balanced · 5 s"),
+            T("Вдумчивая · 10 с", "Deliberate · 10 s"),
+            T("Максимум · 20–30 с", "Maximum · 20–30 s")
+        ]);
+        pace.Items.Clear();
+        pace.Items.AddRange([T("Оригинальный", "Original"), T("Ускоренный", "Fast")]);
+        table.Controls.Add(aiSettings);
         AddButton("Импортировать архив клиента", "Import client archive", Import);
         AddButton("Подготовить окружение", "Prepare environment", () =>
         {
@@ -138,22 +229,6 @@ internal sealed class LauncherForm : Form
         AddButton("История матчей", "Match history", ShowHistory);
         AddButton("Локализация карт", "Card localization", ShowLocalization);
         AddButton("Экспорт аудита локализации", "Export localization audit", ExportLocalization);
-        table.Controls.Add(new Label { Text = T("Сложность ИИ", "AI difficulty"), AutoSize = true });
-        table.Controls.Add(difficulty);
-        table.Controls.Add(new Label { Text = T("Скорость ИИ", "AI speed"), AutoSize = true });
-        speed.Items.Clear();
-        speed.Items.AddRange([
-            T("Штатная", "Stock"),
-            T("Молниеносная · 1 с", "Lightning · 1 s"),
-            T("Быстрая · 3 с", "Fast · 3 s"),
-            T("Сбалансированная · 5 с", "Balanced · 5 s"),
-            T("Вдумчивая · 10 с", "Deliberate · 10 s"),
-            T("Максимальный анализ · 20–30 с", "Maximum analysis · 20–30 s")
-        ]);
-        table.Controls.Add(speed);
-        table.Controls.Add(new Label { Text = T("Поисковые процессы ИИ", "AI search workers"), AutoSize = true });
-        workers.Items[WorkerModes.Length - 1] = T("Авто", "Auto");
-        table.Controls.Add(workers);
         table.Controls.Add(new Label { Text = T("Колоды ИИ", "AI deck selection"), AutoSize = true });
         deck.Items.Clear();
         deck.Items.AddRange([T("Историческая библиотека", "Historical roster"), T("Зеркальная колода", "Mirror deck"),
@@ -176,12 +251,6 @@ internal sealed class LauncherForm : Form
                     "Components restored. Close this launcher and run the previous EXE.")
                 : T("Резервная копия компонентов отсутствует.", "No component backup is available."));
         });
-        foreach (var channel in Enum.GetValues<UpdateChannel>())
-        {
-            var option = new ToolStripMenuItem(channel.ToString()) { Checked = preferences.Channel == channel };
-            option.Click += (_, _) => { preferences = preferences with { Channel = channel }; WritePreferences(); Build(); };
-            updateMenu.Items.Add(option);
-        }
         AddUpdateToggle(T("Проверять при запуске", "Check at startup"), preferences.CheckOnStartup,
             value => preferences with { CheckOnStartup = value });
         AddUpdateToggle(T("Скачивать автоматически", "Download automatically"), preferences.AutoDownload,
@@ -226,18 +295,21 @@ internal sealed class LauncherForm : Form
         difficulty.SelectedIndexChanged -= SavePreferences;
         speed.SelectedIndexChanged -= SavePreferences;
         workers.SelectedIndexChanged -= SavePreferences;
+        pace.SelectedIndexChanged -= SavePreferences;
         deck.SelectedIndexChanged -= SavePreferences;
         windowed.CheckedChanged -= SavePreferences;
         language.SelectedIndexChanged -= ChangeLanguage;
         difficulty.SelectedIndex = Math.Clamp(preferences.Difficulty, 0, 3);
         speed.SelectedIndex = Enum.IsDefined(preferences.Speed) ? (int)preferences.Speed : (int)SearchSpeed.Stock;
         workers.SelectedIndex = Math.Max(0, Array.IndexOf(WorkerModes, preferences.Workers));
+        pace.SelectedIndex = Enum.IsDefined(preferences.Pace) ? (int)preferences.Pace : (int)PracticePace.Original;
         deck.SelectedIndex = Math.Clamp(preferences.Deck, 0, 2);
         windowed.Checked = preferences.Windowed;
         language.SelectedIndex = preferences.Russian ? 0 : 1;
         difficulty.SelectedIndexChanged += SavePreferences;
         speed.SelectedIndexChanged += SavePreferences;
         workers.SelectedIndexChanged += SavePreferences;
+        pace.SelectedIndexChanged += SavePreferences;
         deck.SelectedIndexChanged += SavePreferences;
         windowed.CheckedChanged += SavePreferences;
         language.SelectedIndexChanged += ChangeLanguage;
@@ -270,7 +342,7 @@ internal sealed class LauncherForm : Form
         {
             if (!background) status.Text = T("Проверка обновлений на GitHub…", "Checking GitHub for updates…");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var release = await ReleaseUpdates.CheckAsync(Installed, timeout.Token, preferences.Channel);
+            var release = await ReleaseUpdates.CheckAsync(Installed, timeout.Token);
             if (busy || IsDisposed) return;
             if (release is null)
             {
@@ -278,8 +350,8 @@ internal sealed class LauncherForm : Form
                 return;
             }
 
-            var prompt = T($"Установлена {Installed}. Доступна {release.Version} · {preferences.Channel}.",
-                $"Installed {Installed}. Available {release.Version} · {preferences.Channel}.");
+            var prompt = T($"Установлена {Installed}. Доступна {release.Version}.",
+                $"Installed {Installed}. Available {release.Version}.");
             prompt += $"\n{release.Published?.ToLocalTime():g}";
             prompt += T($"\nПолный пакет до {release.Size / 1048576d:F1} МБ. Компонентное обновление может быть меньше.",
                 $"\nFull package up to {release.Size / 1048576d:F1} MB. Component updates can be smaller.");
@@ -395,7 +467,8 @@ internal sealed class LauncherForm : Form
         Perform(() =>
         {
             var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
-                preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed).GetAwaiter().GetResult();
+                preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed,
+                preferences.Pace).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
     }
@@ -557,7 +630,18 @@ internal sealed class LauncherForm : Form
 
     private Preferences LoadPreferences()
     {
-        try { return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(PreferencesPath)) ?? new(); }
+        try
+        {
+            var saved = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(PreferencesPath)) ?? new();
+            return saved with
+            {
+                Difficulty = Math.Clamp(saved.Difficulty, 0, difficulty.Items.Count - 1),
+                Deck = Math.Clamp(saved.Deck, 0, 2),
+                Workers = WorkerModes.Contains(saved.Workers) ? saved.Workers : SearchWorkers.Default,
+                Speed = Enum.IsDefined(saved.Speed) ? saved.Speed : SearchSpeed.Stock,
+                Pace = Enum.IsDefined(saved.Pace) ? saved.Pace : PracticePace.Original
+            };
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return new(); }
     }
 
@@ -568,7 +652,8 @@ internal sealed class LauncherForm : Form
         {
             Russian = language.SelectedIndex == 0, Difficulty = difficulty.SelectedIndex,
             Deck = deck.SelectedIndex, Windowed = windowed.Checked,
-            Workers = WorkerModes[workers.SelectedIndex], Speed = (SearchSpeed)speed.SelectedIndex
+            Workers = WorkerModes[workers.SelectedIndex], Speed = (SearchSpeed)speed.SelectedIndex,
+            Pace = (PracticePace)pace.SelectedIndex
         };
         WritePreferences();
     }

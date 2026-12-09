@@ -29,6 +29,11 @@ internal static class Program
 
         if (args.Length == 0 && LauncherActivation.Redirect()) return 0;
         ApplicationConfiguration.Initialize();
+        if (args is ["--settings-self-test", var screenshot])
+        {
+            try { LauncherForm.VerifySettings(screenshot); return 0; }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         using var form = new LauncherForm();
         if (args is ["--gui-self-test"])
         {

@@ -1,6 +1,7 @@
 namespace Reborn;
 
 public enum SearchSpeed { Stock, Lightning, Fast, Balanced, Deliberate, Maximum }
+public enum PracticePace { Original, Fast }
 
 public static class SearchClock
 {

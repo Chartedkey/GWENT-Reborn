@@ -52,7 +52,8 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
-        CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock)
+        CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock,
+        PracticePace pace = PracticePace.Original)
     {
         var arguments = SessionArguments(windowed, searchWorkers);
         using var operation = Lock();
@@ -92,7 +93,7 @@ public sealed class OfflineRuntime(string userRoot)
         var definitions = Path.Combine(Client, CardLocalization.RelativePath);
         CardLocalization.VerifyMechanics(definitions);
         localization.Apply(textOptions);
-        try { await RunAsync(arguments, difficulty, deal, token, speed); }
+        try { await RunAsync(arguments, difficulty, deal, token, speed, pace); }
         finally { localization.Recover(); }
         return Directory.EnumerateFiles(Matches, "*.json").Count(path => !previous.Contains(path));
     }
@@ -265,7 +266,8 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     internal static ProcessStartInfo StartInfo(string runtime, string script, IEnumerable<string> arguments,
-        int difficulty, int deal, string matches, SearchSpeed speed = SearchSpeed.Stock)
+        int difficulty, int deal, string matches, SearchSpeed speed = SearchSpeed.Stock,
+        PracticePace pace = PracticePace.Original)
     {
         var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
         var dotnet = Path.Combine(runtime, "dotnet");
@@ -298,6 +300,8 @@ public sealed class OfflineRuntime(string userRoot)
         var clock = SearchClock.BaseMilliseconds(speed);
         if (clock > 0)
             info.Environment[SearchClock.OverrideVariable] = clock.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (pace == PracticePace.Fast)
+            info.Environment["GWENT_REBORN_PRACTICE_PACE"] = "fast";
         const string experimentVariable = "REBORN_MULLIGAN";
         var mulligan = Environment.GetEnvironmentVariable(experimentVariable);
         info.Environment.Remove(experimentVariable);
@@ -316,10 +320,10 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
-        SearchSpeed speed = SearchSpeed.Stock)
+        SearchSpeed speed = SearchSpeed.Stock, PracticePace pace = PracticePace.Original)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
-        using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed))
+        using var process = Process.Start(StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace))
             ?? throw new IOException("Unable to start the local runtime.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();

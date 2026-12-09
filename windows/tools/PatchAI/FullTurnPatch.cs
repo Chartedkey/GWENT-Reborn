@@ -17,25 +17,32 @@ internal static class FullTurnPatch
                 exhausted > partial || placement > fresh || placement <= 0)
                 throw new InvalidDataException($"Invalid full-turn budget at {budget} ms.");
         }
-        var old = Environment.GetEnvironmentVariable(WorkerSearch.RebornTurnVariable);
+        var oldTurn = Environment.GetEnvironmentVariable(WorkerSearch.RebornTurnVariable);
+        var oldPace = Environment.GetEnvironmentVariable(WorkerSearch.RebornPaceVariable);
         try
         {
             var stock = TimeSpan.FromSeconds(2);
             var seat = new FairSeat();
             var play = new RequestPlayCardAction();
             var followUp = new ARequestAction();
-            Environment.SetEnvironmentVariable(WorkerSearch.RebornTurnVariable, null);
-            if (WorkerSearch.RebornPace(stock, play, seat) != stock)
-                throw new InvalidDataException("Stock pacing changed.");
             Environment.SetEnvironmentVariable(WorkerSearch.RebornTurnVariable, "shared");
+            Environment.SetEnvironmentVariable(WorkerSearch.RebornPaceVariable, null);
+            if (WorkerSearch.RebornPace(stock, play, seat) != stock)
+                throw new InvalidDataException("The budget experiment changed stock pacing.");
+            Environment.SetEnvironmentVariable(WorkerSearch.RebornTurnVariable, null);
+            Environment.SetEnvironmentVariable(WorkerSearch.RebornPaceVariable, "fast");
             if (WorkerSearch.RebornPace(stock, play, seat) != TimeSpan.FromSeconds(0.4) ||
                 WorkerSearch.RebornPace(stock, followUp, seat) != TimeSpan.FromSeconds(0.15) ||
                 WorkerSearch.RebornPace(stock, new RequestMulliganAction(), seat) != stock ||
                 WorkerSearch.RebornPace(stock, play, new PassiveSeat()) != stock)
                 throw new InvalidDataException("Unexpected full-turn pace.");
         }
-        finally { Environment.SetEnvironmentVariable(WorkerSearch.RebornTurnVariable, old); }
-        Console.WriteLine("PASS: optional full-turn budget preserves complex searches and mandatory follow-ups.");
+        finally
+        {
+            Environment.SetEnvironmentVariable(WorkerSearch.RebornTurnVariable, oldTurn);
+            Environment.SetEnvironmentVariable(WorkerSearch.RebornPaceVariable, oldPace);
+        }
+        Console.WriteLine("PASS: full-turn budget and Practice pacing are independent.");
     }
 
     private sealed class PassiveSeat : IPracticeSeat;

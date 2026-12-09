@@ -7,6 +7,7 @@ namespace GwentAI.Practice;
 internal partial class WorkerSearch
 {
     internal const string RebornTurnVariable = "GWENT_REBORN_FULL_TURN";
+    internal const string RebornPaceVariable = "GWENT_REBORN_PRACTICE_PACE";
     private static string? s_RebornTurnGame;
     private static Stopwatch? s_RebornTurnClock;
     private static EPlayerId s_RebornTurnSeat;
@@ -82,7 +83,7 @@ internal partial class WorkerSearch
 
     internal static TimeSpan RebornPace(TimeSpan stock, ARequestAction request, IPracticeSeat answerer)
     {
-        if (Environment.GetEnvironmentVariable(RebornTurnVariable) != "shared" ||
+        if (Environment.GetEnvironmentVariable(RebornPaceVariable) != "fast" ||
             request is RequestMulliganAction || answerer is not FairSeat)
             return stock;
 

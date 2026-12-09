@@ -183,15 +183,33 @@ try
         Environment.SetEnvironmentVariable(turnVariable, previousTurn);
         Environment.SetEnvironmentVariable(childTurnVariable, previousChildTurn);
     }
-    foreach (var (speed, expected) in new[]
+    const string childPace = "GWENT_REBORN_PRACTICE_PACE";
+    var previousChildPace = Environment.GetEnvironmentVariable(childPace);
+    try
     {
-        (SearchSpeed.Lightning, 666), (SearchSpeed.Fast, 2000), (SearchSpeed.Balanced, 3333),
-        (SearchSpeed.Deliberate, 6666), (SearchSpeed.Maximum, 20000)
-    })
+        Environment.SetEnvironmentVariable(childPace, "fast");
+        string[] tiers = ["easy", "normal", "hard", "impossible"];
+        foreach (var (speed, expected) in new[]
+        {
+            (SearchSpeed.Stock, (string?)null), (SearchSpeed.Lightning, "666"), (SearchSpeed.Fast, "2000"),
+            (SearchSpeed.Balanced, "3333"), (SearchSpeed.Deliberate, "6666"), (SearchSpeed.Maximum, "20000")
+        })
+        for (int tier = 0; tier < tiers.Length; tier++)
+        {
+            var original = OfflineRuntime.StartInfo(root, "windows_play.py", ["run"], tier, 0, "matches", speed);
+            var fast = OfflineRuntime.StartInfo(root, "windows_play.py", ["run"], tier, 0, "matches", speed, PracticePace.Fast);
+            original.Environment.TryGetValue(SearchClock.OverrideVariable, out var clock);
+            Require(original.Environment["GWENT_AI_TIER"] == tiers[tier] &&
+                clock == expected && !original.Environment.ContainsKey(childPace), "stock pacing and search clock are independent of tier");
+            Require(fast.Environment[childPace] == "fast" &&
+                fast.Environment.Count == original.Environment.Count + 1 &&
+                original.Environment.All(item => fast.Environment.TryGetValue(item.Key, out var value) && value == item.Value),
+                "fast Practice pace changes only the pacing override");
+        }
+    }
+    finally
     {
-        var preset = OfflineRuntime.StartInfo(root, "windows_play.py", ["run"], 3, 0, Path.Combine(root, "matches"), speed);
-        Require(preset.Environment["GWENT_AI_TIER"] == "impossible" &&
-            int.Parse(preset.Environment[SearchClock.OverrideVariable]!) == expected, "speed is independent of difficulty");
+        Environment.SetEnvironmentVariable(childPace, previousChildPace);
     }
 
     var play = OfflineRuntime.SessionArguments(windowed: true);
@@ -265,11 +283,12 @@ try
     PreparedIntegrity.Verify(prepared, receipt, packageManifest);
 
     var sha = new string('a', 64);
-    byte[] Metadata(bool immutable = true, string owner = "Chartedkey", string? digest = null) =>
+    byte[] Metadata(bool immutable = true, string owner = "Chartedkey", string? digest = null,
+        string tag = "v0.2.0", bool prerelease = false, bool draft = false) =>
         System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            draft = false, prerelease = false, immutable, tag_name = "v0.2.0", body = "Test release notes",
-            html_url = $"https://github.com/{owner}/GWENT-Reborn/releases/tag/v0.2.0",
+            draft, prerelease, immutable, tag_name = tag, body = "Test release notes",
+            html_url = $"https://github.com/{owner}/GWENT-Reborn/releases/tag/{tag}",
             assets = new[] { new {
                 name = "GWENT-Reborn-Windows-x64.zip", digest = digest ?? ("sha256:" + sha), size = 100L,
                 browser_download_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.2.0/GWENT-Reborn-Windows-x64.zip"
@@ -279,6 +298,11 @@ try
     Require(release?.Version == new Version(0, 2, 0) && release.Notes == "Test release notes",
         "trusted GitHub metadata supplies version and changelog");
     Require(ReleaseUpdates.Parse(Metadata(), new Version(0, 2, 0)) is null, "same version is not offered");
+    Require(ReleaseUpdates.Parse(Metadata(tag: "mac-v99.0.0"), new Version(0, 1, 0)) is null,
+        "macOS releases are excluded even when their version is higher");
+    Require(ReleaseUpdates.Parse(Metadata(prerelease: true), new Version(0, 1, 0)) is null &&
+        ReleaseUpdates.Parse(Metadata(draft: true), new Version(0, 1, 0)) is null,
+        "Windows updates offer ordinary published releases only");
     Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(immutable: false), new Version(0, 1, 0)));
     Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(owner: "other"), new Version(0, 1, 0)));
     Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(digest: "sha256:missing"), new Version(0, 1, 0)));

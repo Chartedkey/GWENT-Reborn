@@ -5,8 +5,6 @@ using System.Text.Json;
 
 namespace Reborn;
 
-public enum UpdateChannel { Beta, Stable }
-
 public sealed class ReleaseUpdates
 {
     private const string Repository = "/Chartedkey/GWENT-Reborn";
@@ -22,11 +20,10 @@ public sealed class ReleaseUpdates
         public string Notes { get; }
         public long Size => Assets[Asset].Size;
         public DateTimeOffset? Published { get; }
-        public bool Prerelease { get; }
         internal IReadOnlyDictionary<string, AssetInfo> Assets { get; }
-        internal Release(Version version, string notes, DateTimeOffset? published, bool prerelease,
+        internal Release(Version version, string notes, DateTimeOffset? published,
             IReadOnlyDictionary<string, AssetInfo> assets) =>
-            (Version, Notes, Published, Prerelease, Assets) = (version, notes, published, prerelease, assets);
+            (Version, Notes, Published, Assets) = (version, notes, published, assets);
     }
     public sealed record Progress(string Stage, long Received, long Total);
 
@@ -37,8 +34,7 @@ public sealed class ReleaseUpdates
         return client;
     }
 
-    public static async Task<Release?> CheckAsync(Version installed, CancellationToken token,
-        UpdateChannel channel = UpdateChannel.Beta)
+    public static async Task<Release?> CheckAsync(Version installed, CancellationToken token)
     {
         using var client = NewClient();
         using var response = await client.GetAsync("https://api.github.com/repos" + Repository + "/releases?per_page=20",
@@ -57,7 +53,7 @@ public sealed class ReleaseUpdates
                 continue;
             try
             {
-                var release = Parse(JsonSerializer.SerializeToUtf8Bytes(item), installed, channel);
+                var release = Parse(JsonSerializer.SerializeToUtf8Bytes(item), installed);
                 if (release is not null) candidates.Add(release);
             }
             catch (InvalidDataException) { }
@@ -82,13 +78,13 @@ public sealed class ReleaseUpdates
             run.GetProperty("head_sha").GetString() == sha && run.GetProperty("conclusion").GetString() == "success");
     }
 
-    internal static Release? Parse(byte[] document, Version installed, UpdateChannel channel = UpdateChannel.Stable)
+    internal static Release? Parse(byte[] document, Version installed)
     {
         using var parsed = JsonDocument.Parse(document);
         var release = parsed.RootElement;
-        var prerelease = release.GetProperty("prerelease").GetBoolean();
-        if (release.GetProperty("draft").GetBoolean() || (prerelease && channel == UpdateChannel.Stable)) return null;
+        if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()) return null;
         var tag = release.GetProperty("tag_name").GetString();
+        if (tag?.StartsWith("mac-v", StringComparison.Ordinal) == true) return null;
         if (tag is null || !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version) ||
             version.Build < 0 || version.Revision >= 0 || "v" + version != tag)
             throw new InvalidDataException("Expected a release tag in vMAJOR.MINOR.PATCH format.");
@@ -115,7 +111,7 @@ public sealed class ReleaseUpdates
         var notes = release.GetProperty("body").GetString() ?? "";
         DateTimeOffset? published = release.TryGetProperty("published_at", out var date) && date.TryGetDateTimeOffset(out var value)
             ? value : null;
-        return new(version, notes.Length > 7000 ? notes[..7000] + "…" : notes, published, prerelease, assets);
+        return new(version, notes.Length > 7000 ? notes[..7000] + "…" : notes, published, assets);
     }
 
     private static bool IsAssetName(string name) => name is Asset or Manifest || name.Length < 64 &&
