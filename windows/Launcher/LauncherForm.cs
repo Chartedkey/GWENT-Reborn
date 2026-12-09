@@ -18,7 +18,7 @@ internal sealed class LauncherForm : Form
     private static readonly int[] WorkerModes = [SearchWorkers.Default, 2, 4, 6, SearchWorkers.Automatic];
     private readonly ComboBox workers = Picker("1", "2", "4", "6", "Auto");
     private readonly ComboBox pace = Picker();
-    private readonly GroupBox aiSettings = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new(8) };
+    private readonly GroupBox aiSettings = new() { Size = new(420, 151), Padding = new(8) };
     private readonly Label difficultyLabel = new(), workersLabel = new(), speedLabel = new(), paceLabel = new();
     private readonly ComboBox deck = Picker("Historical roster", "Practice roster");
     private readonly ComboBox language = Picker("Русский", "English");
@@ -53,9 +53,11 @@ internal sealed class LauncherForm : Form
         ForeColor = Color.WhiteSmoke;
         Font = new("Segoe UI", 10);
         Controls.Add(table);
-        var settings = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Top, AutoSize = true };
+        var settings = new TableLayoutPanel { ColumnCount = 2, RowCount = 4, Dock = DockStyle.Fill };
         settings.ColumnStyles.Add(new(SizeType.Absolute, 173));
-        settings.ColumnStyles.Add(new(SizeType.Absolute, 235));
+        settings.ColumnStyles.Add(new(SizeType.Percent, 100));
+        for (int row = 0; row < settings.RowCount; row++)
+            settings.RowStyles.Add(new(SizeType.Percent, 25));
         foreach (var (label, picker) in new[] { (difficultyLabel, difficulty), (workersLabel, workers),
             (speedLabel, speed), (paceLabel, pace) })
         {
@@ -141,7 +143,7 @@ internal sealed class LauncherForm : Form
                 if (group.Width < 400 || group.Height < 100 ||
                     grid.Controls.Cast<Control>().Any(control => !control.Visible ||
                         !grid.ClientRectangle.Contains(control.Bounds)))
-                    throw new InvalidDataException("AI settings are clipped or hidden.");
+                    throw new InvalidDataException($"AI settings are clipped or hidden ({group.Size}, grid {grid.Size}).");
                 using var image = new Bitmap(group.Width, group.Height);
                 group.DrawToBitmap(image, group.ClientRectangle);
                 image.Save(screenshot, System.Drawing.Imaging.ImageFormat.Png);
