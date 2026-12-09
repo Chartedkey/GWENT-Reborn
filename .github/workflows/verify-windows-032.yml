@@ -1,0 +1,301 @@
+name: Verify Windows 0.3.1 to 0.3.2 release
+on:
+  push:
+    branches: [verify/windows-0.3.2-update]
+    paths: [.github/workflows/verify-windows-032.yml]
+concurrency:
+  group: verify-and-release-windows-032
+  cancel-in-progress: false
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.100'
+      - name: Validate exact Windows artifacts and rehearse the update and rollback
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'reborn-update-check'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $runs = @{'0.3.1'='47877797956'; '0.3.2'='48336460170'}
+          $shas = @{'0.3.1'='b48a2d5fb66166ee6f9f83c6230b9ca0cf69e537'; '0.3.2'='63b31172caf5d5e6d656efd3c9dde70b17817e2f'}
+          foreach ($version in '0.3.1','0.3.2') {
+            $run = $runs[$version]
+            gh run watch $run --exit-status --interval 6
+            if ($LASTEXITCODE -ne 0) { throw "Windows build $run did not succeed" }
+            $metadata = gh api "repos/$env:GH_REPO/actions/runs/$run" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $metadata.head_sha -ne $shas[$version] -or
+                $metadata.status -ne 'completed' -or $metadata.conclusion -ne 'success' -or
+                $metadata.path -ne '.github/workflows/reborn-windows.yml') { throw "Wrong Windows build for $version" }
+            $path = Join-Path $root $version
+            gh run download $run --name GWENT-Reborn-Windows-x64 --dir $path
+            if ($LASTEXITCODE -ne 0) { throw "Missing portable archive for $version" }
+            gh run download $run --name GWENT-Reborn-Update-Components --dir (Join-Path $path 'update')
+            if ($LASTEXITCODE -ne 0) { throw "Missing update components for $version" }
+            $zip = Join-Path $path 'GWENT-Reborn-Windows-x64.zip'
+            $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            $expected = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0]
+            if ($actual -ne $expected) { throw "Inner portable archive SHA-256 mismatch for $version" }
+            Write-Output "PORTABLE_SHA256 $version $actual"
+            $app = Join-Path $path 'app'
+            Expand-Archive $zip -DestinationPath $app
+            $manifest = Get-Content (Join-Path $path 'update/REBORN-UPDATE.json') -Raw | ConvertFrom-Json
+            if ($manifest.schema -ne 1 -or $manifest.version -ne $version) { throw "Manifest version mismatch for $version" }
+            $managed = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $app 'GWENT-Reborn.dll')).Version.ToString(3)
+            $exe = (Get-Item (Join-Path $app 'GWENT-Reborn.exe')).VersionInfo.ProductVersion -split '\+'
+            if ($managed -ne $version -or ([version]$exe[0]).ToString(3) -ne $version) { throw "EXE or assembly version mismatch for $version" }
+          }
+          $probe = Join-Path $root 'probe'
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          Set-Content -Encoding utf8 -Path (Join-Path $probe 'Probe.csproj') -Value @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><UseWindowsForms>true</UseWindowsForms></PropertyGroup>
+          </Project>
+          '@
+          Set-Content -Encoding utf8 -Path (Join-Path $probe 'Program.cs') -Value @'
+          using System.Diagnostics;
+          using System.IO.Compression;
+          using System.Reflection;
+          using System.Runtime.Loader;
+          using System.Security.Cryptography;
+          using System.Text.Json;
+          
+          const string one = "0.3.1", two = "0.3.2";
+          var root = args.Single();
+          string VersionPath(string version, string part) => Path.Combine(root, version, part);
+          var oldApp = VersionPath(one, "app");
+          var newApp = VersionPath(two, "app");
+          var staged = Path.Combine(root, "assembled");
+          var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GWENT-Reborn");
+          Require(!Directory.Exists(profile), "Test requires an isolated, fresh Windows profile");
+          
+          static void Require(bool ok, string description)
+          {
+              if (!ok) throw new InvalidDataException(description);
+          }
+          
+          static AssemblyLoadContext LoadContext(string folder, string id)
+          {
+              var context = new AssemblyLoadContext(id);
+              context.Resolving += (_, reference) =>
+              {
+                  if (reference.Name != "Core") return null;
+                  return context.LoadFromAssemblyPath(Path.Combine(folder, "Core.dll"));
+              };
+              return context;
+          }
+          
+          static object? Call(Assembly assembly, string type, string method, params object?[] values)
+          {
+              var selected = assembly.GetType(type, true)!.GetMethod(method, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+                  ?? throw new InvalidOperationException(type + "." + method);
+              return selected.Invoke(null, values);
+          }
+          
+          static string Hash(string path)
+          {
+              using var data = File.OpenRead(path);
+              return Convert.ToHexStringLower(SHA256.HashData(data));
+          }
+          
+          var baseline = LoadContext(oldApp, "baseline").LoadFromAssemblyPath(Path.Combine(oldApp, "Core.dll"));
+          var next = LoadContext(newApp, "next").LoadFromAssemblyPath(Path.Combine(newApp, "Core.dll"));
+          const string updates = "Reborn.ReleaseUpdates", package = "Reborn.PackageIntegrity";
+          var versionOne = Version.Parse(one);
+          var versionTwo = Version.Parse(two);
+          byte[] Metadata(string tag, bool immutable = true, bool prerelease = false) => JsonSerializer.SerializeToUtf8Bytes(new
+          {
+              draft = false, prerelease, immutable, tag_name = tag, body = "Fixture",
+              html_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/tag/" + tag,
+              assets = new[] { new {
+                  name = "GWENT-Reborn-Windows-x64.zip",
+                  digest = "sha256:" + Hash(VersionPath(two, "GWENT-Reborn-Windows-x64.zip")),
+                  size = new FileInfo(VersionPath(two, "GWENT-Reborn-Windows-x64.zip")).Length,
+                  browser_download_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/download/" + tag + "/GWENT-Reborn-Windows-x64.zip"
+              }}
+          });
+          var stable = Enum.Parse(baseline.GetType("Reborn.UpdateChannel", true)!, "Stable");
+          Require(Call(baseline, updates, "Parse", Metadata("v" + two), versionOne, stable) != null, "0.3.1 refuses a compatible 0.3.2");
+          try
+          {
+              Require(Call(baseline, updates, "Parse", Metadata("mac-v99.0.0"), versionOne, stable) == null, "0.3.1 accepted a macOS update");
+          }
+          catch (TargetInvocationException error) when (error.InnerException is InvalidDataException) { }
+          Require(Call(next, updates, "Parse", Metadata("mac-v99.0.0"), versionOne) == null, "Windows accepted a macOS update");
+          Require(Call(next, updates, "Parse", Metadata("v99.0.0", prerelease: true), versionOne) == null, "Windows accepted a prerelease");
+          Require(Call(next, updates, "Parse", Metadata("v" + two), versionTwo) == null, "Windows offered an equal version");
+          
+          foreach (var (version, app, core) in new[] { (one, oldApp, baseline), (two, newApp, next) })
+          {
+              Call(core, package, "Verify", app);
+              var update = VersionPath(version, "update");
+              var manifestPath = Path.Combine(update, "REBORN-UPDATE.json");
+              using var manifest = JsonDocument.Parse(File.ReadAllBytes(manifestPath));
+              var payload = manifest.RootElement;
+              Require(payload.GetProperty("sums").GetString() == File.ReadAllText(Path.Combine(app, "SHA256SUMS")),
+                  $"Component and portable manifests differ for {version}");
+              var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+              foreach (var component in payload.GetProperty("components").EnumerateObject())
+              {
+                  var path = Path.Combine(update, component.Name);
+                  using var archive = ZipFile.OpenRead(path);
+                  Require(archive.Entries.Count == component.Value.GetArrayLength(), "Component count mismatch");
+                  foreach (var item in component.Value.EnumerateArray())
+                  {
+                      string name = item.GetProperty("path").GetString()!;
+                      var entry = archive.GetEntry(name) ?? throw new InvalidDataException(name);
+                      using var stream = entry.Open();
+                      string expected = item.GetProperty("sha256").GetString()!;
+                      Require(names.Add(name) && expected == Convert.ToHexStringLower(SHA256.HashData(stream)) &&
+                          expected == Hash(Path.Combine(app, name)), $"Component hash mismatch: {version} {name}");
+                  }
+                  Console.WriteLine($"COMPONENT_SHA256 {version} {component.Name} {Hash(path)}");
+              }
+              Require(names.Count == File.ReadLines(Path.Combine(app, "SHA256SUMS")).Count(), "Update does not cover every file");
+              Console.WriteLine($"MANIFEST_SHA256 {version} {Hash(manifestPath)}");
+          }
+          var plan = Call(baseline, updates, "ParseComponents", File.ReadAllBytes(VersionPath(two, "update/REBORN-UPDATE.json")));
+          Directory.CreateDirectory(staged);
+          Func<string, Task<string>> fetch = name => Task.FromResult(Path.Combine(VersionPath(two, "update"), name));
+          await (Task)Call(baseline, updates, "AssembleComponents", plan, oldApp, staged, fetch, CancellationToken.None)!;
+          RotateBase(oldApp);
+          Call(next, package, "Verify", staged);
+          Require(Hash(Path.Combine(staged, "SHA256SUMS")) == Hash(Path.Combine(newApp, "SHA256SUMS")), "0.3.1 did not assemble the exact 0.3.2 package");
+          
+          void RotateBase(string folder)
+          {
+              AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", folder + Path.DirectorySeparatorChar);
+              Require(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory) == folder, "Could not isolate activation base folder");
+          }
+          
+          var oldLauncher = LoadContext(oldApp, "old-launcher").LoadFromAssemblyPath(Path.Combine(oldApp, "GWENT-Reborn.dll"));
+          var installed = LoadContext(staged, "staged-launcher").LoadFromAssemblyPath(Path.Combine(staged, "GWENT-Reborn.dll"));
+          var offline = Path.Combine(profile, "offline-session");
+          var receipt = Path.Combine(offline, "ready.json");
+          var oldSums = Path.Combine(oldApp, "SHA256SUMS");
+          var newSums = Path.Combine(staged, "SHA256SUMS");
+          foreach (var line in File.ReadLines(oldSums))
+          {
+              var name = line[66..];
+              if (!name.StartsWith("runtime/", StringComparison.Ordinal)) continue;
+              var file = Path.Combine(offline, name);
+              Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+              File.Copy(Path.Combine(oldApp, name), file);
+          }
+          var mod = Path.Combine(offline, "client", "Mods", "GwentAI.dll");
+          Directory.CreateDirectory(Path.GetDirectoryName(mod)!);
+          File.Copy(Path.Combine(oldApp, "runtime", "ai", "dist", "GwentAI.dll"), mod);
+          var data = new Dictionary<string, string> {
+              ["preferences.json"] = """{"CheckOnStartup":false,"Russian":true,"Difficulty":2,"Windowed":true}""",
+              ["installation/current/fixture.txt"] = "imported client fixture",
+              ["offline-session/client/UserData/player.json"] = "profile and saved deck fixture",
+              ["offline-session/runtime/ai/.runtime/server-data/gwent.db"] = "collection fixture",
+              ["offline-session/matches/fixture.json"] = "history fixture"
+          };
+          foreach (var (name, value) in data)
+          {
+              var path = Path.Combine(profile, name);
+              Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+              File.WriteAllText(path, value);
+          }
+          var expectedHashes = data.Keys.ToDictionary(name => name, name => Hash(Path.Combine(profile, name)));
+          void CheckData()
+          {
+              foreach (var (name, hash) in expectedHashes)
+                  Require(Hash(Path.Combine(profile, name)) == hash, "User data changed: " + name);
+          }
+          void CheckActive(string version)
+          {
+              using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile, "active-launcher.json")));
+              Require(state.RootElement.GetProperty("Active").GetProperty("Version").GetString() == version,
+                  "Wrong active launcher version");
+          }
+          void StopStagedLaunchers()
+          {
+              foreach (var process in Process.GetProcessesByName("GWENT-Reborn"))
+              using (process)
+              {
+                  try
+                  {
+                      var name = process.MainModule?.FileName;
+                      if (string.Equals(name, Path.Combine(staged, "GWENT-Reborn.exe"), StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(name, Path.Combine(oldApp, "GWENT-Reborn.exe"), StringComparison.OrdinalIgnoreCase))
+                      {
+                          process.Kill(entireProcessTree: true);
+                          process.WaitForExit(5000);
+                      }
+                  }
+                  catch (InvalidOperationException) when (process.HasExited) { }
+              }
+          }
+          const string integrity = "Reborn.PreparedIntegrity", upgrade = "Reborn.RuntimeUpgrade";
+          try
+          {
+              Call(baseline, integrity, "Record", offline, receipt, oldSums);
+              using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+              await (Task)Call(oldLauncher, "LauncherActivation", "InstallAsync", staged, versionTwo, versionOne, timeout.Token)!;
+              CheckActive(two);
+              StopStagedLaunchers();
+              Call(next, upgrade, "Apply", offline, receipt, staged, true, false);
+              Call(next, integrity, "Verify", offline, receipt, newSums);
+              Require(Hash(mod) == Hash(Path.Combine(staged, "runtime", "ai", "dist", "GwentAI.dll")), "Client mod was not updated");
+              CheckData();
+              RotateBase(staged);
+              Require((bool)Call(next, upgrade, "RestorePrevious", offline, receipt)!, "No runtime rollback");
+              Call(next, integrity, "Verify", offline, receipt, oldSums);
+              Require(Hash(mod) == Hash(Path.Combine(oldApp, "runtime", "ai", "dist", "GwentAI.dll")), "Client mod was not restored");
+              Call(installed, "LauncherActivation", "Rollback", versionTwo);
+              CheckActive(one);
+              CheckData();
+              Console.WriteLine("PASS: actual 0.3.1 updater assembled and activated 0.3.2; runtime upgrade, user data, rollback and platform filtering verified");
+          }
+          finally { StopStagedLaunchers(); }
+          '@
+          dotnet run --project (Join-Path $probe 'Probe.csproj') -c Release -- $root
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged update and rollback test failed' }
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish through the main branch immutable release workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          for entry in 'v0.3.1:47877797956:b48a2d5fb66166ee6f9f83c6230b9ca0cf69e537' 'v0.3.2:48336460170:63b31172caf5d5e6d656efd3c9dde70b17817e2f'; do
+            IFS=: read -r tag build sha <<< "$entry"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Refusing to overwrite an existing release: $tag" >&2
+              exit 1
+            fi
+            since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            gh workflow run reborn-release.yml --ref main -f version="$tag" -f build_run="$build" -f publish=true
+            run=""
+            for attempt in {1..30}; do
+              run="$(gh run list --workflow reborn-release.yml --branch main --event workflow_dispatch --created ">=$since" --limit 20 --json databaseId,displayTitle --jq ".[] | select(.displayTitle == \"Windows release $tag from CI $build\") | .databaseId")"
+              if [[ -n "$run" ]]; then break; fi
+              sleep 4
+            done
+            [[ "$run" =~ ^[0-9]+$ ]]
+            echo "RELEASE_CI $tag $run"
+            gh run watch "$run" --exit-status --interval 8
+            gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg tag "$tag" '
+              select(.tag_name == $tag and .immutable == true and .draft == false and .prerelease == false) |
+              {tag_name,html_url,package:(.assets[] | select(.name=="GWENT-Reborn-Windows-x64.zip") | {name,digest,size})}'
+            test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$sha"
+          done
