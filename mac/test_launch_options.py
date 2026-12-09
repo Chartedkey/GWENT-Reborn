@@ -49,7 +49,7 @@ class LaunchOptionsTests(unittest.TestCase):
                 self.assertFalse((root / ".reborn-ai-session").exists())
                 self.assertEqual(data.read_bytes(), b"history")
                 self.assertEqual(options.overrides("stock", "original", "maximized", 1280, 720)
-                                 ["REBORN_MAC_WINDOW_HELPER"], str(resources / "RebornWindow.exe"))
+                                 ["REBORN_MAC_WINDOW_HELPER"], str((resources / "RebornWindow.exe").resolve(strict=True)))
 
     def test_does_not_apply_to_modified_ai(self):
         with tempfile.TemporaryDirectory() as work:
