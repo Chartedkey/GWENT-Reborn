@@ -1,0 +1,70 @@
+name: Stage verified Windows release assets
+on:
+  push:
+    branches: [verify/windows-0.3.2-update]
+    paths: [.github/workflows/stage-windows-032-assets.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require immutable releases
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+      - name: Verify and upload the original CI artifacts to the drafts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for version in 0.3.1 0.3.2; do
+            tag="v$version"
+            if [[ "$version" = 0.3.1 ]]; then
+              run=47877797956
+              commit=b48a2d5fb66166ee6f9f83c6230b9ca0cf69e537
+              cat > verified.sha256 <<'VERIFIED031'
+          73422606bd0abd65b0d2e2e8544bc8ecebfd6606338df9847251fe510e5a3241  GWENT-Reborn-Windows-x64.zip
+          545672d39b1faffd40fbef125859334e228577684b8619fed7f6ae6d97faa129  update/component-ai-dependencies.zip
+          25f5abb7898790dd273c43602fcfa5c19c9cc97f4060a4fa46f7d0f972e8d6c0  update/component-ai-engine.zip
+          eaa27457620072991297871bcb99f5cec81699f67747766a2d52cf20c629efe9  update/component-dotnet.zip
+          b95ec61e502bb8dec2f61becbdc8d2deffb8af246b2d616099129240c99902d6  update/component-launcher.zip
+          662cd0f65936492fd662b8bff68e68387b64471311a7d84aa6e901177c4c4b13  update/component-python.zip
+          1e369f174ef3c32c093eca42a3aedaf8009757526b114e7d582d32ba0c88c40a  update/component-runtime.zip
+          5aa3f192bd4450c2a77308035c7eed54ecb275b5f362308b9de32990910f9702  update/REBORN-UPDATE.json
+          VERIFIED031
+            else
+              run=48336460170
+              commit=63b31172caf5d5e6d656efd3c9dde70b17817e2f
+              cat > verified.sha256 <<'VERIFIED032'
+          75fb3d229e44ccabe275cb3ba83599ad90a9579f42f5ecf131888528538c222f  GWENT-Reborn-Windows-x64.zip
+          0c5e06fa5a3793108dbf26c16a4873c187d3ce5a09ac824b082eb07ba2959f2e  update/component-ai-dependencies.zip
+          3850b5ea4f94fd5aa62e6c0ec93ccf7fc817fbf7f60b964999d6e2b8c08473ad  update/component-ai-engine.zip
+          49759abf43d6f1540dff55040d7874305ab61f8f8bd91887a66f673a6ba2b600  update/component-dotnet.zip
+          b06763bdb7d1e80127ca186b4a8a429d89307345698427c69e3b3da6f69f77ef  update/component-launcher.zip
+          3926c8705c96295da988a481d796f24484a1c12add57f836274a316fa9acba07  update/component-python.zip
+          925afb2cd9691e3fa05cbf1b471e20ad9f9baf58b3f09dd44a6ef262bc135e8d  update/component-runtime.zip
+          eec6575435141ed3f183e0a5c8bf5713d94ec6ef54eddf6b8d3bf893222bfa4d  update/REBORN-UPDATE.json
+          VERIFIED032
+            fi
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$commit"
+            gh release view "$tag" --json isDraft,isPrerelease,tagName | jq -e --arg tag "$tag" '.isDraft and (.isPrerelease|not) and .tagName==$tag'
+            gh run download "$run" --name GWENT-Reborn-Windows-x64 --dir "$version"
+            gh run download "$run" --name GWENT-Reborn-Update-Components --dir "$version/update"
+            (cd "$version" && sha256sum --strict --check ../verified.sha256 && sha256sum --strict --check GWENT-Reborn-Windows-x64.zip.sha256)
+            count="$(($(wc -l < verified.sha256)+1))"
+            test "$(find "$version" -type f | wc -l)" -eq "$count"
+            gh release upload "$tag" "$version/GWENT-Reborn-Windows-x64.zip" "$version/GWENT-Reborn-Windows-x64.zip.sha256" "$version"/update/*
+            gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" --jq ".[][] | select(.tag_name==\"$tag\" and .draft and (.prerelease|not)) | .assets[]" > assets.jsonl
+            test "$(wc -l < assets.jsonl)" -eq "$count"
+            while read -r hash path; do
+              jq -es --arg name "${path##*/}" --arg sha "sha256:$hash" 'any(.[]; .name==$name and .digest==$sha)' assets.jsonl >/dev/null
+            done < verified.sha256
+            echo "DRAFT_ASSETS_VERIFIED $tag $count"
+          done
