@@ -36,6 +36,7 @@ def install_fixture(root, shim):
     script.write_text(source)
     (root / "client").mkdir()
     (ai / ".runtime/home").mkdir(parents=True)
+    (ai / ".runtime/hosts").write_text("127.0.0.1 localhost\n")
     (ai / ".venv/bin").mkdir(parents=True)
     (ai / ".venv/bin/python").symlink_to(sys.executable)
     (ai / "dist").mkdir(exist_ok=True)
@@ -66,14 +67,28 @@ def check_mach_dependencies(wine):
     env = graphics.wine_library_environment(wine)
     library_dirs = [Path(folder) for folder in env["DYLD_LIBRARY_PATH"].split(os.pathsep)]
     unix = library_dirs[-1]
-    binaries = [wine / "bin/wine", wine / "bin/wineserver", *unix.glob("*.so")]
-    for binary in binaries:
+    pending = [wine / "bin/wine", wine / "bin/wineserver", *unix.glob("*.so")]
+    inspected = set()
+    while pending:
+        binary = pending.pop().resolve()
+        if binary in inspected:
+            continue
+        inspected.add(binary)
         loads = subprocess.check_output(["otool", "-arch", "x86_64", "-L", binary], text=True)
         for row in loads.splitlines()[1:]:
             name = row.strip().split(" (compatibility version", 1)[0]
-            if name.startswith("@rpath/"):
-                assert any((folder / name.removeprefix("@rpath/")).is_file() for folder in library_dirs), (binary, name)
-    print("PASS: all direct @rpath imports of Wine and DXMT in the installed tree are present")
+            if name.startswith(("/usr/lib/", "/System/Library/")):
+                continue
+            candidates = [folder / Path(name).name for folder in library_dirs]
+            if name.startswith("@loader_path/"):
+                candidates.append(binary.parent / name.removeprefix("@loader_path/"))
+            elif name.startswith("@executable_path/"):
+                candidates.append(wine / "bin" / name.removeprefix("@executable_path/"))
+            target = next((candidate for candidate in candidates if candidate.is_file()), None)
+            assert target is not None, (binary, name)
+            assert target.resolve().is_relative_to(wine), (binary, target)
+            pending.append(target)
+    print(f"PASS: Wine and DXMT local Mach-O dependency traversal verified {len(inspected)} images")
 
 
 def main():

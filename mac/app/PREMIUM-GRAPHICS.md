@@ -83,3 +83,25 @@ D3D11 stream-output пути не проверена. Статические и�
 
 - [Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/)
 - [Графические варианты CodeWeavers](https://support.codeweavers.com/miscellanous/advanced-settings-in-crossover-mac)
+
+## Исправление запуска DXMT в 0.1.3
+
+В 0.1.2 проверка `wine --version` не запускала Wine Server. В архиве
+WS12WineSikarugir11.0_1 отсутствует `libinotify.0.dylib`, а у
+`wineserver` для неё есть ссылка `@rpath` без команды `LC_RPATH`.
+В Unix-модулях Wine также есть ссылки на GStreamer и FFmpeg.
+
+При первом запуске DXMT 0.1.3 лаунчер получает закреплённый шаблон
+Sikarugir 1.0.26 и извлекает библиотеки из `Contents/Frameworks`.
+Архив и набор установленных файлов проверяются по SHA-256. Библиотеки
+добавляются к существующему Wine DXMT. Локальные пути передаются
+только дочерним процессам Wine выбранного сеанса, после входа в
+сетевое окружение лаунчера. DXVK использует прежний путь запуска.
+
+В CI запускаются `wineserver --persistent`, `wineboot -u` и Windows
+`cmd` через сценарий лаунчера. Отдельно проверяются зависимости Mach-O,
+восстановление существующей установки и отсутствие повторной загрузки
+после исправления. Для проверки обновления берутся именно опубликованные
+активы 0.1.2. Сценарий проверки премиальных карт на M4 описан выше.
+
+[Исходный шаблон Sikarugir](https://github.com/Sikarugir-App/Template/releases/tag/v1.0)
