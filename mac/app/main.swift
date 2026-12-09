@@ -4,9 +4,50 @@ import UniformTypeIdentifiers
 
 private func versionLabel(_ version: String) -> String { "macOS · " + version }
 
+private struct GameOptions {
+    static let workerModes = [1, 2, 4, 6, 0]
+    static let speeds = ["stock", "lightning", "fast", "balanced", "deliberate", "maximum"]
+    static let paces = ["original", "fast"]
+    static let displays = ["windowed", "maximized", "fullscreen"]
+
+    static func index(_ key: String, in choices: [String], defaults: UserDefaults) -> Int {
+        choices.firstIndex(of: defaults.string(forKey: key) ?? "") ?? 0
+    }
+
+    static func workerIndex(_ defaults: UserDefaults) -> Int {
+        let saved = defaults.object(forKey: "workers") as? Int ?? 1
+        return workerModes.firstIndex(of: saved) ?? 0
+    }
+
+    static func automaticWorkers(cores: Int, bytes: UInt64) -> Int {
+        // Mono workers have a 2 GiB RSS stop. Leave 6 GiB and one performance
+        // core for macOS, the Wine client and the local backend.
+        let gib = bytes / (1 << 30)
+        let memorySlots = gib > 6 ? Int((gib - 6) / 2) : 0
+        let capacity = min(max(1, cores - 1), memorySlots)
+        return [6, 4, 2].first(where: { $0 <= capacity }) ?? 1
+    }
+
+    static func workerCount(_ option: Int) -> Int {
+        guard option == 0 else { return option }
+        var cores: Int32 = 0
+        var size = MemoryLayout.size(ofValue: cores)
+        let result = sysctlbyname("hw.perflevel0.logicalcpu", &cores, &size, nil, 0)
+        let info = ProcessInfo.processInfo
+        let budgetCPU = result == 0 && cores > 0 ? Int(cores) : max(1, info.activeProcessorCount / 2)
+        return automaticWorkers(cores: budgetCPU, bytes: info.physicalMemory)
+    }
+
+    static func launchSize(visible: NSSize, scale: CGFloat) -> (Int, Int) {
+        // Wine RetinaMode uses backing pixels. Leave room for window chrome.
+        (max(1, min(1280, Int(visible.width * scale))),
+         max(1, min(720, Int(max(1, visible.height - 36) * scale))))
+    }
+}
+
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 550, height: 355),
+        contentRect: NSRect(x: 0, y: 0, width: 550, height: 410),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     private let status = NSTextField(wrappingLabelWithString: "Проверка установленного окружения…")
     private let progress = NSProgressIndicator()
@@ -19,11 +60,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let difficulty = NSPopUpButton(frame: .zero, pullsDown: false)
     private let workers = NSPopUpButton(frame: .zero, pullsDown: false)
     private let graphics = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let pace = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let display = NSPopUpButton(frame: .zero, pullsDown: false)
     private let mac = Bundle.main.resourceURL!.appendingPathComponent("mac")
     private let python = Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3")
     private let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.5"
     private var child: Process?
     private var availableUpdate: String?
     private var updateStatus = ""
@@ -88,12 +132,23 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         subtitle.textColor = .secondaryLabelColor
         language.addItems(withTitles: ["Русский", "English"])
         difficulty.addItems(withTitles: ["Easy", "Normal", "Hard", "Impossible"])
-        workers.addItems(withTitles: ["1", "2"])
+        workers.addItems(withTitles: ["1", "2", "4", "6", "Авто"])
+        speed.addItems(withTitles: ["Штатная", "Молниеносная · 1 с", "Быстрая · 3 с",
+                                  "Сбалансированная · 5 с", "Вдумчивая · 10 с", "Максимум · 20–30 с"])
+        pace.addItems(withTitles: ["Оригинальный", "Ускоренный"])
+        display.addItems(withTitles: ["Оконный", "Максимизированный", "Полноэкранный"])
         graphics.addItems(withTitles: ["DXVK", "DXMT"])
         let defaults = UserDefaults.standard
         language.selectItem(at: defaults.string(forKey: "language") == "en" ? 1 : 0)
         difficulty.selectItem(at: max(0, min(3, defaults.object(forKey: "tier") as? Int ?? 2)))
-        workers.selectItem(at: defaults.integer(forKey: "workers") == 2 ? 1 : 0)
+        workers.selectItem(at: GameOptions.workerIndex(defaults))
+        speed.selectItem(at: GameOptions.index("speed", in: GameOptions.speeds, defaults: defaults))
+        pace.selectItem(at: GameOptions.index("pace", in: GameOptions.paces, defaults: defaults))
+        display.selectItem(at: GameOptions.index("display", in: GameOptions.displays, defaults: defaults))
+        for picker in [language, difficulty, workers, graphics, speed, pace, display] {
+            picker.target = self
+            picker.action = #selector(rememberOptions)
+        }
         graphics.selectItem(at: defaults.string(forKey: "graphics") == "dxmt" ? 1 : 0)
         status.maximumNumberOfLines = 4
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -104,9 +159,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             option("Воркеры", workers), option("Графика", graphics)
         ])
         options.spacing = 18
+        let timing = NSStackView(views: [
+            option("Скорость поиска", speed), option("Темп Practice", pace), option("Окно игры", display)
+        ])
+        timing.spacing = 18
         let actions = NSStackView(views: [choose, play])
         let secondary = NSStackView(views: [export, update, rollback])
-        let body = NSStackView(views: [heading, subtitle, options, status, progress, actions, secondary])
+        let body = NSStackView(views: [heading, subtitle, options, timing, status, progress, actions, secondary])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 13
@@ -146,7 +205,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         update.isEnabled = !busy && availableUpdate != nil
         update.title = availableUpdate.map { "Обновить до " + String($0.dropFirst(5)) + "…" } ?? "Обновить…"
         rollback.isEnabled = !busy && FileManager.default.fileExists(atPath: root.appendingPathComponent("update.rollback.json").path)
-        [language, difficulty, workers, graphics].forEach { $0.isEnabled = !busy }
+        [language, difficulty, workers, graphics, speed, pace, display].forEach { $0.isEnabled = !busy }
         if busy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
     }
 
@@ -274,20 +333,36 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    @objc private func rememberOptions() {
+        let defaults = UserDefaults.standard
+        defaults.set(difficulty.indexOfSelectedItem, forKey: "tier")
+        defaults.set(GameOptions.workerModes[workers.indexOfSelectedItem], forKey: "workers")
+        defaults.set(graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk", forKey: "graphics")
+        defaults.set(language.indexOfSelectedItem == 0 ? "ru" : "en", forKey: "language")
+        defaults.set(GameOptions.speeds[speed.indexOfSelectedItem], forKey: "speed")
+        defaults.set(GameOptions.paces[pace.indexOfSelectedItem], forKey: "pace")
+        defaults.set(GameOptions.displays[display.indexOfSelectedItem], forKey: "display")
+    }
+
     @objc private func runGame() {
+        rememberOptions()
         let tier = difficulty.indexOfSelectedItem
-        let count = workers.indexOfSelectedItem + 1
+        let count = GameOptions.workerCount(GameOptions.workerModes[workers.indexOfSelectedItem])
         let russian = language.indexOfSelectedItem == 0
         let renderer = graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk"
         let defaults = UserDefaults.standard
-        defaults.set(tier, forKey: "tier")
-        defaults.set(count, forKey: "workers")
-        defaults.set(renderer, forKey: "graphics")
-        defaults.set(russian ? "ru" : "en", forKey: "language")
+        // Unity starts on the primary display. For maximization Wine obtains
+        // the work area of the actual game window instead of assuming its origin.
+        let screen = NSScreen.screens.first ?? window.screen
+        let (width, height) = screen.map {
+            GameOptions.launchSize(visible: $0.visibleFrame.size, scale: $0.backingScaleFactor)
+        } ?? (1280, 720)
         start("Проверка окружения и запуск игры…")
-        // The prototype performs its mandatory check before opening Practice.
         let args = ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
-                    "--renderer", renderer]
+                    "--renderer", renderer, "--speed", GameOptions.speeds[speed.indexOfSelectedItem],
+                    "--pace", GameOptions.paces[pace.indexOfSelectedItem],
+                    "--display", GameOptions.displays[display.indexOfSelectedItem],
+                    "--width", String(width), "--height", String(height)]
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true) { code, output in
             if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
                 self.graphics.selectItem(at: 0)
@@ -374,7 +449,29 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
-if CommandLine.arguments.contains("--reborn-ci-smoke") {
+if CommandLine.arguments.contains("--reborn-ci-settings") {
+    let suite = "com.chartedkey.gwent-reborn.ci." + UUID().uuidString
+    let before = UserDefaults(suiteName: suite)!
+    defer { before.removePersistentDomain(forName: suite) }
+    guard GameOptions.workerIndex(before) == 0 else { exit(1) }
+    before.set(2, forKey: "workers")
+    guard GameOptions.workerIndex(before) == 1 else { exit(1) }
+    before.set(0, forKey: "workers")
+    before.set("balanced", forKey: "speed")
+    before.set("fast", forKey: "pace")
+    before.set("maximized", forKey: "display")
+    let after = UserDefaults(suiteName: suite)!
+    guard GameOptions.workerIndex(after) == 4,
+          GameOptions.index("speed", in: GameOptions.speeds, defaults: after) == 3,
+          GameOptions.index("pace", in: GameOptions.paces, defaults: after) == 1,
+          GameOptions.index("display", in: GameOptions.displays, defaults: after) == 1,
+          GameOptions.automaticWorkers(cores: 4, bytes: 16 << 30) == 2,
+          GameOptions.automaticWorkers(cores: 8, bytes: 24 << 30) == 6,
+          GameOptions.automaticWorkers(cores: 8, bytes: 8 << 30) == 1,
+          GameOptions.launchSize(visible: NSSize(width: 600, height: 340), scale: 2) == (1200, 608)
+    else { exit(1) }
+    print("PASS: macOS preferences, legacy workers, automatic worker limits and Retina sizing")
+} else if CommandLine.arguments.contains("--reborn-ci-smoke") {
     // Foundation and the bundle are exercised without an interactive WindowServer.
     print(Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String ?? "")
 } else if CommandLine.arguments.contains("--reborn-ci-version") {

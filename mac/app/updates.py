@@ -21,6 +21,7 @@ import zipfile
 MAC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(MAC))
 import card_text
+import launch_options
 import prototype
 import support
 
@@ -449,6 +450,7 @@ def main():
             print("REBORN_UPDATE=" + (release[0] if release else ""), flush=True)
             return
         with prototype.exclusive(root):
+            launch_options.recover(root)
             if args.command == "init":
                 seed_support(root, MAC)
             elif args.command == "install":

@@ -1,0 +1,113 @@
+"""Session-scoped Windows AI settings and display flags."""
+import ast
+import contextlib
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+
+import overlay
+
+CLOCKS = {"stock": 0, "lightning": 666, "fast": 2000, "balanced": 3333,
+          "deliberate": 6666, "maximum": 20000}
+AI_PATHS = ("client/Mods/GwentAI.dll", "gwent-ai/dist/GwentAI.dll",
+            "gwent-ai/dist/host/GwentAI.dll", "gwent-ai/dist/host-core/GwentAI.dll")
+ORIGINAL = "054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26"
+RESOURCES = Path(__file__).with_name("session-assets")
+
+
+def overrides(speed, pace, display, width, height):
+    clock = CLOCKS[speed]
+    env = {"REBORN_WINDOW_WIDTH": str(width), "REBORN_WINDOW_HEIGHT": str(height)}
+    if clock:
+        env["GWENT_REBORN_CLOCK_MS"] = str(clock)
+    if pace == "fast":
+        env["GWENT_REBORN_PRACTICE_PACE"] = "fast"
+    if display == "maximized":
+        helper = RESOURCES / "RebornWindow.exe"
+        bundle = json.loads((RESOURCES / "manifest.json").read_text(encoding="ascii"))
+        if sha(helper.read_bytes()) != bundle["window_sha256"]:
+            raise ValueError("Помощник окна не прошёл проверку.")
+        env["REBORN_MAC_WINDOW_HELPER"] = str(helper.resolve(strict=True))
+    return env
+
+
+def configure_game(source):
+    text = overlay.replace_once(source, '                "1280",', '                os.environ.get("REBORN_WINDOW_WIDTH", "1280"),')
+    text = overlay.replace_once(text, '                "720",', '                os.environ.get("REBORN_WINDOW_HEIGHT", "720"),')
+    stock = '''        game = start(
+            "game",
+            [wine, str(CLIENT / "Gwent.exe"), *session.display_args(args)],
+            env,
+            CLIENT,
+        )'''
+    text = overlay.replace_once(text, stock, '''        game_exe = CLIENT / "Gwent.exe"
+        display = session.display_args(args)
+        helper = os.environ.get("REBORN_MAC_WINDOW_HELPER")
+        command = [wine, helper, wine_path(game_exe), *display] if helper else [wine, str(game_exe), *display]
+        game = start("game", command, env, CLIENT)''')
+    ast.parse(text)
+    return text
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def replace_bytes(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".reborn-ai-", delete=False) as pending:
+        temporary = Path(pending.name)
+    try:
+        temporary.write_bytes(data)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def path_in(root, name):
+    path = root / name
+    if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"Недопустимый путь модуля ИИ: {name}")
+    return path
+
+
+def recover(root):
+    # A single atomic journal carries the verified original and the alternate
+    # hash. Older launchers always get the original DLLs back on rollback.
+    journal = path_in(root, ".reborn-ai-session")
+    if not journal.exists():
+        return
+    record = json.loads(journal.read_text(encoding="ascii"))
+    original = bytes.fromhex(record["original"])
+    if sha(original) != ORIGINAL:
+        raise ValueError("Исходный мод ИИ в журнале не прошёл проверку.")
+    paths = [path_in(root, name) for name in AI_PATHS]
+    states = [sha(path.read_bytes()) for path in paths]
+    if any(state not in (ORIGINAL, record["patched_sha256"]) for state in states):
+        raise ValueError("Файл ИИ изменился во время сеанса.")
+    for path, state in zip(paths, states):
+        if state != ORIGINAL:
+            replace_bytes(path, original)
+    journal.unlink()
+
+
+@contextlib.contextmanager
+def patched_ai(root):
+    paths = [path_in(root, name) for name in AI_PATHS]
+    originals = [path.read_bytes() for path in paths]
+    if any(sha(original) != ORIGINAL for original in originals):
+        raise ValueError("Установлен неизвестный исходный мод ИИ.")
+    bundle = json.loads((RESOURCES / "manifest.json").read_text(encoding="ascii"))
+    patched = (RESOURCES / "GwentAI.dll").read_bytes()
+    if sha(patched) != bundle["ai_sha256"]:
+        raise ValueError("Компонент ИИ не прошёл проверку.")
+    journal = path_in(root, ".reborn-ai-session")
+    if journal.exists():
+        raise ValueError("Требуется восстановление предыдущего сеанса ИИ.")
+    replace_bytes(journal, json.dumps({"original": originals[0].hex(), "patched_sha256": sha(patched)}).encode("ascii"))
+    try:
+        for path in paths:
+            replace_bytes(path, patched)
+        yield
+    finally:
+        recover(root)

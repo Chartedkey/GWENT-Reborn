@@ -1,8 +1,8 @@
-name: Mac 0A-3 launcher
+name: macOS launcher
 
 on:
   push:
-    branches: [feat/mac-0a-3, feat/mac-0.1.1, feat/mac-0.1.2, feat/mac-0.1.3, feat/mac-0.1.4]
+    branches: [feat/mac-0a-3, feat/mac-0.1.1, feat/mac-0.1.2, feat/mac-0.1.3, feat/mac-0.1.4, feat/mac-0.1.5]
     paths: ['mac/**', '.github/workflows/reborn-mac-0a-3.yml']
   workflow_dispatch:
 
@@ -15,7 +15,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  window-helper:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and verify the x86-64 Wine window helper
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'reborn-session-assets'
+          New-Item -ItemType Directory $dir | Out-Null
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $install 'VC/Auxiliary/Build/vcvars64.bat'
+          $batch = Join-Path $dir 'compile.cmd'
+          @"
+          @echo off
+          call "$vcvars"
+          if errorlevel 1 exit /b 1
+          cl /nologo /W4 /O2 /MT /utf-8 "$env:GITHUB_WORKSPACE\mac\window_helper.c" /Fe:"$dir\RebornWindow.exe" /link user32.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /W4 /O2 /MT "$env:GITHUB_WORKSPACE\mac\window_fixture.c" /Fe:"$dir\fixture with spaces.exe" /link user32.lib
+          if errorlevel 1 exit /b 1
+          "$dir\RebornWindow.exe" "$dir\fixture with spaces.exe" -screen-fullscreen 0
+          exit /b %errorlevel%
+          "@ | Set-Content -Encoding ascii $batch
+          & cmd.exe /d /c $batch
+          if ($LASTEXITCODE -ne 0) { throw "Window helper fixture failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mac-window-helper
+          path: ${{ runner.temp }}/reborn-session-assets/RebornWindow.exe
+          if-no-files-found: error
   mac-app:
+    needs: window-helper
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -49,25 +84,70 @@ jobs:
           "$work/uv" python install 3.12.12
           interpreter="$("$work/uv" python find --managed-python 3.12.12)"
           echo "REBORN_APP_PYTHON=$(dirname "$(dirname "$interpreter")")" >> "$GITHUB_ENV"
-      - name: Fetch the released 0.1.3 baseline and build the ARM64 candidate
+      - name: Build the verified search adapter and fetch the tested window helper
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          session_assets="$RUNNER_TEMP/session-assets"
+          bash mac/build-ai-session.sh "$session_assets"
+          gh run download "$GITHUB_RUN_ID" --name mac-window-helper --dir "$session_assets"
+          python3 -B - "$session_assets/RebornWindow.exe" <<'PY_WINE'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "mac")
+          import graphics
+          assert graphics.pe_machine(Path(sys.argv[1])) == 0x8664
+          PY_WINE
+      - name: Fetch the released 0.1.4 baseline and build the ARM64 candidate
         run: |
           set -euo pipefail
           base="$RUNNER_TEMP/mac-0a-3"
           mkdir "$base"
-          release=https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.3
+          release=https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.4
           for name in GWENT-Reborn-macOS-arm64-app.zip GWENT-Reborn-macOS-runtime-arm64.zip; do
             curl -fsSL --proto '=https' --proto-redir '=https' "$release/$name" -o "$base/$name"
           done
           cd "$base"
-          printf '%s  %s\n' a39c3cdf31d6085d4c37e5f7bbd174cfead5da5dfb4a00021c972106be749bcc GWENT-Reborn-macOS-arm64-app.zip 22828ee01a6e0320451a8be9755612cd703f6217bb91d820d3af30c797f79e66 GWENT-Reborn-macOS-runtime-arm64.zip | shasum -a 256 -c
+          printf '%s  %s\n' ee7af9034045223fdafe0294ec895434d4b7e192dedaa566d393a0e179a676d2 GWENT-Reborn-macOS-arm64-app.zip 22828ee01a6e0320451a8be9755612cd703f6217bb91d820d3af30c797f79e66 GWENT-Reborn-macOS-runtime-arm64.zip | shasum -a 256 -c
           cd "$GITHUB_WORKSPACE"
-          mac/app/build.sh "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3-next" 0.1.4
+          mac/app/build.sh "$RUNNER_TEMP/mac-0a-2/mac/support" "$REBORN_APP_PYTHON" "$RUNNER_TEMP/mac-0a-3-next" 0.1.5 "$RUNNER_TEMP/session-assets"
       - name: Check the existing and fresh Wine prefixes through GalaxyCommunication
         run: |
           set -euo pipefail
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           git show 32d734bc48417c0105717fcb312b2c7221e8f2de:mac/graphics.py > "$RUNNER_TEMP/graphics_013.py"
           "$REBORN_APP_PYTHON/bin/python3" -B mac/ci_dxmt_runtime.py "$RUNNER_TEMP/graphics_013.py" "$RUNNER_TEMP/mac-0a-2/mac/support/runtime.tar.xz" "$RUNNER_TEMP/python-bootstrap/uv"
+      - name: Verify the shared search clock in the pinned macOS Mono runtime
+        run: |
+          set -euo pipefail
+          support="$RUNNER_TEMP/mac-0a-2/mac/support/runtime.tar.xz"
+          probe="$RUNNER_TEMP/ai-mono"
+          mkdir "$probe"
+          tar -xJf "$support" -C "$probe" mono-x86_64
+          mono="$probe/mono-x86_64/bin/mono"
+          compiler="$probe/mono-x86_64/lib/mono/4.5/mcs.exe"
+          cat > "$probe/Clock.cs" <<'CS'
+          using System;
+          using System.Reflection;
+          class Test {
+              static int Main(string[] args) {
+                  var ai = Assembly.LoadFrom(args[0]);
+                  var tiers = ai.GetType("GwentAI.Practice.Tiers", true);
+                  var tier = ai.GetType("GwentAI.Practice.Tier", true);
+                  var clock = tiers.GetMethod("Clock", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, null, new [] { tier, typeof(int) }, null);
+                  foreach (var name in new [] { "Easy", "Normal", "Hard", "Impossible" }) {
+                      var choice = tiers.GetField(name).GetValue(null);
+                      Environment.SetEnvironmentVariable("GWENT_REBORN_CLOCK_MS", "3333");
+                      if ((int)clock.Invoke(null, new object[] { choice, 20000 }) != 3333) return 1;
+                  }
+                  Console.WriteLine("PASS: fixed preset on every tier in the pinned Mono worker runtime.");
+                  return 0;
+              }
+          }
+          CS
+          "$mono" "$compiler" -out:"$probe/Clock.exe" "$probe/Clock.cs"
+          "$mono" "$probe/Clock.exe" "$RUNNER_TEMP/session-assets/GwentAI.dll"
       - name: Test updater, platform filtering and rollback
         env:
           REBORN_TEST_BUILT_APPS: ${{ runner.temp }}
@@ -79,5 +159,5 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           archive: false
-          path: ${{ runner.temp }}/mac-0a-3-next/GWENT-Reborn-macOS-0.1.4.zip
+          path: ${{ runner.temp }}/mac-0a-3-next/GWENT-Reborn-macOS-0.1.5.zip
           if-no-files-found: error

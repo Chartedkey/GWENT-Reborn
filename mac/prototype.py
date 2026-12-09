@@ -21,6 +21,7 @@ import zipfile
 
 import card_text
 import graphics
+import launch_options
 import overlay
 import support
 
@@ -176,7 +177,8 @@ def require_ready(root, ready):
         raise ValueError("Prepared component hashes or paths changed. Inspect the private workspace.")
 
 
-def session(root, check, workers, stage, difficulty="hard", renderer="dxvk"):
+def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
+            speed="stock", pace="original", display="windowed", width=1280, height=720):
     ai = root / "gwent-ai"
     log_root = ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
@@ -186,8 +188,16 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk"):
     logs.mkdir(mode=0o700)
     env = launch_env(difficulty) | {"REBORN_MAC_RUN_LOGS": str(logs)}
     command = ["/bin/bash", str(ai / "scripts/run-local.sh")]
-    command += ["--smoke"] if check else ["--windowed", "--workers", str(workers)]
-    with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch, env) as env:
+    transform = None
+    if check:
+        command += ["--smoke"]
+    else:
+        env.update(launch_options.overrides(speed, pace, display, width, height))
+        command += ["--workers", str(workers)]
+        if display != "fullscreen":
+            command.append("--windowed")
+        transform = launch_options.configure_game
+    with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch, env, transform) as env:
         print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
         log.write(f"Renderer: {renderer.upper()}\n")
         for args in (["/usr/bin/sw_vers"], ["/usr/sbin/sysctl", "-n", "hw.memsize"]):
@@ -210,8 +220,7 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk"):
                     log.write(line)
                     log.flush()
             if code := child.wait():
-                detail = failure_detail([logs / "worker-0.log", logs / "worker-1.log",
-                                         logs / "game.log", logs / "session.log"])
+                detail = failure_detail([*sorted(logs.glob("worker-*.log")), logs / "game.log", logs / "session.log"])
                 raise ValueError(detail or f"Игровой процесс завершился с кодом {code}. Журнал: {logs / 'session.log'}")
         finally:
             for sig, previous in handlers.items():
@@ -331,7 +340,12 @@ def main():
     commands.add_parser("discover").add_argument("folder", type=Path)
     play = commands.add_parser("play")
     play.add_argument("--difficulty", choices=("easy", "normal", "hard", "impossible"), default="hard")
-    play.add_argument("--workers", type=int, choices=[1, 2], default=1)
+    play.add_argument("--workers", type=int, choices=[1, 2, 4, 6], default=1)
+    play.add_argument("--speed", choices=launch_options.CLOCKS, default="stock")
+    play.add_argument("--pace", choices=("original", "fast"), default="original")
+    play.add_argument("--display", choices=("windowed", "maximized", "fullscreen"), default="windowed")
+    play.add_argument("--width", type=int, choices=range(1, 1281), default=1280, metavar="1..1280")
+    play.add_argument("--height", type=int, choices=range(1, 721), default=720, metavar="1..720")
     play.add_argument("--renderer", choices=("dxvk", "dxmt"), default="dxvk")
     play.add_argument("--ru", action="store_true", help="use original Russian card texts for this session")
     args = parser.parse_args()
@@ -350,6 +364,7 @@ def main():
     ready = root / "ready.json"
     try:
         with exclusive(root):
+            launch_options.recover(root)
             if args.action == "prepare":
                 prepare(root, args.archive.resolve(strict=True), ready)
             else:
@@ -360,8 +375,11 @@ def main():
                 if args.action == "play":
                     games = root / "gwent-ai/data/human-games"
                     before = set(games.glob("*.json"))
-                    with card_text.localized(root) if args.ru else contextlib.nullcontext():
-                        session(root, False, args.workers, "practice", args.difficulty, renderer)
+                    with launch_options.patched_ai(root), (
+                        card_text.localized(root) if args.ru else contextlib.nullcontext()
+                    ):
+                        session(root, False, args.workers, "practice", args.difficulty, renderer,
+                                args.speed, args.pace, args.display, args.width, args.height)
                     added = len(set(games.glob("*.json")) - before)
                     print(f"New match reports: {added}. Local records: {games}")
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:

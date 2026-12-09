@@ -6,16 +6,27 @@ native_support="$1"
 python_root="$2"
 output="$(mkdir -p "$3" && cd "$3" && pwd -P)"
 version="$4"
+session_assets="$5"
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 app="$work/GWENT Reborn.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources/mac/app"
-for file in prototype.py overlay.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py THIRD-PARTY-NOTICES.md; do
+for file in prototype.py overlay.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py launch_options.py THIRD-PARTY-NOTICES.md; do
   cp "$root/mac/$file" "$resources/mac/"
 done
 cp "$root/mac/app/updates.py" "$resources/mac/app/"
+mkdir -p "$resources/mac/session-assets"
+cp "$session_assets/GwentAI.dll" "$session_assets/RebornWindow.exe" "$resources/mac/session-assets/"
+python3 -B - "$resources/mac/session-assets" <<'PYTHON'
+import hashlib, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+(root / "manifest.json").write_text(json.dumps({
+    "ai_sha256": hashlib.sha256((root / "GwentAI.dll").read_bytes()).hexdigest(),
+    "window_sha256": hashlib.sha256((root / "RebornWindow.exe").read_bytes()).hexdigest(),
+}))
+PYTHON
 /usr/bin/ditto "$python_root" "$resources/python"
 # Remove cached bytecode generated at its original path before signing.
 find "$resources/python" -type d -name __pycache__ -prune -exec rm -rf {} +
@@ -58,6 +69,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 -O "$root/mac/app/ma
 /usr/bin/codesign --verify --deep --strict "$app"
 test "$("$app/Contents/MacOS/GWENT Reborn" --reborn-ci-smoke)" = com.chartedkey.gwent-reborn
 test "$("$app/Contents/MacOS/GWENT Reborn" --reborn-ci-version)" = "macOS · $version"
+"$app/Contents/MacOS/GWENT Reborn" --reborn-ci-settings
 "$resources/python/bin/python3" -E -s -B "$resources/mac/app/updates.py" --help >/dev/null
 /usr/bin/ditto -c -k --norsrc --keepParent "$app" "$output/GWENT-Reborn-macOS-arm64-app.zip"
 (

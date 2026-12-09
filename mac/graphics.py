@@ -282,24 +282,23 @@ def capture_unity_log(ai, renderer, logs, started):
         break
 
 @contextlib.contextmanager
-def session_environment(ai, renderer, fetch, env):
-    if renderer == "dxvk":
+def session_environment(ai, renderer, fetch, env, transform=None):
+    if renderer not in ("dxvk", "dxmt"):
+        raise ValueError("Неизвестный графический слой.")
+    if renderer == "dxvk" and transform is None:
         yield env
         return
-    if renderer != "dxmt":
-        raise ValueError("Неизвестный графический слой.")
-    wine = prepare_dxmt(ai, fetch, env)
     scripts = ai / "scripts"
     source = (scripts / "local_session.py").read_text(encoding="utf-8")
-    # Keep the canonical, hash-verified script intact for existing installs
-    # and rollback. The temporary file is next to it for upstream imports.
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".reborn-dxmt-",
+    if renderer == "dxmt":
+        wine = prepare_dxmt(ai, fetch, env)
+        source = "REBORN_DXMT_LIBRARIES = " + repr(wine_library_environment(wine)) + "\n" + dxmt_session(source)
+        env = env | {"GWENT_WINE_ROOT": str(wine), "GWENT_WINE_DEBUG": "+loaddll"}
+    if transform is not None:
+        source = transform(source)
+    # The canonical script stays hash-verified and compatible with rollback.
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".reborn-dxmt-" if renderer == "dxmt" else ".reborn-session-",
                                      suffix=".py", dir=scripts) as replacement:
-        replacement.write("REBORN_DXMT_LIBRARIES = " + repr(wine_library_environment(wine)) + "\n")
-        replacement.write(dxmt_session(source))
+        replacement.write(source)
         replacement.flush()
-        yield env | {
-            "GWENT_SESSION_PROGRAM": replacement.name,
-            "GWENT_WINE_ROOT": str(wine),
-            "GWENT_WINE_DEBUG": "+loaddll",
-        }
+        yield env | {"GWENT_SESSION_PROGRAM": replacement.name}
