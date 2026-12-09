@@ -1,0 +1,576 @@
+{
+  "schema_version": 1,
+  "harness_revision": "1957aafa8543da358b1f7f3fd6f7627b88e873ad",
+  "engine": {
+    "rules_version": "0.9.24.3.432",
+    "engine_sha256": "0f77d0b7ac9d00445a47c2921f6e003f7f0aaab081a47d2f2706a21c10d5b42f",
+    "host_sha256": "011391f0b43a3ac6a353e729fd078af6da739e0d9e6e4691d9b7ed537b577488",
+    "definitions_sha256": "8a591d74d9eeca1bae9d4b6d84cc1da019913c750c3b063d27d1cadbc6407943",
+    "gwent_ai_version": "0.5.0",
+    "ai_sha256": "9e8e353ca9cdeb3c4e89c307e5cb82643b6f8183f67ef6314cb7441118fdffe7",
+    "loader_sha256": "33d1ed82da16eee25ed543002d4241bd4701d427dff082134df2bc62098a9511",
+    "harmony_sha256": "70e7647876b6c3d874ea99b56627a95d1dce2e1dd791981a002578a2febc9bbd",
+    "prior_sha256": "c561932ba6beb7234a9f70ef2c47d545b4e5e3cb6b7c4a2e9b8f761360c59f98"
+  },
+  "platform": "Linux x86_64",
+  "dotnet_sdk": "10.0.404",
+  "dotnet_runtimes": [
+    "Microsoft.AspNetCore.App 10.0.15",
+    "Microsoft.NETCore.App 10.0.15"
+  ],
+  "decks": {
+    "open7-53714": {
+      "sha256": "ce195d2ef266e53dfa6cdffe9280a2a92cf9127ff902c3ea3a871d36775ff601",
+      "source_sha256": "a748d479caa483568db3b2757a8947b274ad3fdd11aa2f99ed63d688ae844863",
+      "ordered_sha256": "c98c7821c00d674e0bac2fed36345afb4469bfcc976909be8f47781d0b721818"
+    },
+    "snapshot3-monsters-nekker-consume": {
+      "sha256": "92858793febcc868a6682a379cae4ccaec0ad24afc4c5df516deb3f5d7304ec4",
+      "source_sha256": "245ee2222ea3872102e7abc0e89a8e03ef736102873c9f59f60706d14b109a89",
+      "ordered_sha256": "cc22a6d0eb64fa2f6c293158e8c81d12f6b98630eb87f3561f2879e2ee75a015"
+    },
+    "open7-53726": {
+      "sha256": "42243cf4443a2d8bb9a9cba9c03c64fb30169a279bf21127c08172d28f176572",
+      "source_sha256": "d59816ff71fc7777ff99c26fe11b60fdd70e672c6094a2f0e26f8976064feb2d",
+      "ordered_sha256": "e818ba9d259c1168a2fec401132480cb6481d38befeb52d3b29c057ffb8a17f2"
+    },
+    "snapshot3-skellige-veterans": {
+      "sha256": "af996a65386455763ea4482b407fec6163652f2ff8557f11832123b84bb35b9f",
+      "source_sha256": "a01afb6c552d17ff33ae16bbaa878f61a41ffa4faa40433e1c777608ecd9ba49",
+      "ordered_sha256": "ec76f0443e6450ddf879a3b5ce99e69c4f4c02e4f85d40a96c9a56405e7d361c"
+    },
+    "open7-53718": {
+      "sha256": "fcd7d78ad2ff18a33e702fb5c734e85951d4cb3e45809b640822d963ad784b2e",
+      "source_sha256": "3390859b398e167e6511ac37ec66c3c7730520e532c364daee94632547d9b902",
+      "ordered_sha256": "f3327693e93ec63c2c25180f4360dbbf1c8025950ca36569586a266fd8fafe9e"
+    },
+    "snapshot3-northernrealms-foltest-40": {
+      "sha256": "72a5e930aa6fb4ce5a9d48362e76449393bc52abd3737fddc1f79dd7919bc018",
+      "source_sha256": "ae9049a273943148a08278522fb13302c260f0a7b91663d4f076fb51750306db",
+      "ordered_sha256": "d8ee655ef5d8fd71b104b2c00e51335d1100f73d58b9b8af9baddafe7bd6cf3e"
+    },
+    "open7-53725": {
+      "sha256": "47caa64a43f32a7b3acfef08a3894cdf70752a97721ed223f44e6b59d80015ca",
+      "source_sha256": "8e5c92cf16db742be40a69d2c57484357bd28a9f80b4fb42288200dd4ed9acb4",
+      "ordered_sha256": "ad73ecc82b908b81f7faf6cedcd402358e0f9b2fe78a6ff33107682722de77d5"
+    },
+    "snapshot3-scoiatael-dwarfs": {
+      "sha256": "35c5cc6071419623d0cec258d0146b84518aab94a89bb1a959180a4da027842d",
+      "source_sha256": "4252bdc4ddbfe08b6f87da0ff9bcec8407acd051e45f9b13e70df8bd039e4185",
+      "ordered_sha256": "c7c56900a1dd15ecaa01c800da62b3eaca6bcffb6987786a289e20106cca8c2a"
+    },
+    "snapshot3-nilfgaard-spies": {
+      "sha256": "5d1e1e65c1122975f78cb22c85cfbd76fd2d70bca63d350fbe4e8fab20ca7743",
+      "source_sha256": "cfd439964389bd8f9e36ccb8242a9f5dd135572a22b97548f56c2b9279a9c834",
+      "ordered_sha256": "10d9444b8d7f1bf34b1757149218c0d0cb1f91f94cfbd60cb7063e57087baf45"
+    }
+  },
+  "settings": {
+    "parallel_match_limit": 2,
+    "workers_per_side": 1,
+    "tier": "hard",
+    "ordinary_budget_ms": 1200,
+    "match_timeout_seconds": 210.0,
+    "candidate": "phase + EarlyStopShadow (no active EarlyStop)",
+    "baseline": "stock",
+    "seeds": [
+      1729,
+      2731
+    ],
+    "schedule": [
+      {
+        "pair": 1,
+        "decks": [
+          "open7-53714",
+          "snapshot3-monsters-nekker-consume"
+        ]
+      },
+      {
+        "pair": 2,
+        "decks": [
+          "open7-53726",
+          "snapshot3-skellige-veterans"
+        ]
+      },
+      {
+        "pair": 3,
+        "decks": [
+          "open7-53718",
+          "snapshot3-northernrealms-foltest-40"
+        ]
+      },
+      {
+        "pair": 4,
+        "decks": [
+          "open7-53725",
+          "snapshot3-scoiatael-dwarfs"
+        ]
+      },
+      {
+        "pair": 5,
+        "decks": [
+          "snapshot3-nilfgaard-spies",
+          "snapshot3-monsters-nekker-consume"
+        ]
+      }
+    ],
+    "target_matches": 40
+  },
+  "pilot": {
+    "deck_a": "snapshot3-northernrealms-foltest-40",
+    "deck_b": "snapshot3-monsters-nekker-consume",
+    "seed": 814,
+    "engine_seconds": 101.398,
+    "wall_seconds": 110.881,
+    "decision_timing_ms": {
+      "n": 89,
+      "median": 647.195,
+      "p90": 1815.375,
+      "max": 8028.862
+    },
+    "effective_settings": [
+      {
+        "seat": "P1",
+        "mode": "baseline",
+        "tier": "hard",
+        "timeBudgetMs": 1200,
+        "Iterations": 50000,
+        "Extend": 1.5,
+        "MulliganScale": 1.5
+      },
+      {
+        "seat": "P2",
+        "mode": "candidate",
+        "tier": "hard",
+        "timeBudgetMs": 1200,
+        "Iterations": 50000,
+        "Extend": 1.5,
+        "MulliganScale": 1.5
+      }
+    ],
+    "fallbacks": 0,
+    "timeout_seconds": 240.0,
+    "winner": "A"
+  },
+  "summary": {
+    "attempted": 40,
+    "completed": 40,
+    "errors_total": 0,
+    "timeouts": 0,
+    "cleanup_failures": 0,
+    "complete_blocks": 10,
+    "baseline_all_complete": {
+      "wins": 21,
+      "losses": 16,
+      "draws": 3,
+      "wins_by_seat": {
+        "P1": 10,
+        "P2": 11
+      },
+      "decisions_ms": {
+        "n": 1915,
+        "median": 693.0,
+        "p90": 1832.2,
+        "max": 5157.1
+      },
+      "ordinary_decisions_ms": {
+        "n": 1718,
+        "median": 653.9,
+        "p90": 1810.7,
+        "max": 2058.7
+      },
+      "mulligan_all_rounds_search_ms": {
+        "n": 117,
+        "median": 2713.2,
+        "p90": 8093.8,
+        "max": 10661.1
+      },
+      "mulligan_total_per_player_match_ms": {
+        "n": 40,
+        "median": 11195.55,
+        "p90": 13522.1,
+        "max": 15449.6
+      },
+      "mulligan_search_ms_by_round": {
+        "1": {
+          "n": 40,
+          "median": 6837.9,
+          "p90": 8278.8,
+          "max": 10661.1
+        },
+        "2": {
+          "n": 40,
+          "median": 2597.75,
+          "p90": 2719.6,
+          "max": 2896.8
+        },
+        "3": {
+          "n": 37,
+          "median": 2706.5,
+          "p90": 2722.4,
+          "max": 2833.4
+        }
+      },
+      "simulations": 1410004,
+      "mulligan_simulations": 202174,
+      "fallbacks": 1,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 30682,
+      "unfinished": 0
+    },
+    "candidate_all_complete": {
+      "wins": 16,
+      "losses": 21,
+      "draws": 3,
+      "wins_by_seat": {
+        "P1": 7,
+        "P2": 9
+      },
+      "decisions_ms": {
+        "n": 1922,
+        "median": 689.45,
+        "p90": 1884.0,
+        "max": 8098.4
+      },
+      "ordinary_decisions_ms": {
+        "n": 1724,
+        "median": 648.3,
+        "p90": 1811.5,
+        "max": 2224.6
+      },
+      "mulligan_all_rounds_search_ms": {
+        "n": 118,
+        "median": 6482.55,
+        "p90": 8017.1,
+        "max": 8120.3
+      },
+      "mulligan_total_per_player_match_ms": {
+        "n": 40,
+        "median": 17692.65,
+        "p90": 23016.8,
+        "max": 24031.4
+      },
+      "mulligan_search_ms_by_round": {
+        "1": {
+          "n": 40,
+          "median": 8008.05,
+          "p90": 8018.0,
+          "max": 8120.3
+        },
+        "2": {
+          "n": 40,
+          "median": 4912.4,
+          "p90": 8011.1,
+          "max": 8032.0
+        },
+        "3": {
+          "n": 38,
+          "median": 3718.8,
+          "p90": 8014.6,
+          "max": 8098.4
+        }
+      },
+      "simulations": 1602700,
+      "mulligan_simulations": 379343,
+      "fallbacks": 0,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 43559,
+      "unfinished": 0
+    },
+    "baseline_balanced_blocks": {
+      "wins": 21,
+      "losses": 16,
+      "draws": 3,
+      "wins_by_seat": {
+        "P1": 10,
+        "P2": 11
+      },
+      "decisions_ms": {
+        "n": 1915,
+        "median": 693.0,
+        "p90": 1832.2,
+        "max": 5157.1
+      },
+      "ordinary_decisions_ms": {
+        "n": 1718,
+        "median": 653.9,
+        "p90": 1810.7,
+        "max": 2058.7
+      },
+      "mulligan_all_rounds_search_ms": {
+        "n": 117,
+        "median": 2713.2,
+        "p90": 8093.8,
+        "max": 10661.1
+      },
+      "mulligan_total_per_player_match_ms": {
+        "n": 40,
+        "median": 11195.55,
+        "p90": 13522.1,
+        "max": 15449.6
+      },
+      "mulligan_search_ms_by_round": {
+        "1": {
+          "n": 40,
+          "median": 6837.9,
+          "p90": 8278.8,
+          "max": 10661.1
+        },
+        "2": {
+          "n": 40,
+          "median": 2597.75,
+          "p90": 2719.6,
+          "max": 2896.8
+        },
+        "3": {
+          "n": 37,
+          "median": 2706.5,
+          "p90": 2722.4,
+          "max": 2833.4
+        }
+      },
+      "simulations": 1410004,
+      "mulligan_simulations": 202174,
+      "fallbacks": 1,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 30682,
+      "unfinished": 0
+    },
+    "candidate_balanced_blocks": {
+      "wins": 16,
+      "losses": 21,
+      "draws": 3,
+      "wins_by_seat": {
+        "P1": 7,
+        "P2": 9
+      },
+      "decisions_ms": {
+        "n": 1922,
+        "median": 689.45,
+        "p90": 1884.0,
+        "max": 8098.4
+      },
+      "ordinary_decisions_ms": {
+        "n": 1724,
+        "median": 648.3,
+        "p90": 1811.5,
+        "max": 2224.6
+      },
+      "mulligan_all_rounds_search_ms": {
+        "n": 118,
+        "median": 6482.55,
+        "p90": 8017.1,
+        "max": 8120.3
+      },
+      "mulligan_total_per_player_match_ms": {
+        "n": 40,
+        "median": 17692.65,
+        "p90": 23016.8,
+        "max": 24031.4
+      },
+      "mulligan_search_ms_by_round": {
+        "1": {
+          "n": 40,
+          "median": 8008.05,
+          "p90": 8018.0,
+          "max": 8120.3
+        },
+        "2": {
+          "n": 40,
+          "median": 4912.4,
+          "p90": 8011.1,
+          "max": 8032.0
+        },
+        "3": {
+          "n": 38,
+          "median": 3718.8,
+          "p90": 8014.6,
+          "max": 8098.4
+        }
+      },
+      "simulations": 1602700,
+      "mulligan_simulations": 379343,
+      "fallbacks": 0,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 43559,
+      "unfinished": 0
+    },
+    "match_seconds_engine": {
+      "n": 40,
+      "median": 115.224,
+      "p90": 130.256,
+      "max": 136.482
+    },
+    "match_seconds_wall": {
+      "n": 40,
+      "median": 126.525,
+      "p90": 144.189,
+      "max": 150.282
+    },
+    "by_pair": [
+      {
+        "pair": 1,
+        "outcomes": {
+          "baseline": 2,
+          "candidate": 6
+        }
+      },
+      {
+        "pair": 2,
+        "outcomes": {
+          "draw": 1,
+          "candidate": 2,
+          "baseline": 5
+        }
+      },
+      {
+        "pair": 3,
+        "outcomes": {
+          "baseline": 4,
+          "candidate": 3,
+          "draw": 1
+        }
+      },
+      {
+        "pair": 4,
+        "outcomes": {
+          "baseline": 6,
+          "candidate": 1,
+          "draw": 1
+        }
+      },
+      {
+        "pair": 5,
+        "outcomes": {
+          "candidate": 4,
+          "baseline": 4
+        }
+      }
+    ],
+    "by_pair_and_seed": [
+      {
+        "pair": 1,
+        "seed": 1729,
+        "outcomes": {
+          "baseline": 2,
+          "candidate": 2
+        }
+      },
+      {
+        "pair": 1,
+        "seed": 2731,
+        "outcomes": {
+          "candidate": 4
+        }
+      },
+      {
+        "pair": 2,
+        "seed": 1729,
+        "outcomes": {
+          "draw": 1,
+          "candidate": 1,
+          "baseline": 2
+        }
+      },
+      {
+        "pair": 2,
+        "seed": 2731,
+        "outcomes": {
+          "candidate": 1,
+          "baseline": 3
+        }
+      },
+      {
+        "pair": 3,
+        "seed": 1729,
+        "outcomes": {
+          "baseline": 2,
+          "candidate": 2
+        }
+      },
+      {
+        "pair": 3,
+        "seed": 2731,
+        "outcomes": {
+          "baseline": 2,
+          "candidate": 1,
+          "draw": 1
+        }
+      },
+      {
+        "pair": 4,
+        "seed": 1729,
+        "outcomes": {
+          "baseline": 2,
+          "candidate": 1,
+          "draw": 1
+        }
+      },
+      {
+        "pair": 4,
+        "seed": 2731,
+        "outcomes": {
+          "baseline": 4
+        }
+      },
+      {
+        "pair": 5,
+        "seed": 1729,
+        "outcomes": {
+          "candidate": 2,
+          "baseline": 2
+        }
+      },
+      {
+        "pair": 5,
+        "seed": 2731,
+        "outcomes": {
+          "candidate": 2,
+          "baseline": 2
+        }
+      }
+    ]
+  },
+  "matches": [
+    {"pair":1,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":109.382,"wall_seconds":118.233,"timeout":false,"error":null,"processes_released":true,"moves":106,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"open7-53714","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[1443.0,2719.1,938.6,1868.4,247.5,1807.3,570.4,605.2,1473.2,603.6,628.0,605.4,603.4,1806.4,684.8,690.9,604.5,1137.4,823.5,2707.5,825.3,1810.1,608.6,604.3,1817.8,1898.4,1810.0,604.3,1897.4,504.4,1807.0,604.3,1805.8,604.4,759.8,605.0,653.9,637.2,659.8,610.5,233.2,1810.7,610.9,637.3,1809.5,284.8,606.8],"non_mulligan_ms":[1868.4,247.5,1807.3,570.4,605.2,1473.2,603.6,628.0,605.4,603.4,1806.4,684.8,690.9,604.5,1137.4,823.5,825.3,1810.1,608.6,604.3,1817.8,1898.4,1810.0,604.3,1897.4,504.4,1807.0,604.3,1805.8,604.4,759.8,605.0,653.9,637.2,659.8,610.5,233.2,1810.7,610.9,637.3,1809.5,284.8,606.8],"mulligan_search_ms_by_round":{"1":5100.8,"2":2707.5},"mulligan_requests":4,"simulations":35344,"mulligan_simulations":4322,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":514},"candidate":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2756.8,2643.5,2610.3,1812.2,932.0,220.8,1808.3,1805.7,1809.8,759.9,8010.3,1807.0,1806.9,1932.7,607.3,1808.9,1807.4,604.3,1816.5,605.1,603.9,1805.8,607.7,1804.8,1302.1,1801.4,402.0,1804.1,365.8,1812.6,607.7,1807.9,610.1,707.6,639.7,607.8,1809.5,609.1,608.5,644.7],"non_mulligan_ms":[1812.2,932.0,220.8,1808.3,1805.7,1809.8,759.9,1807.0,1806.9,1932.7,607.3,1808.9,1807.4,604.3,1816.5,605.1,603.9,1805.8,607.7,1804.8,1302.1,1801.4,402.0,1804.1,365.8,1812.6,607.7,1807.9,610.1,707.6,639.7,607.8,1809.5,609.1,608.5,644.7],"mulligan_search_ms_by_round":{"1":8010.6,"2":8010.3},"mulligan_requests":4,"simulations":37306,"mulligan_simulations":8997,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":418}},
+    {"pair":1,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":115.195,"wall_seconds":126.392,"timeout":false,"error":null,"processes_released":true,"moves":127,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2754.0,1242.3,4015.1,1346.0,612.8,1837.8,1014.3,1805.7,916.3,1806.8,607.6,1806.5,3565.1,732.5,607.4,605.0,1805.4,1807.4,644.4,368.0,1808.4,609.9,1808.9,607.1,606.4,1807.2,607.5,700.9,826.3,605.5,1806.8,609.9,1808.0,606.7,609.9,1807.5,447.3,607.8,606.9,642.4,681.6,1809.3,613.3,607.4,1124.7,616.1,207.9,623.2],"non_mulligan_ms":[1346.0,612.8,1837.8,1014.3,1805.7,916.3,1806.8,607.6,1806.5,732.5,607.4,605.0,1805.4,1807.4,644.4,368.0,1808.4,609.9,1808.9,607.1,606.4,1807.2,607.5,700.9,826.3,605.5,1806.8,609.9,1808.0,606.7,609.9,1807.5,447.3,607.8,606.9,642.4,681.6,1809.3,613.3,607.4,1124.7,616.1,207.9,623.2],"mulligan_search_ms_by_round":{"1":8011.5,"2":3565.1},"mulligan_requests":4,"simulations":28074,"mulligan_simulations":5428,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":521},"baseline":{"deck":"open7-53714","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2730.4,2724.2,2706.1,1811.3,607.1,1880.1,604.1,668.7,605.2,1803.4,604.8,1804.9,1803.9,339.0,605.3,1806.3,606.1,1806.6,2720.8,1806.1,605.7,566.3,1806.4,607.8,1819.0,608.3,1805.0,607.7,1807.7,233.9,1810.7,605.6,1809.5,1809.8,607.4,1809.5,606.6,1808.1,607.8,606.9,635.7,608.4,1805.6,231.8,474.3,666.8,605.2,628.9,603.1],"non_mulligan_ms":[1811.3,607.1,1880.1,604.1,668.7,605.2,1803.4,604.8,1804.9,1803.9,339.0,605.3,1806.3,606.1,1806.6,1806.1,605.7,566.3,1806.4,607.8,1819.0,608.3,1805.0,607.7,1807.7,233.9,1810.7,605.6,1809.5,1809.8,607.4,1809.5,606.6,1808.1,607.8,606.9,635.7,608.4,1805.6,231.8,474.3,666.8,605.2,628.9,603.1],"mulligan_search_ms_by_round":{"1":8160.7,"2":2720.8},"mulligan_requests":4,"simulations":29284,"mulligan_simulations":5831,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1087}},
+    {"pair":1,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":129.376,"wall_seconds":139.049,"timeout":false,"error":null,"processes_released":true,"moves":134,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2773.6,1169.0,2703.3,1875.9,1813.5,1809.4,606.4,661.0,1848.1,606.5,1804.1,642.6,1944.1,247.4,667.1,531.6,645.1,2719.6,1817.7,305.2,1807.5,607.1,1805.5,605.0,1240.3,1808.7,450.5,1805.3,605.6,1809.2,605.9,608.4,670.4,604.3,1807.2,624.0,610.8,622.1,605.0,1811.8,629.2,605.5,604.6,382.3,759.6,1680.6,2707.0,651.9,605.8,1806.6,607.2,1229.7,611.1,610.0,1819.6,1809.2,1810.3],"non_mulligan_ms":[1875.9,1813.5,1809.4,606.4,661.0,1848.1,606.5,1804.1,642.6,1944.1,247.4,667.1,531.6,645.1,1817.7,305.2,1807.5,607.1,1805.5,605.0,1240.3,1808.7,450.5,1805.3,605.6,1809.2,605.9,608.4,670.4,604.3,1807.2,624.0,610.8,622.1,605.0,1811.8,629.2,605.5,604.6,382.3,759.6,1680.6,651.9,605.8,1806.6,607.2,1229.7,611.1,610.0,1819.6,1809.2,1810.3],"mulligan_search_ms_by_round":{"1":6645.8,"2":2719.6,"3":2707.0},"mulligan_requests":5,"simulations":44425,"mulligan_simulations":6040,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":301},"candidate":{"deck":"open7-53714","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2732.6,2751.8,2523.9,1808.5,610.0,1434.5,604.5,1252.4,1804.0,603.1,644.1,604.1,1868.9,591.2,606.4,1683.5,609.4,1811.2,5033.3,1815.9,1809.7,624.1,1805.9,605.0,1607.7,605.7,1375.3,717.0,650.2,436.3,1281.5,1692.4,606.3,608.1,606.3,1805.0,605.6,830.1,3616.5,761.0,607.3,1806.9,607.9,477.9,640.4,483.3,735.7,219.1,219.4,954.2,516.4,260.2],"non_mulligan_ms":[1808.5,610.0,1434.5,604.5,1252.4,1804.0,603.1,644.1,604.1,1868.9,591.2,606.4,1683.5,609.4,1811.2,1815.9,1809.7,624.1,1805.9,605.0,1607.7,605.7,1375.3,717.0,650.2,436.3,1281.5,1692.4,606.3,608.1,606.3,1805.0,605.6,830.1,761.0,607.3,1806.9,607.9,477.9,640.4,483.3,735.7,219.1,219.4,954.2,516.4,260.2],"mulligan_search_ms_by_round":{"1":8008.4,"2":5033.3,"3":3616.5},"mulligan_requests":5,"simulations":44150,"mulligan_simulations":9609,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":650}},
+    {"pair":1,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"candidate","winner_seat":"P1","engine_seconds":126.4,"wall_seconds":136.524,"timeout":false,"error":null,"processes_released":true,"moves":116,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"open7-53714","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[1607.1,3220.6,1235.2,1833.7,442.3,1810.0,605.8,605.1,1821.4,607.1,862.4,692.1,608.2,1271.9,1807.8,707.9,3828.8,1808.1,8009.5,1808.0,607.1,605.1,1815.3,612.2,1807.5,1808.1,608.7,1808.4,616.7,1928.3,620.8,246.2,1825.9,607.2,426.1,1809.8,744.2,1807.5,256.1,1809.4,216.0,505.0,635.8,697.0,611.6,293.8,636.2,615.2],"non_mulligan_ms":[1833.7,442.3,1810.0,605.8,605.1,1821.4,607.1,862.4,692.1,608.2,1271.9,1807.8,707.9,1808.1,1808.0,607.1,605.1,1815.3,612.2,1807.5,1808.1,608.7,1808.4,616.7,1928.3,620.8,246.2,1825.9,607.2,426.1,1809.8,744.2,1807.5,256.1,1809.4,216.0,505.0,635.8,697.0,611.6,293.8,636.2,615.2],"mulligan_search_ms_by_round":{"1":6063.0,"2":3828.8,"3":8009.5},"mulligan_requests":5,"simulations":24800,"mulligan_simulations":5236,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":245},"baseline":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2788.5,2732.8,2708.1,1815.9,694.6,612.0,1805.8,604.1,606.8,1806.3,605.9,1807.4,1811.8,388.6,607.9,1807.2,1806.4,2713.2,618.7,968.7,2708.7,1807.5,605.5,1808.8,671.7,1808.0,1806.4,606.0,1807.5,608.1,641.7,1812.4,607.0,1934.6,609.3,1806.1,1794.3,606.8,606.0,646.7,1809.0,251.8,1806.8,878.5,478.5,1811.8,612.6,1807.9],"non_mulligan_ms":[1815.9,694.6,612.0,1805.8,604.1,606.8,1806.3,605.9,1807.4,1811.8,388.6,607.9,1807.2,1806.4,618.7,968.7,1807.5,605.5,1808.8,671.7,1808.0,1806.4,606.0,1807.5,608.1,641.7,1812.4,607.0,1934.6,609.3,1806.1,1794.3,606.8,606.0,646.7,1809.0,251.8,1806.8,878.5,478.5,1811.8,612.6,1807.9],"mulligan_search_ms_by_round":{"1":8229.4,"2":2713.2,"3":2708.7},"mulligan_requests":5,"simulations":29353,"mulligan_simulations":4721,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":169}},
+    {"pair":1,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":106.086,"wall_seconds":119.283,"timeout":false,"error":null,"processes_released":true,"moves":114,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"open7-53714","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[1831.1,2726.9,928.0,1835.8,611.6,1807.5,641.5,335.7,1807.6,1805.0,631.9,215.2,323.8,683.5,511.6,659.0,361.2,614.8,605.1,620.6,2395.2,1532.2,604.8,604.5,625.7,603.9,1602.1,635.3,1804.9,225.6,657.3,636.1,604.6,1808.1,608.1,1828.9,221.2,1805.8,605.4,652.1,905.6,712.6,221.7,1806.1,225.3],"non_mulligan_ms":[1835.8,611.6,1807.5,641.5,335.7,1807.6,1805.0,631.9,215.2,323.8,683.5,511.6,659.0,361.2,614.8,605.1,620.6,1532.2,604.8,604.5,625.7,603.9,1602.1,635.3,1804.9,225.6,657.3,636.1,604.6,1808.1,608.1,1828.9,221.2,1805.8,605.4,652.1,712.6,221.7,1806.1,225.3],"mulligan_search_ms_by_round":{"1":5485.9,"2":2395.2,"3":905.6},"mulligan_requests":5,"simulations":32804,"mulligan_simulations":4080,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":727},"candidate":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2723.0,2658.2,1420.2,1811.3,1804.1,1804.0,605.5,1806.3,716.2,603.6,1204.6,604.2,1804.9,1804.6,226.3,1111.9,235.8,249.6,1803.6,603.7,1806.1,1807.3,8007.8,1787.8,1805.0,606.0,1804.0,605.2,1505.4,605.9,1805.6,1806.3,606.0,1806.5,250.4,657.9,640.8,604.8,666.5,648.0,606.8,606.2,620.8,3548.2,617.4,614.2],"non_mulligan_ms":[1811.3,1804.1,1804.0,605.5,1806.3,716.2,603.6,1204.6,604.2,1804.9,1804.6,226.3,1111.9,235.8,249.6,1803.6,603.7,1806.1,1807.3,1787.8,1805.0,606.0,1804.0,605.2,1505.4,605.9,1805.6,1806.3,606.0,1806.5,250.4,657.9,640.8,604.8,666.5,648.0,606.8,606.2,620.8,617.4,614.2],"mulligan_search_ms_by_round":{"1":6801.5,"2":8007.8,"3":3548.2},"mulligan_requests":5,"simulations":50568,"mulligan_simulations":13356,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":2015}},
+    {"pair":1,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"candidate","winner_seat":"P1","engine_seconds":128.219,"wall_seconds":137.78,"timeout":false,"error":null,"processes_released":true,"moves":129,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[1410.4,3369.8,3233.6,1833.2,1811.7,1805.1,607.8,1807.3,1127.2,841.8,1854.8,8011.1,803.5,1809.2,1807.9,703.5,1806.0,606.5,606.8,1806.5,608.1,1806.0,1216.7,608.1,1807.6,286.3,666.6,1807.5,608.0,1083.0,1347.2,606.3,640.9,606.7,648.7,679.4,609.7,805.7,217.1,646.8,224.7,636.3,3552.4,1513.4,632.0,610.7,1541.6,1807.9,652.0,612.2,283.4,1921.7,223.3,1836.7],"non_mulligan_ms":[1833.2,1811.7,1805.1,607.8,1807.3,1127.2,841.8,1854.8,803.5,1809.2,1807.9,703.5,1806.0,606.5,606.8,1806.5,608.1,1806.0,1216.7,608.1,1807.6,286.3,666.6,1807.5,608.0,1083.0,1347.2,606.3,640.9,606.7,648.7,679.4,609.7,805.7,217.1,646.8,224.7,636.3,1513.4,632.0,610.7,1541.6,1807.9,652.0,612.2,283.4,1921.7,223.3,1836.7],"mulligan_search_ms_by_round":{"1":8013.8,"2":8011.1,"3":3552.4},"mulligan_requests":5,"simulations":43048,"mulligan_simulations":9821,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1105},"baseline":{"deck":"open7-53714","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2882.3,942.3,951.5,1815.1,456.3,1808.3,311.8,1810.7,664.5,655.9,664.5,608.0,1805.6,608.5,582.9,1807.0,971.5,1976.6,605.1,1807.7,457.1,1808.8,1810.9,231.8,608.4,1815.5,1811.4,605.8,1810.7,604.9,604.5,283.7,1805.7,247.4,1809.3,610.0,1808.7,615.8,644.9,2801.0,656.6,606.8,1411.7,238.6,606.9,1127.2,606.4,910.1,611.0,1808.8,608.5,620.0,214.4],"non_mulligan_ms":[1815.1,456.3,1808.3,311.8,1810.7,664.5,655.9,664.5,608.0,1805.6,608.5,582.9,1807.0,1976.6,605.1,1807.7,457.1,1808.8,1810.9,231.8,608.4,1815.5,1811.4,605.8,1810.7,604.9,604.5,283.7,1805.7,247.4,1809.3,610.0,1808.7,615.8,644.9,656.6,606.8,1411.7,238.6,606.9,1127.2,606.4,910.1,611.0,1808.8,608.5,620.0,214.4],"mulligan_search_ms_by_round":{"1":4776.1,"2":971.5,"3":2801.0},"mulligan_requests":5,"simulations":32877,"mulligan_simulations":3884,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1119}},
+    {"pair":1,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":115.761,"wall_seconds":129.356,"timeout":false,"error":null,"processes_released":true,"moves":128,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[1509.2,2720.6,1058.0,1124.9,1928.0,1382.2,1823.8,607.4,1806.6,748.9,604.4,819.4,604.2,1807.2,966.1,674.3,1805.3,1245.7,1808.9,1804.8,1805.4,604.3,1804.4,662.0,604.9,1803.7,604.4,1805.4,1620.9,252.7,660.9,606.2,605.1,611.3,726.7,621.7,612.2,267.9,1805.2,2705.4,1284.6,606.3,606.1,646.5,1809.7,1806.7,1807.0,1807.3,236.4,1806.8,767.0,1771.5,664.9,605.4,607.1],"non_mulligan_ms":[1124.9,1928.0,1382.2,1823.8,607.4,1806.6,748.9,604.4,819.4,604.2,1807.2,966.1,674.3,1805.3,1808.9,1804.8,1805.4,604.3,1804.4,662.0,604.9,1803.7,604.4,1805.4,1620.9,252.7,660.9,606.2,605.1,611.3,726.7,621.7,612.2,267.9,1805.2,1284.6,606.3,606.1,646.5,1809.7,1806.7,1807.0,1807.3,236.4,1806.8,767.0,1771.5,664.9,605.4,607.1],"mulligan_search_ms_by_round":{"1":5287.9,"2":1245.7,"3":2705.4},"mulligan_requests":5,"simulations":52550,"mulligan_simulations":4239,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":753},"candidate":{"deck":"open7-53714","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2750.0,2655.5,2058.4,1908.8,376.7,1804.9,603.4,1807.9,603.9,1869.9,607.0,1665.1,629.0,226.8,603.1,1805.7,3534.2,1557.4,607.0,685.8,1330.9,875.3,603.6,1805.7,606.8,605.4,1477.6,610.6,1805.5,606.3,665.6,3553.5,628.2,295.1,247.5,633.6,759.4,240.2,220.4,660.8,208.3,655.1,228.2,218.7,630.5,368.9,634.3,208.4,642.1,284.7],"non_mulligan_ms":[1908.8,376.7,1804.9,603.4,1807.9,603.9,1869.9,607.0,1665.1,629.0,226.8,603.1,1805.7,1557.4,607.0,685.8,1330.9,875.3,603.6,1805.7,606.8,605.4,1477.6,610.6,1805.5,606.3,665.6,628.2,295.1,247.5,633.6,759.4,240.2,220.4,660.8,208.3,655.1,228.2,218.7,630.5,368.9,634.3,208.4,642.1,284.7],"mulligan_search_ms_by_round":{"1":7464.0,"2":3534.2,"3":3553.5},"mulligan_requests":5,"simulations":40104,"mulligan_simulations":7362,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":728}},
+    {"pair":1,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"candidate","winner_seat":"P1","engine_seconds":114.206,"wall_seconds":124.815,"timeout":false,"error":null,"processes_released":true,"moves":129,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"open7-53714","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[1954.0,3056.1,1047.5,1844.9,1814.0,499.8,1504.6,611.8,718.8,614.0,604.2,646.2,215.6,698.6,1807.1,604.8,1077.6,608.8,625.3,732.3,621.7,4026.0,1123.1,605.8,607.0,1806.5,615.2,1816.2,607.3,1807.7,606.9,1808.1,608.6,867.2,608.3,1815.4,607.1,641.1,610.9,1808.5,388.8,1810.1,605.6,605.7,1831.0,610.1,3545.7,1819.7,215.5],"non_mulligan_ms":[1844.9,1814.0,499.8,1504.6,611.8,718.8,614.0,604.2,646.2,215.6,698.6,1807.1,604.8,1077.6,608.8,625.3,732.3,621.7,1123.1,605.8,607.0,1806.5,615.2,1816.2,607.3,1807.7,606.9,1808.1,608.6,867.2,608.3,1815.4,607.1,641.1,610.9,1808.5,388.8,1810.1,605.6,605.7,1831.0,610.1,1819.7,215.5],"mulligan_search_ms_by_round":{"1":6057.7,"2":4026.0,"3":3545.7},"mulligan_requests":5,"simulations":37192,"mulligan_simulations":9667,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":531},"baseline":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2753.2,2727.4,1701.6,1786.1,623.3,618.1,605.8,1804.0,603.6,1806.3,1373.4,604.4,610.4,1385.1,606.1,605.5,1821.9,1811.5,1806.9,1978.8,665.2,728.9,262.2,1806.9,1815.0,635.3,607.3,1434.9,1805.6,638.4,1804.8,607.6,606.9,627.0,233.9,1807.8,608.1,655.9,627.4,230.2,623.3,223.6,645.0,701.5,210.7,227.8,806.8,245.9,2706.5,1874.0,608.2,1810.4,628.8],"non_mulligan_ms":[1786.1,623.3,618.1,605.8,1804.0,603.6,1806.3,1373.4,604.4,610.4,1385.1,606.1,605.5,1821.9,1811.5,1806.9,665.2,728.9,262.2,1806.9,1815.0,635.3,607.3,1434.9,1805.6,638.4,1804.8,607.6,606.9,627.0,233.9,1807.8,608.1,655.9,627.4,230.2,623.3,223.6,645.0,701.5,210.7,227.8,806.8,245.9,1874.0,608.2,1810.4,628.8],"mulligan_search_ms_by_round":{"1":7182.2,"2":1978.8,"3":2706.5},"mulligan_requests":5,"simulations":39518,"mulligan_simulations":7418,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":630}},
+    {"pair":2,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"draw","winner_seat":"draw","engine_seconds":117.213,"wall_seconds":128.396,"timeout":false,"error":null,"processes_released":true,"moves":102,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"open7-53726","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2857.1,2720.6,2704.3,1708.9,641.8,662.1,719.1,403.1,1806.7,273.0,1803.1,605.9,1806.8,606.6,613.5,603.4,1803.7,604.0,1806.7,351.0,691.1,603.7,797.9,819.4,2710.0,1809.5,1811.0,1990.7,604.1,1860.9,604.5,1847.7,605.2,1516.2,1696.4,664.3,1036.7,617.3,1805.4,222.0,604.9,620.9],"non_mulligan_ms":[1708.9,641.8,662.1,719.1,403.1,1806.7,273.0,1803.1,605.9,1806.8,606.6,613.5,603.4,1803.7,604.0,1806.7,351.0,691.1,603.7,797.9,819.4,1809.5,1811.0,1990.7,604.1,1860.9,604.5,1847.7,605.2,1516.2,1696.4,664.3,617.3,1805.4,222.0,604.9,620.9],"mulligan_search_ms_by_round":{"1":8282.0,"2":2710.0,"3":1036.7},"mulligan_requests":5,"simulations":39274,"mulligan_simulations":5537,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":328},"candidate":{"deck":"snapshot3-skellige-veterans","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2742.6,2641.8,2633.0,1103.9,1902.6,1357.0,1871.4,748.1,606.1,683.0,1812.4,1808.5,606.6,1799.7,575.4,631.5,1806.1,634.3,6288.1,1807.7,604.9,1804.7,611.1,1807.5,1834.7,687.4,204.6,487.5,1805.3,430.1,1809.1,604.4,634.6,1492.7,351.5,1809.0,1805.8,1806.0,609.4,678.6,1808.6,3515.5,667.6,219.6,634.0,630.0,1807.6,614.3],"non_mulligan_ms":[1103.9,1902.6,1357.0,1871.4,748.1,606.1,683.0,1812.4,1808.5,606.6,1799.7,575.4,631.5,1806.1,634.3,1807.7,604.9,1804.7,611.1,1807.5,1834.7,687.4,204.6,487.5,1805.3,430.1,1809.1,604.4,634.6,1492.7,351.5,1809.0,1805.8,1806.0,609.4,678.6,1808.6,667.6,219.6,634.0,630.0,1807.6,614.3],"mulligan_search_ms_by_round":{"1":8017.4,"2":6288.1,"3":3515.5},"mulligan_requests":5,"simulations":68188,"mulligan_simulations":13762,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1167}},
+    {"pair":2,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"candidate","winner_seat":"P1","engine_seconds":113.486,"wall_seconds":124.042,"timeout":false,"error":null,"processes_released":true,"moves":99,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-skellige-veterans","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[1647.1,3199.6,1485.2,734.2,1808.4,1811.3,1813.6,1804.2,1808.6,636.8,606.8,792.3,1806.5,1809.2,611.7,650.6,607.7,1803.9,613.4,667.9,625.0,805.0,3526.7,1816.8,1805.0,582.0,1804.7,215.4,277.9,1804.7,643.0,605.0,640.1,1807.3,1538.7,604.2,1804.9,545.2,1806.3,1558.6,1805.0,3509.3,1815.0,208.4,630.5,616.5],"non_mulligan_ms":[734.2,1808.4,1811.3,1813.6,1804.2,1808.6,636.8,606.8,792.3,1806.5,1809.2,611.7,650.6,607.7,1803.9,613.4,667.9,625.0,805.0,1816.8,1805.0,582.0,1804.7,215.4,277.9,1804.7,643.0,605.0,640.1,1807.3,1538.7,604.2,1804.9,545.2,1806.3,1558.6,1805.0,1815.0,208.4,630.5,616.5],"mulligan_search_ms_by_round":{"1":6331.9,"2":3526.7,"3":3509.3},"mulligan_requests":5,"simulations":62747,"mulligan_simulations":12611,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":4154},"baseline":{"deck":"open7-53726","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2805.3,2714.1,2707.8,928.8,610.8,1808.0,603.9,1805.3,565.0,1804.9,604.0,1805.2,603.0,678.0,1803.2,652.8,235.5,1806.4,666.2,1810.7,1814.8,1812.7,547.5,1805.8,1188.8,607.0,1804.9,1804.6,1632.6,1539.7,1803.7,605.2,576.4,1806.5,1808.8,1248.1,1155.4,614.2,614.4,209.2,614.8],"non_mulligan_ms":[928.8,610.8,1808.0,603.9,1805.3,565.0,1804.9,604.0,1805.2,603.0,678.0,1803.2,652.8,235.5,1806.4,666.2,1810.7,1814.8,1812.7,547.5,1805.8,1188.8,607.0,1804.9,1804.6,1539.7,1803.7,605.2,576.4,1806.5,1808.8,1248.1,614.2,614.4,209.2,614.8],"mulligan_search_ms_by_round":{"1":8227.2,"2":1632.6,"3":1155.4},"mulligan_requests":5,"simulations":49784,"mulligan_simulations":7031,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":271}},
+    {"pair":2,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":106.088,"wall_seconds":118.525,"timeout":false,"error":null,"processes_released":true,"moves":97,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-skellige-veterans","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[1745.8,2723.2,1450.5,806.0,1807.5,1814.5,1808.5,1804.7,1808.6,1809.5,828.7,256.4,727.6,1809.8,656.0,628.6,931.3,1805.3,225.1,643.7,232.1,649.2,2659.7,643.0,2673.1,1814.8,693.0,1805.1,1804.8,1811.1,259.6,1806.9,606.0,1126.7,605.3,604.8,1817.2,1806.9,649.1,1805.3,1027.2,1047.3,213.6,620.7,610.2,207.6],"non_mulligan_ms":[806.0,1807.5,1814.5,1808.5,1804.7,1808.6,1809.5,828.7,256.4,727.6,1809.8,656.0,628.6,931.3,1805.3,225.1,643.7,232.1,649.2,643.0,1814.8,693.0,1805.1,1804.8,1811.1,259.6,1806.9,606.0,1126.7,605.3,604.8,1817.2,1806.9,649.1,1805.3,1027.2,1047.3,213.6,620.7,610.2,207.6],"mulligan_search_ms_by_round":{"1":5919.5,"2":2659.7,"3":2673.1},"mulligan_requests":5,"simulations":45104,"mulligan_simulations":6264,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":986},"candidate":{"deck":"open7-53726","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2866.8,2600.9,2546.5,1017.0,612.9,1813.8,616.5,1807.8,607.0,860.6,604.4,1806.0,731.3,604.4,689.7,229.1,622.7,1805.4,1805.8,608.4,762.8,3543.9,643.4,648.1,8005.0,1804.7,664.3,995.9,1806.7,604.9,474.9,1329.8,235.9,1807.5,718.8,920.6],"non_mulligan_ms":[1017.0,612.9,1813.8,616.5,1807.8,607.0,860.6,604.4,1806.0,731.3,604.4,689.7,229.1,622.7,1805.4,1805.8,608.4,762.8,643.4,648.1,1804.7,664.3,995.9,1806.7,604.9,474.9,1329.8,235.9,1807.5,718.8,920.6],"mulligan_search_ms_by_round":{"1":8014.2,"2":3543.9,"3":8005.0},"mulligan_requests":5,"simulations":34691,"mulligan_simulations":11590,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":823}},
+    {"pair":2,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":104.426,"wall_seconds":114.704,"timeout":false,"error":null,"processes_released":true,"moves":99,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"open7-53726","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2750.1,2648.6,2612.2,1376.3,612.1,672.0,691.9,608.4,914.8,264.5,1808.4,605.3,1028.5,238.4,652.4,602.9,1804.4,603.4,1805.2,610.6,670.3,1514.5,1814.0,3578.2,1806.2,604.8,627.2,646.3,1861.2,1805.4,604.3,1343.9,231.1,621.2,1805.9,713.6,3559.1,647.7,205.4],"non_mulligan_ms":[1376.3,612.1,672.0,691.9,608.4,914.8,264.5,1808.4,605.3,1028.5,238.4,652.4,602.9,1804.4,603.4,1805.2,610.6,670.3,1514.5,1814.0,1806.2,604.8,627.2,646.3,1861.2,1805.4,604.3,1343.9,231.1,621.2,1805.9,713.6,647.7,205.4],"mulligan_search_ms_by_round":{"1":8011.0,"2":3578.2,"3":3559.1},"mulligan_requests":5,"simulations":35639,"mulligan_simulations":8250,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":488},"baseline":{"deck":"snapshot3-skellige-veterans","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2777.1,2723.0,2817.1,1135.7,1806.6,723.4,1859.6,1805.9,607.5,769.5,1805.0,1804.2,1805.6,641.2,612.1,712.9,2709.2,1177.9,603.6,1804.8,1805.4,612.6,605.0,1803.9,1805.7,1806.0,675.0,605.3,605.8,627.5,1805.4,677.9,647.1,462.1,341.4,1805.8,1291.4,1055.6,1170.5,616.7,1416.6,1811.9,235.9,663.9,633.0],"non_mulligan_ms":[1135.7,1806.6,723.4,1859.6,1805.9,607.5,769.5,1805.0,1804.2,1805.6,641.2,612.1,712.9,1177.9,603.6,1804.8,1805.4,612.6,605.0,1803.9,1805.7,1806.0,675.0,605.3,605.8,627.5,1805.4,677.9,647.1,462.1,341.4,1805.8,1291.4,1055.6,1170.5,616.7,1811.9,235.9,663.9,633.0],"mulligan_search_ms_by_round":{"1":8317.2,"2":2709.2,"3":1416.6},"mulligan_requests":5,"simulations":41015,"mulligan_simulations":7519,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":2205}},
+    {"pair":2,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":104.076,"wall_seconds":117.245,"timeout":false,"error":null,"processes_released":true,"moves":100,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"open7-53726","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2802.4,2721.8,1152.1,1823.0,618.3,605.3,1805.6,606.0,1809.4,603.7,1910.0,604.5,721.1,1808.1,606.6,1808.9,603.6,627.1,953.5,1805.4,1550.3,625.6,1805.6,1317.5,262.6,1804.7,657.3,458.1,606.1,622.4,652.7,294.3,640.8,225.7,625.3,217.2,1449.1,1805.7,1807.1,606.1],"non_mulligan_ms":[1823.0,618.3,605.3,1805.6,606.0,1809.4,603.7,1910.0,604.5,721.1,1808.1,606.6,1808.9,603.6,627.1,1805.4,1550.3,625.6,1805.6,1317.5,262.6,1804.7,657.3,458.1,606.1,622.4,652.7,294.3,640.8,225.7,625.3,217.2,1449.1,1805.7,1807.1,606.1],"mulligan_search_ms_by_round":{"1":6676.3,"2":953.5},"mulligan_requests":4,"simulations":37580,"mulligan_simulations":3075,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":872},"candidate":{"deck":"snapshot3-skellige-veterans","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2788.3,2627.8,2591.6,1812.8,1806.0,1807.2,1804.3,1053.8,1812.4,641.3,1805.1,711.3,1804.2,5137.7,1804.4,1806.3,653.4,647.7,1805.8,477.1,1866.9,604.2,1864.5,1805.3,1805.9,376.9,627.9,210.7,1176.9,233.2,367.0,1805.3,1805.3,642.4,3556.3,638.4,261.0,219.2,626.1,210.3,643.1,641.1,629.9,668.6,612.4,214.6],"non_mulligan_ms":[1812.8,1806.0,1807.2,1804.3,1053.8,1812.4,641.3,1805.1,711.3,1804.2,1804.4,1806.3,653.4,647.7,1805.8,477.1,1866.9,604.2,1864.5,1805.3,1805.9,376.9,627.9,210.7,1176.9,233.2,367.0,1805.3,1805.3,642.4,638.4,261.0,219.2,626.1,210.3,643.1,641.1,629.9,668.6,612.4,214.6],"mulligan_search_ms_by_round":{"1":8007.7,"2":5137.7,"3":3556.3},"mulligan_requests":5,"simulations":55989,"mulligan_simulations":11742,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1792}},
+    {"pair":2,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":122.415,"wall_seconds":131.355,"timeout":false,"error":null,"processes_released":true,"moves":97,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-skellige-veterans","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2911.0,2568.1,2534.4,1833.5,1812.3,860.7,1874.8,1592.9,1890.8,1851.7,607.5,1805.7,606.0,1804.5,1402.1,605.3,1240.6,624.1,622.9,931.4,3521.0,1814.1,619.5,1805.9,1810.4,1805.9,1805.2,1804.7,652.5,8007.9,767.2,605.8,1242.3,1805.9,1805.5,605.6,606.3,1805.3,1076.6,216.2,1806.8,606.1,606.1,1810.8,1808.8],"non_mulligan_ms":[1833.5,1812.3,860.7,1874.8,1592.9,1890.8,1851.7,607.5,1805.7,606.0,1804.5,1402.1,605.3,1240.6,624.1,622.9,931.4,1814.1,619.5,1805.9,1810.4,1805.9,1805.2,1804.7,652.5,767.2,605.8,1242.3,1805.9,1805.5,605.6,606.3,1805.3,1076.6,216.2,1806.8,606.1,606.1,1810.8,1808.8],"mulligan_search_ms_by_round":{"1":8013.5,"2":3521.0,"3":8007.9},"mulligan_requests":5,"simulations":50497,"mulligan_simulations":9715,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1014},"baseline":{"deck":"open7-53726","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2854.7,2720.3,2291.6,1434.9,481.2,1805.4,602.8,604.4,1922.5,606.0,1809.3,610.7,1585.6,606.3,1807.8,1808.5,605.2,1805.6,345.4,1810.5,652.8,2720.2,1804.4,604.0,665.7,1810.7,631.8,1678.5,2749.7,619.2,605.9,1805.1,605.3,1544.8,624.2,635.7,1808.7,266.5,232.1,654.7],"non_mulligan_ms":[1434.9,481.2,1805.4,602.8,604.4,1922.5,606.0,1809.3,610.7,1585.6,606.3,1807.8,1808.5,605.2,1805.6,345.4,1810.5,652.8,1804.4,604.0,665.7,1810.7,631.8,1678.5,619.2,605.9,1805.1,605.3,1544.8,624.2,635.7,1808.7,266.5,232.1,654.7],"mulligan_search_ms_by_round":{"1":7866.6,"2":2720.2,"3":2749.7},"mulligan_requests":5,"simulations":38331,"mulligan_simulations":5783,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":251}},
+    {"pair":2,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":111.969,"wall_seconds":123.76,"timeout":false,"error":null,"processes_released":true,"moves":98,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-skellige-veterans","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2811.6,2721.4,2704.8,1101.4,847.8,1848.7,1845.3,1804.6,1808.0,1810.4,634.9,1520.6,610.4,1864.7,606.3,650.1,218.0,616.6,2116.0,1806.3,606.8,613.9,1804.8,1805.3,606.7,1806.8,1805.7,1678.5,622.3,1804.8,1805.6,604.9,1804.6,1805.1,1805.6,659.5,461.8,1805.4,920.0,667.1,204.9,645.0,633.3,1806.3,210.2,640.5,610.8],"non_mulligan_ms":[1101.4,847.8,1848.7,1845.3,1804.6,1808.0,1810.4,634.9,1520.6,610.4,1864.7,606.3,650.1,218.0,616.6,1806.3,606.8,613.9,1804.8,1805.3,606.7,1806.8,1805.7,1678.5,622.3,1804.8,1805.6,604.9,1804.6,1805.1,1805.6,659.5,461.8,1805.4,667.1,204.9,645.0,633.3,1806.3,210.2,640.5,610.8],"mulligan_search_ms_by_round":{"1":8237.9,"2":2116.0,"3":920.0},"mulligan_requests":5,"simulations":57627,"mulligan_simulations":6746,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1053},"candidate":{"deck":"open7-53726","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2801.0,2615.6,1688.8,1810.2,615.8,1806.1,603.7,604.9,1844.5,605.2,1416.8,605.0,1804.1,605.6,1807.1,677.5,1806.7,891.2,1645.5,606.1,626.8,639.4,4791.5,1812.4,1804.9,220.5,1804.2,245.3,1612.8,604.7,1862.2,605.0,605.3,635.9,898.8,630.3,3528.1,613.3,652.4],"non_mulligan_ms":[1810.2,615.8,1806.1,603.7,604.9,1844.5,605.2,1416.8,605.0,1804.1,605.6,1807.1,677.5,1806.7,891.2,1645.5,606.1,626.8,639.4,1812.4,1804.9,220.5,1804.2,245.3,1612.8,604.7,1862.2,605.0,605.3,635.9,898.8,630.3,613.3,652.4],"mulligan_search_ms_by_round":{"1":7105.4,"2":4791.5,"3":3528.1},"mulligan_requests":5,"simulations":41256,"mulligan_simulations":10855,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":158}},
+    {"pair":2,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":106.247,"wall_seconds":116.402,"timeout":false,"error":null,"processes_released":true,"moves":94,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"open7-53726","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2761.2,2644.9,2610.2,1137.4,611.8,653.9,1804.1,718.2,672.7,608.1,1809.2,616.3,1812.7,613.8,1805.8,8008.6,1804.9,603.7,1804.8,1805.5,1804.9,1804.9,1805.5,606.4,702.6,954.7,8006.5,933.6,401.6,1808.6,605.4,604.9,1812.3,607.1,1815.1,606.4,641.8,930.3,265.1,1805.1,703.3,608.3],"non_mulligan_ms":[1137.4,611.8,653.9,1804.1,718.2,672.7,608.1,1809.2,616.3,1812.7,613.8,1805.8,1804.9,603.7,1804.8,1805.5,1804.9,1804.9,1805.5,606.4,702.6,954.7,933.6,401.6,1808.6,605.4,604.9,1812.3,607.1,1815.1,606.4,641.8,930.3,265.1,1805.1,703.3,608.3],"mulligan_search_ms_by_round":{"1":8016.3,"2":8008.6,"3":8006.5},"mulligan_requests":5,"simulations":41266,"mulligan_simulations":11650,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":422},"baseline":{"deck":"snapshot3-skellige-veterans","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2726.0,2715.1,2709.0,1826.5,1816.3,1838.7,698.6,625.0,655.5,2707.9,1803.6,889.8,689.6,605.6,1852.7,1543.6,726.7,305.3,1807.1,483.9,690.3,912.9,1805.1,604.6,237.5,628.8,770.4,227.8,218.2,260.8,706.1,653.5,632.8,620.3,630.3,626.4,604.5,226.9,629.6,206.7],"non_mulligan_ms":[1826.5,1816.3,1838.7,698.6,625.0,655.5,1803.6,889.8,689.6,605.6,1852.7,1543.6,726.7,305.3,1807.1,483.9,690.3,1805.1,604.6,237.5,628.8,770.4,227.8,218.2,260.8,706.1,653.5,632.8,620.3,630.3,626.4,604.5,226.9,629.6,206.7],"mulligan_search_ms_by_round":{"1":8150.1,"2":2707.9,"3":912.9},"mulligan_requests":5,"simulations":30289,"mulligan_simulations":7088,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1182}},
+    {"pair":3,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":102.17,"wall_seconds":116.882,"timeout":false,"error":null,"processes_released":true,"moves":99,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"open7-53718","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2476.4,2723.1,1730.9,1038.7,1813.2,1808.6,1812.0,613.6,1821.3,607.9,2058.7,608.8,1257.4,612.0,332.8,1806.3,622.0,738.9,609.5,1809.2,1805.6,246.7,620.3,1610.8,619.1,2711.6,1135.7,609.3,609.0,1811.6,552.5,1806.8,608.8,608.4,1807.3,1808.0,990.9,611.1,304.6,673.7,632.2,629.8,664.4,264.8,638.0,654.0,250.5],"non_mulligan_ms":[1038.7,1813.2,1808.6,1812.0,613.6,1821.3,607.9,2058.7,608.8,1257.4,612.0,332.8,1806.3,622.0,738.9,609.5,1809.2,1805.6,246.7,620.3,619.1,1135.7,609.3,609.0,1811.6,552.5,1806.8,608.8,608.4,1807.3,1808.0,990.9,611.1,304.6,673.7,632.2,629.8,664.4,264.8,638.0,654.0,250.5],"mulligan_search_ms_by_round":{"1":6930.4,"2":1610.8,"3":2711.6},"mulligan_requests":5,"simulations":22183,"mulligan_simulations":4449,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":468},"candidate":{"deck":"snapshot3-northernrealms-foltest-40","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2664.3,2688.5,1435.9,1828.0,1808.2,620.0,610.8,626.7,378.4,1890.8,1841.7,606.6,1440.4,1822.7,628.3,608.1,650.1,649.4,607.6,612.5,764.9,4343.2,621.7,1838.4,6260.7,1311.9,612.5,1818.2,611.2,1839.5,1875.2,607.1,1810.0,610.3],"non_mulligan_ms":[1828.0,1808.2,620.0,610.8,626.7,378.4,1890.8,1841.7,606.6,1440.4,1822.7,628.3,608.1,650.1,649.4,607.6,612.5,764.9,621.7,1838.4,1311.9,612.5,1818.2,611.2,1839.5,1875.2,607.1,1810.0,610.3],"mulligan_search_ms_by_round":{"1":6788.7,"2":4343.2,"3":6260.7},"mulligan_requests":5,"simulations":20710,"mulligan_simulations":5269,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":271}},
+    {"pair":3,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":110.524,"wall_seconds":122.465,"timeout":false,"error":null,"processes_released":true,"moves":109,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-northernrealms-foltest-40","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[1866.0,3107.2,1146.6,664.6,1223.5,620.7,1818.3,728.9,1808.5,608.9,1806.0,1917.4,608.8,669.9,607.9,607.3,740.1,611.3,606.1,606.6,626.4,7048.2,1811.5,6005.1,1808.1,606.6,1810.1,613.1,1827.9,1815.2,1818.5,1809.2,1214.7,656.7,607.8,1812.2],"non_mulligan_ms":[664.6,1223.5,620.7,1818.3,728.9,1808.5,608.9,1806.0,1917.4,608.8,669.9,607.9,607.3,740.1,611.3,606.1,606.6,626.4,1811.5,1808.1,606.6,1810.1,613.1,1827.9,1815.2,1818.5,1809.2,1214.7,656.7,607.8,1812.2],"mulligan_search_ms_by_round":{"1":6119.8,"2":7048.2,"3":6005.1},"mulligan_requests":5,"simulations":23580,"mulligan_simulations":5686,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":479},"baseline":{"deck":"open7-53718","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2769.1,2722.1,1828.0,1807.0,1877.3,599.6,1863.5,604.3,1084.7,607.8,1812.4,399.3,1811.1,884.3,604.6,609.9,1817.3,1071.0,767.4,1804.6,2710.6,1111.7,482.0,1535.6,607.2,1812.8,606.2,659.8,253.6,1132.0,606.6,1810.6,1922.5,260.8,1015.4,608.4,608.2,1816.8,1810.1,612.0,681.7,388.3,646.8,265.9,1824.8,624.9,227.2,635.3,215.1,634.1],"non_mulligan_ms":[1807.0,1877.3,599.6,1863.5,604.3,1084.7,607.8,1812.4,399.3,1811.1,884.3,604.6,609.9,1817.3,767.4,1804.6,1111.7,482.0,1535.6,607.2,1812.8,606.2,659.8,253.6,1132.0,606.6,1810.6,1922.5,260.8,1015.4,608.4,608.2,1816.8,1810.1,612.0,681.7,388.3,646.8,265.9,1824.8,624.9,227.2,635.3,215.1,634.1],"mulligan_search_ms_by_round":{"1":7319.2,"2":1071.0,"3":2710.6},"mulligan_requests":5,"simulations":35116,"mulligan_simulations":3654,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":172}},
+    {"pair":3,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":104.142,"wall_seconds":117.932,"timeout":false,"error":null,"processes_released":true,"moves":91,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-northernrealms-foltest-40","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[1899.7,2739.8,1072.7,1109.5,1244.2,615.0,1901.0,651.6,1806.6,603.8,1807.8,1806.2,776.8,940.9,623.5,608.8,658.4,2716.1,1807.0,2710.5,1805.7,783.5,1811.0,1810.0,1814.6,1813.7,1810.8,1808.5,1598.7,607.9,649.0],"non_mulligan_ms":[1109.5,1244.2,615.0,1901.0,651.6,1806.6,603.8,1807.8,1806.2,776.8,940.9,623.5,608.8,658.4,1807.0,1805.7,783.5,1811.0,1810.0,1814.6,1813.7,1810.8,1808.5,1598.7,607.9,649.0],"mulligan_search_ms_by_round":{"1":5712.2,"2":2716.1,"3":2710.5},"mulligan_requests":5,"simulations":17994,"mulligan_simulations":3219,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":394},"candidate":{"deck":"open7-53718","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2461.7,3008.5,1860.4,1809.5,1816.5,677.1,1812.2,609.7,1807.6,625.0,1815.9,606.0,712.6,8009.8,633.0,226.0,562.0,620.6,8028.2,1809.9,1508.6,1376.2,1807.4,607.6,636.8,607.6,1817.0,608.3,606.5,1808.8,537.3,1927.9,234.2,661.9,252.1,667.9,653.9,225.4,648.2,458.6,656.2,644.8,209.2],"non_mulligan_ms":[1809.5,1816.5,677.1,1812.2,609.7,1807.6,625.0,1815.9,606.0,712.6,633.0,226.0,562.0,620.6,1809.9,1508.6,1376.2,1807.4,607.6,636.8,607.6,1817.0,608.3,606.5,1808.8,537.3,1927.9,234.2,661.9,252.1,667.9,653.9,225.4,648.2,458.6,656.2,644.8,209.2],"mulligan_search_ms_by_round":{"1":7330.6,"2":8009.8,"3":8028.2},"mulligan_requests":5,"simulations":24133,"mulligan_simulations":8891,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1009}},
+    {"pair":3,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"candidate","winner_seat":"P1","engine_seconds":106.941,"wall_seconds":120.629,"timeout":false,"error":null,"processes_released":true,"moves":107,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"open7-53718","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2742.8,2651.3,1053.3,790.2,1814.2,1864.1,681.8,609.3,1806.5,606.7,1806.3,604.8,1806.5,604.1,843.9,605.5,665.9,434.8,1808.4,8014.3,1808.2,3578.4,1815.8,607.6,1812.0,1847.1,607.6,606.2,1822.4,610.5,1811.7,1806.8,691.0,1155.4,607.1,1807.2,246.2,650.0,753.4,361.1,221.3,675.9,687.1,300.5,675.0,767.8,297.0,648.4,678.9,224.0],"non_mulligan_ms":[790.2,1814.2,1864.1,681.8,609.3,1806.5,606.7,1806.3,604.8,1806.5,604.1,843.9,605.5,665.9,434.8,1808.4,1808.2,1815.8,607.6,1812.0,1847.1,607.6,606.2,1822.4,610.5,1811.7,1806.8,691.0,1155.4,607.1,1807.2,246.2,650.0,753.4,361.1,221.3,675.9,687.1,300.5,675.0,767.8,297.0,648.4,678.9,224.0],"mulligan_search_ms_by_round":{"1":6447.4,"2":8014.3,"3":3578.4},"mulligan_requests":5,"simulations":32091,"mulligan_simulations":9993,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":2009},"baseline":{"deck":"snapshot3-northernrealms-foltest-40","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2118.5,2911.3,938.5,954.5,1798.3,614.7,609.0,745.5,318.1,1806.6,1807.7,604.4,926.8,1404.1,606.4,641.4,983.8,1807.2,1804.0,965.4,1808.8,607.4,1816.2,605.4,1808.2,608.7,1816.6,692.3,1809.4,606.9,1809.8,610.9,1908.2,1819.3,710.5,617.2],"non_mulligan_ms":[954.5,1798.3,614.7,609.0,745.5,318.1,1806.6,1807.7,604.4,926.8,1404.1,606.4,641.4,1807.2,1804.0,1808.8,607.4,1816.2,605.4,1808.2,608.7,1816.6,692.3,1809.4,606.9,1809.8,610.9,1908.2,1819.3,710.5,617.2],"mulligan_search_ms_by_round":{"1":5968.3,"2":983.8,"3":965.4},"mulligan_requests":5,"simulations":23931,"mulligan_simulations":2051,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":283}},
+    {"pair":3,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":122.443,"wall_seconds":135.234,"timeout":false,"error":null,"processes_released":true,"moves":120,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"open7-53718","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2538.5,2748.7,2806.5,1861.3,1815.2,693.9,1829.2,1822.8,305.3,1805.5,603.5,1542.0,608.5,1895.1,1813.4,608.7,1808.2,2713.2,639.7,258.1,226.4,1809.0,2715.1,1808.2,605.6,1010.8,1810.3,608.7,1809.1,637.4,1810.3,1809.9,607.4,608.4,698.0,211.3,759.3,607.6,1816.0,612.7,1809.8,256.0,1809.4,217.7,1828.0,615.3,237.4,604.1,231.3,609.6,624.8],"non_mulligan_ms":[1861.3,1815.2,693.9,1829.2,1822.8,305.3,1805.5,603.5,1542.0,608.5,1895.1,1813.4,608.7,1808.2,639.7,258.1,226.4,1809.0,1808.2,605.6,1010.8,1810.3,608.7,1809.1,637.4,1810.3,1809.9,607.4,608.4,698.0,211.3,759.3,607.6,1816.0,612.7,1809.8,256.0,1809.4,217.7,1828.0,615.3,237.4,604.1,231.3,609.6,624.8],"mulligan_search_ms_by_round":{"1":8093.8,"2":2713.2,"3":2715.1},"mulligan_requests":5,"simulations":31491,"mulligan_simulations":3690,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":720},"candidate":{"deck":"snapshot3-northernrealms-foltest-40","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2883.4,2605.2,2528.0,1834.4,1834.3,613.8,612.8,1865.0,1811.0,1809.6,606.7,1637.5,572.4,1805.3,607.6,1805.3,646.6,634.3,1810.3,607.2,634.7,689.2,5466.6,1807.5,3887.4,1812.8,606.5,616.9,1812.4,680.7,1812.1,1843.9,256.8,327.4,1809.1,609.8,849.1,675.2,611.3,649.0,613.4,1813.7],"non_mulligan_ms":[1834.4,1834.3,613.8,612.8,1865.0,1811.0,1809.6,606.7,1637.5,572.4,1805.3,607.6,1805.3,646.6,634.3,1810.3,607.2,634.7,689.2,1807.5,1812.8,606.5,616.9,1812.4,680.7,1812.1,1843.9,256.8,327.4,1809.1,609.8,849.1,675.2,611.3,649.0,613.4,1813.7],"mulligan_search_ms_by_round":{"1":8016.6,"2":5466.6,"3":3887.4},"mulligan_requests":5,"simulations":21922,"mulligan_simulations":3154,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":191}},
+    {"pair":3,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"candidate","winner_seat":"P1","engine_seconds":119.409,"wall_seconds":129.406,"timeout":false,"error":null,"processes_released":true,"moves":110,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-northernrealms-foltest-40","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2733.4,2659.4,2626.0,1376.2,1811.7,612.1,1809.7,1807.2,702.7,2066.4,1222.8,1810.3,612.9,1812.1,1835.9,608.4,608.4,1112.1,1805.9,604.1,1806.2,605.6,1057.2,1808.3,687.7,6003.7,617.5,3541.8,1806.8,604.9,1442.7,607.0,606.2,844.0,705.0,643.9,622.6,234.8,631.6],"non_mulligan_ms":[1376.2,1811.7,612.1,1809.7,1807.2,702.7,2066.4,1222.8,1810.3,612.9,1812.1,1835.9,608.4,608.4,1112.1,1805.9,604.1,1806.2,605.6,1057.2,1808.3,687.7,617.5,1806.8,604.9,1442.7,607.0,606.2,844.0,705.0,643.9,622.6,234.8,631.6],"mulligan_search_ms_by_round":{"1":8018.8,"2":6003.7,"3":3541.8},"mulligan_requests":5,"simulations":36271,"mulligan_simulations":11993,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":2197},"baseline":{"deck":"open7-53718","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2792.4,952.1,2706.6,1806.8,851.4,606.5,1804.7,605.5,1876.8,1817.1,607.4,1804.6,604.6,1807.0,1804.3,625.2,1017.6,688.7,1206.8,1813.0,1805.4,720.9,1807.6,605.7,664.2,241.8,1805.7,2707.6,643.2,650.4,638.4,2707.8,1874.7,614.9,1807.2,1806.5,606.9,1806.9,607.3,1807.3,1185.9,638.9,695.4,1095.0,619.2,606.9,291.8,1559.5,1807.0,690.8,609.4],"non_mulligan_ms":[1806.8,851.4,606.5,1804.7,605.5,1876.8,1817.1,607.4,1804.6,604.6,1807.0,1804.3,625.2,1017.6,688.7,1206.8,1813.0,1805.4,720.9,1807.6,605.7,664.2,241.8,1805.7,643.2,650.4,638.4,1874.7,614.9,1807.2,1806.5,606.9,1806.9,607.3,1807.3,1185.9,638.9,695.4,1095.0,619.2,606.9,291.8,1559.5,1807.0,690.8,609.4],"mulligan_search_ms_by_round":{"1":6451.2,"2":2707.6,"3":2707.8},"mulligan_requests":5,"simulations":44170,"mulligan_simulations":6623,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":814}},
+    {"pair":3,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":127.45,"wall_seconds":149.815,"timeout":false,"error":null,"processes_released":true,"moves":119,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-northernrealms-foltest-40","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[5157.1,2788.4,2715.6,1835.4,1826.9,1811.2,1810.3,607.7,1806.5,1815.7,638.8,1806.7,747.2,615.7,1808.6,1806.0,217.0,1805.4,607.7,1759.0,616.8,612.2,607.9,632.1,608.7,609.9,607.7,645.6,2713.5,636.6,2075.0,1812.8,231.6,242.1,1056.8,237.6,702.0,1853.5,1880.6,217.6,614.1],"non_mulligan_ms":[1835.4,1826.9,1811.2,1810.3,607.7,1806.5,1815.7,638.8,1806.7,747.2,615.7,1808.6,1806.0,217.0,1805.4,607.7,1759.0,616.8,612.2,607.9,632.1,608.7,609.9,607.7,645.6,636.6,1812.8,231.6,242.1,1056.8,237.6,702.0,1853.5,1880.6,217.6,614.1],"mulligan_search_ms_by_round":{"1":10661.1,"2":2713.5,"3":2075.0},"mulligan_requests":5,"simulations":28632,"mulligan_simulations":4343,"unfinished":0,"fallbacks":1,"budget_keeps":0,"hidden_fallbacks":1127},"candidate":{"deck":"open7-53718","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[3549.0,1614.5,2862.3,1812.5,1856.4,1811.5,659.8,1809.6,535.5,609.8,612.7,1808.3,617.6,1078.2,608.2,748.3,611.3,1844.9,387.8,1806.5,2064.6,606.7,654.4,606.9,700.3,304.7,605.6,612.4,606.3,1807.2,3854.2,632.9,611.4,1807.8,8008.0,1806.1,613.8,615.4,1806.6,1808.8,607.6,606.7,1809.1,638.8,673.4,1805.8,606.4,249.9,1809.5,626.4,248.5,1811.5,607.8,1808.2,1808.7,607.2],"non_mulligan_ms":[1812.5,1856.4,1811.5,659.8,1809.6,535.5,609.8,612.7,1808.3,617.6,1078.2,608.2,748.3,611.3,1844.9,387.8,1806.5,2064.6,606.7,654.4,606.9,700.3,304.7,605.6,612.4,606.3,1807.2,632.9,611.4,1807.8,1806.1,613.8,615.4,1806.6,1808.8,607.6,606.7,1809.1,638.8,673.4,1805.8,606.4,249.9,1809.5,626.4,248.5,1811.5,607.8,1808.2,1808.7,607.2],"mulligan_search_ms_by_round":{"1":8025.8,"2":3854.2,"3":8008.0},"mulligan_requests":5,"simulations":51116,"mulligan_simulations":9925,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1136}},
+    {"pair":3,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"draw","winner_seat":"draw","engine_seconds":109.115,"wall_seconds":119.31,"timeout":false,"error":null,"processes_released":true,"moves":112,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"open7-53718","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2169.8,2934.4,3010.7,1836.1,1819.2,629.3,1813.0,1819.3,603.4,1805.2,606.2,675.6,604.9,1806.1,720.4,606.2,838.3,3595.5,1218.7,610.2,645.6,1806.4,244.8,218.2,1808.6,606.4,1858.7,606.2,808.7,606.4,1807.2,621.5,220.7,1807.5,1867.2,1222.2,606.8,626.3,238.9,1130.2,476.6,637.9,1804.9,6517.7,1349.3,211.7,327.6,640.8,631.1,214.4],"non_mulligan_ms":[1836.1,1819.2,629.3,1813.0,1819.3,603.4,1805.2,606.2,675.6,604.9,1806.1,720.4,606.2,838.3,1218.7,610.2,645.6,1806.4,244.8,218.2,1808.6,606.4,1858.7,606.2,808.7,606.4,1807.2,621.5,220.7,1807.5,1867.2,1222.2,606.8,626.3,238.9,1130.2,476.6,637.9,1804.9,1349.3,211.7,327.6,640.8,631.1,214.4],"mulligan_search_ms_by_round":{"1":8114.8,"2":3595.5,"3":6517.7},"mulligan_requests":5,"simulations":45861,"mulligan_simulations":11112,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1607},"baseline":{"deck":"snapshot3-northernrealms-foltest-40","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2176.7,2719.0,2714.8,1893.4,1814.0,617.8,618.1,1812.4,1807.1,1809.9,640.4,612.0,1425.1,606.3,1805.1,1807.0,697.4,858.5,605.5,605.8,1050.0,1897.2,1811.7,607.4,1808.7,644.4,1457.8,1807.2,606.6,605.6,1807.6,731.1,727.6,630.3,931.5,1808.6],"non_mulligan_ms":[1893.4,1814.0,617.8,618.1,1812.4,1807.1,1809.9,640.4,612.0,1425.1,606.3,1805.1,1807.0,697.4,858.5,605.5,605.8,1050.0,1811.7,607.4,1808.7,644.4,1457.8,1807.2,606.6,605.6,1807.6,731.1,727.6,630.3,1808.6],"mulligan_search_ms_by_round":{"1":7610.4,"2":1897.2,"3":931.5},"mulligan_requests":5,"simulations":25113,"mulligan_simulations":2864,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":402}},
+    {"pair":4,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":135.406,"wall_seconds":149.519,"timeout":false,"error":null,"processes_released":true,"moves":131,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"open7-53725","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2805.0,2856.4,948.5,659.0,690.1,1807.8,1820.6,789.8,871.3,422.5,1805.4,605.4,1811.3,609.8,347.9,1064.6,231.6,1804.7,604.8,1813.1,607.5,694.4,687.4,944.9,616.8,1803.5,2704.2,1808.8,605.1,285.4,1805.7,1832.2,605.9,1805.0,607.5,1809.4,609.6,605.9,642.3,605.8,367.1,1807.5,611.8,611.4,605.1,607.7,646.9,605.7,605.0,1805.9,251.8,1806.1,613.7],"non_mulligan_ms":[659.0,690.1,1807.8,1820.6,789.8,871.3,422.5,1805.4,605.4,1811.3,609.8,347.9,1064.6,231.6,1804.7,604.8,1813.1,607.5,694.4,687.4,616.8,1803.5,1808.8,605.1,285.4,1805.7,1832.2,605.9,1805.0,607.5,1809.4,609.6,605.9,642.3,605.8,367.1,1807.5,611.8,611.4,605.1,607.7,646.9,605.7,605.0,1805.9,251.8,1806.1,613.7],"mulligan_search_ms_by_round":{"1":6609.9,"2":944.9,"3":2704.2},"mulligan_requests":5,"simulations":38643,"mulligan_simulations":3773,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":893},"candidate":{"deck":"snapshot3-scoiatael-dwarfs","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[1900.3,3102.8,2540.4,1812.7,1807.0,1815.5,1104.3,256.4,605.2,1804.9,1804.4,609.7,1806.2,644.2,1234.7,1810.7,1354.4,648.6,654.1,604.1,1119.9,255.7,1803.4,1804.2,689.7,649.4,8008.3,608.9,8007.1,1807.5,605.3,1805.5,1805.7,1811.9,1811.3,604.3,1808.6,630.1,1808.7,607.1,605.4,1805.5,1806.2,606.2,1845.9,1809.0,607.9,700.2,613.5,619.7,639.3],"non_mulligan_ms":[1812.7,1807.0,1815.5,1104.3,256.4,605.2,1804.9,1804.4,609.7,1806.2,644.2,1234.7,1810.7,1354.4,648.6,654.1,604.1,1119.9,255.7,1803.4,1804.2,689.7,649.4,608.9,1807.5,605.3,1805.5,1805.7,1811.9,1811.3,604.3,1808.6,630.1,1808.7,607.1,605.4,1805.5,1806.2,606.2,1845.9,1809.0,607.9,700.2,613.5,619.7,639.3],"mulligan_search_ms_by_round":{"1":7543.4,"2":8008.3,"3":8007.1},"mulligan_requests":5,"simulations":55730,"mulligan_simulations":16690,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":4530}},
+    {"pair":4,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":115.895,"wall_seconds":126.659,"timeout":false,"error":null,"processes_released":true,"moves":113,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-scoiatael-dwarfs","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2795.8,1668.8,3547.3,1824.8,1808.4,1811.1,609.2,1401.3,358.4,1804.3,602.8,620.9,1803.3,602.8,617.5,296.3,642.5,8010.2,613.6,3559.5,1805.9,603.2,605.1,1806.2,1848.1,293.4,1804.6,481.2,1810.5,1867.0,606.4,1848.2,609.4,1806.8,246.1,1811.0,1810.6,609.5,628.8,1856.1,652.6,615.2],"non_mulligan_ms":[1824.8,1808.4,1811.1,609.2,1401.3,358.4,1804.3,602.8,620.9,1803.3,602.8,617.5,296.3,642.5,613.6,1805.9,603.2,605.1,1806.2,1848.1,293.4,1804.6,481.2,1810.5,1867.0,606.4,1848.2,609.4,1806.8,246.1,1811.0,1810.6,609.5,628.8,1856.1,652.6,615.2],"mulligan_search_ms_by_round":{"1":8011.9,"2":8010.2,"3":3559.5},"mulligan_requests":5,"simulations":37109,"mulligan_simulations":11096,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1088},"baseline":{"deck":"open7-53725","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2130.0,2849.1,2706.3,719.4,273.7,1893.1,603.7,603.8,1805.2,603.9,871.3,604.3,1805.1,227.1,248.1,1809.4,605.3,642.2,214.5,621.9,1396.3,628.1,239.1,1803.1,2705.1,1431.3,606.0,1804.8,1808.5,603.7,607.4,1807.2,1806.0,604.3,1803.9,585.0,677.7,730.4,680.7,1807.4,605.6,881.7,1818.8,612.1,1808.9,610.8,657.6,215.3,232.0,656.3,218.5],"non_mulligan_ms":[719.4,273.7,1893.1,603.7,603.8,1805.2,603.9,871.3,604.3,1805.1,227.1,248.1,1809.4,605.3,642.2,214.5,621.9,628.1,239.1,1803.1,1431.3,606.0,1804.8,1808.5,603.7,607.4,1807.2,1806.0,604.3,1803.9,585.0,677.7,730.4,680.7,1807.4,605.6,881.7,1818.8,612.1,1808.9,610.8,657.6,215.3,232.0,656.3,218.5],"mulligan_search_ms_by_round":{"1":7685.4,"2":1396.3,"3":2705.1},"mulligan_requests":5,"simulations":36668,"mulligan_simulations":5924,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":779}},
+    {"pair":4,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":93.704,"wall_seconds":109.008,"timeout":false,"error":null,"processes_released":true,"moves":99,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-scoiatael-dwarfs","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2845.2,2741.8,2753.5,1838.0,1061.1,1819.1,1806.2,612.6,1815.7,616.0,742.0,448.4,1806.2,1863.5,355.1,1809.5,674.4,627.2,309.0,1853.1,715.3,653.4,720.8,2710.0,616.7,2722.4,1805.4,238.8,214.9,1810.2,1808.8,1810.7,643.2,692.2,655.2,224.3,630.8],"non_mulligan_ms":[1838.0,1061.1,1819.1,1806.2,612.6,1815.7,616.0,742.0,448.4,1806.2,1863.5,355.1,1809.5,674.4,627.2,309.0,1853.1,715.3,653.4,720.8,616.7,1805.4,238.8,214.9,1810.2,1808.8,1810.7,643.2,692.2,655.2,224.3,630.8],"mulligan_search_ms_by_round":{"1":8340.5,"2":2710.0,"3":2722.4},"mulligan_requests":5,"simulations":32397,"mulligan_simulations":8549,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1106},"candidate":{"deck":"open7-53725","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[1693.6,3166.7,3152.4,1030.8,313.1,1811.8,605.9,605.1,1172.1,608.1,345.7,1886.3,609.1,637.5,604.8,616.8,641.1,603.8,640.8,605.5,603.7,650.9,604.1,637.8,441.2,614.2,3530.8,675.7,229.5,1805.2,3545.0,646.4,606.8,1819.7,1807.7,609.1,1473.4,604.8,971.7,216.6,682.8,228.4,628.2,623.8,209.7],"non_mulligan_ms":[1030.8,313.1,1811.8,605.9,605.1,1172.1,608.1,345.7,1886.3,609.1,637.5,604.8,616.8,641.1,603.8,640.8,605.5,603.7,650.9,604.1,637.8,441.2,614.2,675.7,229.5,1805.2,646.4,606.8,1819.7,1807.7,609.1,1473.4,604.8,971.7,216.6,682.8,228.4,628.2,623.8,209.7],"mulligan_search_ms_by_round":{"1":8012.6,"2":3530.8,"3":3545.0},"mulligan_requests":5,"simulations":35999,"mulligan_simulations":9092,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":598}},
+    {"pair":4,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"draw","winner_seat":"draw","engine_seconds":135.253,"wall_seconds":146.745,"timeout":false,"error":null,"processes_released":true,"moves":136,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"open7-53725","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2785.6,2640.6,2585.3,1091.1,239.4,1807.6,660.3,656.3,691.0,605.7,873.5,415.0,605.2,1805.0,606.7,1805.8,216.9,606.2,1813.4,605.0,1804.3,1805.7,4317.5,719.5,224.5,1893.8,3543.9,1806.1,656.3,1554.3,1805.1,605.7,620.9,1384.8,606.6,605.7,608.3,1805.2,1860.8,264.9,733.8,774.3,606.7,1806.0,607.4,660.8,607.3,1591.4,610.8,1814.2,243.2,669.5,438.7,244.2,1806.6,606.6,606.0,1805.9,354.3,1806.6,608.2],"non_mulligan_ms":[1091.1,239.4,1807.6,660.3,656.3,691.0,605.7,873.5,415.0,605.2,1805.0,606.7,1805.8,216.9,606.2,1813.4,605.0,1804.3,1805.7,719.5,224.5,1893.8,1806.1,656.3,1554.3,1805.1,605.7,620.9,1384.8,606.6,605.7,608.3,1805.2,1860.8,264.9,733.8,774.3,606.7,1806.0,607.4,660.8,607.3,1591.4,610.8,1814.2,243.2,669.5,438.7,244.2,1806.6,606.6,606.0,1805.9,354.3,1806.6,608.2],"mulligan_search_ms_by_round":{"1":8011.5,"2":4317.5,"3":3543.9},"mulligan_requests":5,"simulations":49069,"mulligan_simulations":7951,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1162},"baseline":{"deck":"snapshot3-scoiatael-dwarfs","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[1312.9,2723.9,2708.6,1816.0,1806.9,616.7,1804.5,1803.5,368.5,620.1,1570.4,1806.8,604.4,1819.9,606.1,1506.3,607.5,1774.8,603.8,1803.9,606.7,621.9,603.5,1804.4,604.5,650.9,2709.8,625.1,2705.8,1807.1,674.6,605.5,1819.0,609.6,608.1,1809.7,648.7,1811.1,1810.1,607.1,1807.7,1805.7,606.3,631.0,281.3,1805.7,1215.6,606.0,1147.9,1120.5,223.0,645.0],"non_mulligan_ms":[1816.0,1806.9,616.7,1804.5,1803.5,368.5,620.1,1570.4,1806.8,604.4,1819.9,606.1,1506.3,607.5,1774.8,603.8,1803.9,606.7,621.9,603.5,1804.4,604.5,650.9,625.1,1807.1,674.6,605.5,1819.0,609.6,608.1,1809.7,648.7,1811.1,1810.1,607.1,1807.7,1805.7,606.3,631.0,281.3,1805.7,1215.6,606.0,1147.9,1120.5,223.0,645.0],"mulligan_search_ms_by_round":{"1":6745.4,"2":2709.8,"3":2705.8},"mulligan_requests":5,"simulations":48331,"mulligan_simulations":8169,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1679}},
+    {"pair":4,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":111.691,"wall_seconds":123.187,"timeout":false,"error":null,"processes_released":true,"moves":121,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"open7-53725","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2079.5,1414.7,988.2,843.2,285.1,1806.1,684.9,629.3,1807.5,436.3,1305.7,603.2,605.0,1809.2,838.8,363.6,1803.2,603.1,647.5,628.8,607.1,881.1,604.0,605.2,603.3,826.1,604.1,641.0,607.2,604.3,631.2,2707.2,664.4,2705.1,1806.3,604.5,685.7,1804.9,604.7,1003.4,604.2,1806.4,1806.4,605.4,623.4,227.1,1805.5,607.7,620.6,240.6,646.7,207.7,207.2,613.1,207.0],"non_mulligan_ms":[843.2,285.1,1806.1,684.9,629.3,1807.5,436.3,1305.7,603.2,605.0,1809.2,838.8,363.6,1803.2,603.1,647.5,628.8,607.1,881.1,604.0,605.2,603.3,826.1,604.1,641.0,607.2,604.3,631.2,664.4,1806.3,604.5,685.7,1804.9,604.7,1003.4,604.2,1806.4,1806.4,605.4,623.4,227.1,1805.5,607.7,620.6,240.6,646.7,207.7,207.2,613.1,207.0],"mulligan_search_ms_by_round":{"1":4482.5,"2":2707.2,"3":2705.1},"mulligan_requests":5,"simulations":42058,"mulligan_simulations":6637,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1530},"candidate":{"deck":"snapshot3-scoiatael-dwarfs","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2739.1,1099.0,4023.9,983.4,259.8,1809.5,1805.8,603.9,1805.2,365.9,763.5,604.4,1804.4,1803.7,728.9,627.6,228.2,641.6,621.1,606.4,224.8,634.2,3516.4,648.1,622.2,8098.4,1805.5,604.3,1804.5,1422.1,604.7,1907.9,345.7,1805.0,1807.2,605.4,1808.2,604.3,605.2,1805.0,1807.2,605.9,1805.7,664.7],"non_mulligan_ms":[983.4,259.8,1809.5,1805.8,603.9,1805.2,365.9,763.5,604.4,1804.4,1803.7,728.9,627.6,228.2,641.6,621.1,606.4,224.8,634.2,648.1,622.2,1805.5,604.3,1804.5,1422.1,604.7,1907.9,345.7,1805.0,1807.2,605.4,1808.2,604.3,605.2,1805.0,1807.2,605.9,1805.7,664.7],"mulligan_search_ms_by_round":{"1":7862.0,"2":3516.4,"3":8098.4},"mulligan_requests":5,"simulations":48751,"mulligan_simulations":12835,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":961}},
+    {"pair":4,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":119.563,"wall_seconds":128.25,"timeout":false,"error":null,"processes_released":true,"moves":125,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-scoiatael-dwarfs","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[1711.6,2032.3,1851.0,923.9,1887.7,1981.1,1977.3,623.7,755.3,1804.0,1803.1,266.8,616.2,1815.3,1811.9,608.6,1810.2,248.9,615.7,8009.8,618.0,3555.5,838.0,611.1,1814.0,1814.5,605.9,1824.1,219.4,609.0,1822.7,1822.2,610.8,1816.0,1816.1,611.2,605.6,613.0,1814.1,641.5,1922.4,1843.0,615.4,1278.2,610.8,632.4,628.8,233.9],"non_mulligan_ms":[923.9,1887.7,1981.1,1977.3,623.7,755.3,1804.0,1803.1,266.8,616.2,1815.3,1811.9,608.6,1810.2,248.9,615.7,618.0,838.0,611.1,1814.0,1814.5,605.9,1824.1,219.4,609.0,1822.7,1822.2,610.8,1816.0,1816.1,611.2,605.6,613.0,1814.1,641.5,1922.4,1843.0,615.4,1278.2,610.8,632.4,628.8,233.9],"mulligan_search_ms_by_round":{"1":5594.9,"2":8009.8,"3":3555.5},"mulligan_requests":5,"simulations":32548,"mulligan_simulations":9771,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1358},"baseline":{"deck":"open7-53725","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2815.8,2718.5,2709.2,1289.4,616.7,606.0,1807.7,1495.5,611.0,1410.1,614.0,630.0,407.9,618.4,616.3,604.8,626.0,279.7,1805.8,2896.8,607.4,609.1,1811.7,2713.5,1865.7,619.8,1812.1,1814.0,610.2,1813.3,248.5,288.9,720.0,256.0,742.1,244.8,675.0,265.7,617.6,245.9,682.2,243.4,1814.9,253.2,615.1,232.3,1813.5,230.7,628.0,230.0,1812.7,624.2,217.8],"non_mulligan_ms":[1289.4,616.7,606.0,1807.7,1495.5,611.0,1410.1,614.0,630.0,407.9,618.4,616.3,604.8,626.0,279.7,1805.8,607.4,609.1,1811.7,1865.7,619.8,1812.1,1814.0,610.2,1813.3,248.5,288.9,720.0,256.0,742.1,244.8,675.0,265.7,617.6,245.9,682.2,243.4,1814.9,253.2,615.1,232.3,1813.5,230.7,628.0,230.0,1812.7,624.2,217.8],"mulligan_search_ms_by_round":{"1":8243.4,"2":2896.8,"3":2713.5},"mulligan_requests":5,"simulations":25836,"mulligan_simulations":5944,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":803}},
+    {"pair":4,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":116.45,"wall_seconds":128.434,"timeout":false,"error":null,"processes_released":true,"moves":125,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-scoiatael-dwarfs","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[1824.7,1913.0,1738.4,1538.8,1810.8,1804.2,686.5,1650.1,603.6,725.1,1804.7,1804.7,605.4,659.8,1804.1,1803.6,603.9,1807.8,1570.6,613.4,1805.2,2708.7,1223.0,605.7,606.1,879.0,607.8,606.5,1806.9,605.1,650.3,1804.8,610.6,265.1,1805.2,609.3,1806.5,1805.4,604.0,1805.4,605.5,1806.2,606.5,1806.4,605.7,608.7,617.0,649.0,631.8,867.5,1118.9,607.1],"non_mulligan_ms":[1538.8,1810.8,1804.2,686.5,1650.1,603.6,725.1,1804.7,1804.7,605.4,659.8,1804.1,1803.6,603.9,1807.8,613.4,1805.2,1223.0,605.7,606.1,879.0,607.8,606.5,1806.9,605.1,650.3,1804.8,610.6,265.1,1805.2,609.3,1806.5,1805.4,604.0,1805.4,605.5,1806.2,606.5,1806.4,605.7,608.7,617.0,649.0,631.8,867.5,1118.9,607.1],"mulligan_search_ms_by_round":{"1":5476.1,"2":1570.6,"3":2708.7},"mulligan_requests":5,"simulations":46028,"mulligan_simulations":5071,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":824},"candidate":{"deck":"open7-53725","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2777.7,2627.8,2611.6,737.0,613.0,607.8,1809.0,603.9,832.4,603.6,921.3,606.2,511.6,1587.6,605.5,643.2,605.3,716.9,631.6,3519.3,1767.1,3545.5,1806.5,604.6,605.3,1463.9,606.1,1825.3,386.1,1805.3,651.0,1806.4,604.2,1805.8,656.7,1805.3,607.2,652.4,727.3,608.5,1806.5,221.7,606.9,1871.8,607.5,225.2,614.7,209.8],"non_mulligan_ms":[737.0,613.0,607.8,1809.0,603.9,832.4,603.6,921.3,606.2,511.6,1587.6,605.5,643.2,605.3,716.9,631.6,1767.1,1806.5,604.6,605.3,1463.9,606.1,1825.3,386.1,1805.3,651.0,1806.4,604.2,1805.8,656.7,1805.3,607.2,652.4,727.3,608.5,1806.5,221.7,606.9,1871.8,607.5,225.2,614.7,209.8],"mulligan_search_ms_by_round":{"1":8017.1,"2":3519.3,"3":3545.5},"mulligan_requests":5,"simulations":38143,"mulligan_simulations":8914,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":683}},
+    {"pair":4,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":111.974,"wall_seconds":121.426,"timeout":false,"error":null,"processes_released":true,"moves":117,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"open7-53725","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2778.3,2657.7,2582.0,1363.5,689.1,606.9,1807.6,646.9,238.6,1804.3,604.2,628.6,625.6,1809.1,605.0,1815.6,666.8,611.3,652.0,8016.5,620.3,4575.3,1808.5,609.8,1822.1,608.1,1809.1,609.5,1811.6,611.3,1809.2,1809.4,1817.5,608.7,607.8,1808.4,614.1,1813.1,608.6,229.0,620.8,667.7,616.4,744.1,682.9,286.0,642.1,317.9,647.9,226.3,221.4,617.1],"non_mulligan_ms":[1363.5,689.1,606.9,1807.6,646.9,238.6,1804.3,604.2,628.6,625.6,1809.1,605.0,1815.6,666.8,611.3,652.0,620.3,1808.5,609.8,1822.1,608.1,1809.1,609.5,1811.6,611.3,1809.2,1809.4,1817.5,608.7,607.8,1808.4,614.1,1813.1,608.6,229.0,620.8,667.7,616.4,744.1,682.9,286.0,642.1,317.9,647.9,226.3,221.4,617.1],"mulligan_search_ms_by_round":{"1":8018.0,"2":8016.5,"3":4575.3},"mulligan_requests":5,"simulations":24760,"mulligan_simulations":5494,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":799},"baseline":{"deck":"snapshot3-scoiatael-dwarfs","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2014.4,1019.6,1375.7,752.8,406.8,1812.3,1900.1,1824.7,606.1,653.9,670.4,1805.8,1804.9,604.8,1820.3,1934.9,852.7,624.4,2709.2,1809.6,617.8,1811.3,1818.2,1818.2,1831.1,610.0,222.0,657.4,798.0,641.8,221.6,1001.9,230.4,652.2,229.0,670.7,419.1,627.9,244.0,1830.1,339.4,1813.0,269.1,640.8,219.0],"non_mulligan_ms":[752.8,406.8,1812.3,1900.1,1824.7,606.1,653.9,670.4,1805.8,1804.9,604.8,1820.3,852.7,624.4,1809.6,617.8,1811.3,1818.2,1818.2,1831.1,610.0,222.0,657.4,798.0,641.8,221.6,1001.9,230.4,652.2,229.0,670.7,419.1,627.9,244.0,1830.1,339.4,1813.0,269.1,640.8,219.0],"mulligan_search_ms_by_round":{"1":4409.8,"2":1934.9,"3":2709.2},"mulligan_requests":5,"simulations":21252,"mulligan_simulations":1919,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1130}},
+    {"pair":5,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":130.256,"wall_seconds":144.189,"timeout":false,"error":null,"processes_released":true,"moves":136,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-nilfgaard-spies","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[1890.3,2720.2,958.0,1833.7,1813.1,392.1,1805.6,606.5,1805.3,603.1,1091.1,603.9,1804.6,1815.6,789.5,604.8,603.8,1258.4,655.9,242.3,1804.3,330.2,1806.3,272.3,1805.8,611.4,474.4,634.4,606.1,605.0,609.4,1808.5,2717.5,1835.5,2709.0,1217.9,606.6,1808.6,976.3,251.1,1222.5,218.1,605.6,694.1,1807.2,645.4,1806.6,908.2,238.0,1806.6,486.4,1807.0,613.5,676.1,608.1,235.9],"non_mulligan_ms":[1833.7,1813.1,392.1,1805.6,606.5,1805.3,603.1,1091.1,603.9,1804.6,1815.6,789.5,604.8,603.8,1258.4,655.9,242.3,1804.3,330.2,1806.3,272.3,1805.8,611.4,474.4,634.4,606.1,605.0,609.4,1808.5,1835.5,1217.9,606.6,1808.6,976.3,251.1,1222.5,218.1,605.6,694.1,1807.2,645.4,1806.6,908.2,238.0,1806.6,486.4,1807.0,613.5,676.1,608.1,235.9],"mulligan_search_ms_by_round":{"1":5568.4,"2":2717.5,"3":2709.0},"mulligan_requests":5,"simulations":47882,"mulligan_simulations":7225,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1761},"candidate":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[1614.8,3210.9,2866.9,1813.6,1807.7,1379.7,609.0,1805.8,1805.2,1804.3,605.0,1807.7,293.6,1810.9,609.3,604.2,1804.2,603.5,1478.2,509.4,1804.0,606.1,1806.6,606.8,608.1,630.4,611.5,1813.4,3575.7,641.0,617.0,1806.1,5219.5,713.8,607.0,605.2,1807.7,607.6,1807.9,1062.6,600.3,1806.3,619.1,608.1,633.2,1704.5,806.1,687.3,1810.1,1809.4],"non_mulligan_ms":[1813.6,1807.7,1379.7,609.0,1805.8,1805.2,1804.3,605.0,1807.7,293.6,1810.9,609.3,604.2,1804.2,603.5,1478.2,509.4,1804.0,606.1,1806.6,606.8,608.1,630.4,611.5,1813.4,641.0,617.0,1806.1,713.8,607.0,605.2,1807.7,607.6,1807.9,1062.6,600.3,1806.3,619.1,608.1,633.2,1704.5,806.1,687.3,1810.1,1809.4],"mulligan_search_ms_by_round":{"1":7692.7,"2":3575.7,"3":5219.5},"mulligan_requests":5,"simulations":51666,"mulligan_simulations":9175,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":693}},
+    {"pair":5,"seed":1729,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"candidate","winner_seat":"P1","engine_seconds":130.618,"wall_seconds":144.066,"timeout":false,"error":null,"processes_released":true,"moves":139,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2795.0,2636.8,1542.7,1862.5,622.3,612.4,1815.7,1587.4,1822.8,628.0,1580.3,262.1,609.8,614.9,1883.2,1869.6,605.0,672.0,8032.0,634.3,8010.2,1812.9,608.5,603.8,1804.3,746.6,1810.9,1816.6,616.6,1810.9,609.6,614.1,1814.9,281.7,1822.5,609.9,1812.7,1815.0,1544.5,830.5,1806.2],"non_mulligan_ms":[1862.5,622.3,612.4,1815.7,1587.4,1822.8,628.0,1580.3,262.1,609.8,614.9,1883.2,1869.6,605.0,672.0,634.3,1812.9,608.5,603.8,1804.3,746.6,1810.9,1816.6,616.6,1810.9,609.6,614.1,1814.9,281.7,1822.5,609.9,1812.7,1815.0,1544.5,830.5,1806.2],"mulligan_search_ms_by_round":{"1":6974.6,"2":8032.0,"3":8010.2},"mulligan_requests":5,"simulations":29098,"mulligan_simulations":8634,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":416},"baseline":{"deck":"snapshot3-nilfgaard-spies","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2855.9,1133.7,944.9,729.3,1809.7,612.5,1806.8,606.6,605.4,1814.1,606.6,606.3,267.9,1805.5,373.0,1807.4,613.6,1204.5,1898.4,287.8,604.7,603.9,1033.9,2728.8,976.9,603.8,605.5,1803.3,2714.5,1808.8,238.8,618.9,280.6,834.5,240.0,1810.9,607.0,1810.6,707.0,1807.9,787.4,1814.9,333.9,1813.1,610.3,293.3,1807.7,264.8,1807.4,660.5,238.0,656.5,1815.6,383.5,834.5,362.2,682.6,239.9,766.8,1806.8,237.1,245.7,639.8],"non_mulligan_ms":[729.3,1809.7,612.5,1806.8,606.6,605.4,1814.1,606.6,606.3,267.9,1805.5,373.0,1807.4,613.6,1204.5,1898.4,287.8,604.7,603.9,1033.9,976.9,603.8,605.5,1803.3,1808.8,238.8,618.9,280.6,834.5,240.0,1810.9,607.0,1810.6,707.0,1807.9,787.4,1814.9,333.9,1813.1,610.3,293.3,1807.7,264.8,1807.4,660.5,238.0,656.5,1815.6,383.5,834.5,362.2,682.6,239.9,766.8,1806.8,237.1,245.7,639.8],"mulligan_search_ms_by_round":{"1":4934.4,"2":2728.8,"3":2714.5},"mulligan_requests":5,"simulations":31180,"mulligan_simulations":3241,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":487}},
+    {"pair":5,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"baseline","winner_seat":"P1","engine_seconds":112.996,"wall_seconds":125.401,"timeout":false,"error":null,"processes_released":true,"moves":154,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2812.8,2720.8,1171.0,1272.1,1281.8,1806.9,639.8,230.4,742.5,605.9,220.2,619.7,1851.6,606.0,606.0,1626.6,407.9,641.0,1853.7,606.1,1804.8,1150.6,428.3,1820.7,269.5,854.7,392.1,439.0,1806.8,606.2,641.0,658.2,712.7,2535.8,642.2,235.4,1806.5,1891.7,608.0,616.2,218.3,717.8,607.0,693.9,917.8,632.2,231.0,615.7],"non_mulligan_ms":[1272.1,1281.8,1806.9,639.8,230.4,742.5,605.9,220.2,619.7,1851.6,606.0,606.0,1626.6,407.9,641.0,1853.7,606.1,1804.8,1150.6,428.3,1820.7,269.5,854.7,392.1,439.0,1806.8,606.2,641.0,658.2,712.7,642.2,235.4,1806.5,1891.7,608.0,616.2,218.3,717.8,607.0,693.9,632.2,231.0,615.7],"mulligan_search_ms_by_round":{"1":6704.6,"2":2535.8,"3":917.8},"mulligan_requests":5,"simulations":30442,"mulligan_simulations":5222,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":300},"candidate":{"deck":"snapshot3-nilfgaard-spies","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2717.0,1884.0,1219.3,1811.1,1808.1,612.3,605.3,1711.6,595.0,1240.0,604.8,603.5,1835.0,604.6,1803.4,605.2,1879.3,603.7,602.7,714.1,641.8,335.2,1804.5,491.2,1803.4,603.2,795.7,604.9,603.2,604.1,603.4,603.7,608.7,1806.8,1806.9,592.0,1805.4,607.0,629.8,586.8,607.9,622.6,247.4,655.6,266.7,1817.8,3533.8,635.0,606.7,1838.6,393.6,633.5,642.1,608.5,649.1,208.6,671.6,220.6,645.3,218.3,640.5,219.7,640.9,215.6,1043.6,210.9,3577.5,1238.5],"non_mulligan_ms":[1811.1,1808.1,612.3,605.3,1711.6,595.0,1240.0,604.8,603.5,1835.0,604.6,1803.4,605.2,1879.3,603.7,602.7,714.1,641.8,335.2,1804.5,491.2,1803.4,603.2,795.7,604.9,603.2,604.1,603.4,603.7,608.7,1806.8,1806.9,592.0,1805.4,607.0,629.8,586.8,607.9,622.6,247.4,655.6,266.7,1817.8,635.0,606.7,1838.6,393.6,633.5,642.1,608.5,649.1,208.6,671.6,220.6,645.3,218.3,640.5,219.7,640.9,215.6,1043.6,210.9,1238.5],"mulligan_search_ms_by_round":{"1":5820.3,"2":3533.8,"3":3577.5},"mulligan_requests":5,"simulations":51717,"mulligan_simulations":12620,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":888}},
+    {"pair":5,"seed":1729,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":136.482,"wall_seconds":150.282,"timeout":false,"error":null,"processes_released":true,"moves":151,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-nilfgaard-spies","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2816.0,2617.3,2686.9,1248.6,667.0,1806.4,1809.3,604.9,1807.7,222.7,331.2,909.4,603.5,1807.8,1188.9,605.8,617.8,1808.2,605.1,1806.8,758.4,763.3,285.7,1811.0,610.2,1814.4,605.3,694.1,254.3,609.7,699.5,7890.1,626.4,8014.6,1806.4,605.3,1804.6,1817.4,610.9,1814.6,334.7,1817.4,270.6,1811.2,611.5,641.0,607.3,1014.4,500.1,1445.2,230.4,679.4,208.1,1809.7,610.8,696.4],"non_mulligan_ms":[1248.6,667.0,1806.4,1809.3,604.9,1807.7,222.7,331.2,909.4,603.5,1807.8,1188.9,605.8,617.8,1808.2,605.1,1806.8,758.4,763.3,285.7,1811.0,610.2,1814.4,605.3,694.1,254.3,609.7,699.5,626.4,1806.4,605.3,1804.6,1817.4,610.9,1814.6,334.7,1817.4,270.6,1811.2,611.5,641.0,607.3,1014.4,500.1,1445.2,230.4,679.4,208.1,1809.7,610.8,696.4],"mulligan_search_ms_by_round":{"1":8120.3,"2":7890.1,"3":8014.6},"mulligan_requests":5,"simulations":32600,"mulligan_simulations":9416,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1183},"baseline":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[1528.6,2720.4,2716.3,705.3,1807.7,1730.3,646.0,1805.6,1811.4,1809.8,539.1,1807.5,607.3,642.6,608.8,707.1,1805.9,603.9,1804.2,1815.4,227.0,1811.7,612.1,633.8,919.8,955.6,217.0,692.6,629.4,2711.7,1811.6,607.3,1806.3,680.5,613.4,618.6,1813.0,1820.9,636.8,1816.1,626.1,1819.4,529.0,1812.3,606.7,606.6,1730.4,663.2,607.3,623.2,606.4,1864.7],"non_mulligan_ms":[705.3,1807.7,1730.3,646.0,1805.6,1811.4,1809.8,539.1,1807.5,607.3,642.6,608.8,707.1,1805.9,603.9,1804.2,1815.4,227.0,1811.7,612.1,633.8,955.6,217.0,692.6,629.4,1811.6,607.3,1806.3,680.5,613.4,618.6,1813.0,1820.9,636.8,1816.1,626.1,1819.4,529.0,1812.3,606.7,606.6,1730.4,663.2,607.3,623.2,606.4,1864.7],"mulligan_search_ms_by_round":{"1":6965.3,"2":919.8,"3":2711.7},"mulligan_requests":5,"simulations":28802,"mulligan_simulations":3489,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":428}},
+    {"pair":5,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":120.039,"wall_seconds":139.779,"timeout":false,"error":null,"processes_released":true,"moves":143,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-nilfgaard-spies","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[1951.7,2721.5,1290.6,729.4,722.7,332.0,1076.0,205.2,605.6,378.5,1816.4,611.9,1804.7,603.8,604.6,604.1,666.5,660.1,1803.2,604.0,1927.2,604.6,1803.2,606.5,254.2,606.0,1199.7,2716.6,655.9,616.3,2720.0,1806.2,608.4,1811.2,648.6,611.7,1804.6,605.1,1805.6,238.1,1808.7,608.0,1807.4,251.3,741.9,239.9,1815.7,663.0,315.6,289.1,672.1,399.6,617.4,658.9,997.9,228.9,642.6,634.3,631.5,227.1,235.7],"non_mulligan_ms":[729.4,722.7,332.0,1076.0,205.2,605.6,378.5,1816.4,611.9,1804.7,603.8,604.6,604.1,666.5,660.1,1803.2,604.0,1927.2,604.6,1803.2,606.5,254.2,606.0,1199.7,655.9,616.3,1806.2,608.4,1811.2,648.6,611.7,1804.6,605.1,1805.6,238.1,1808.7,608.0,1807.4,251.3,741.9,239.9,1815.7,663.0,315.6,289.1,672.1,399.6,617.4,658.9,997.9,228.9,642.6,634.3,631.5,227.1,235.7],"mulligan_search_ms_by_round":{"1":5963.8,"2":2716.6,"3":2720.0},"mulligan_requests":5,"simulations":26166,"mulligan_simulations":3815,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":478},"candidate":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2741.4,1656.2,1359.0,846.3,1979.8,1147.9,639.3,612.8,1271.9,1001.3,478.0,1212.6,535.9,603.9,1458.0,224.4,919.0,645.8,8025.6,612.6,8083.0,1836.2,1820.7,608.8,1806.3,230.4,1810.1,1225.8,1809.0,1807.1,1806.4,605.5,760.5,567.0,631.2,665.3,1807.1,606.4,608.5,632.1,616.1,605.3,606.7,619.1,217.3,624.2,233.2,203.8],"non_mulligan_ms":[846.3,1979.8,1147.9,639.3,612.8,1271.9,1001.3,478.0,1212.6,535.9,603.9,1458.0,224.4,919.0,645.8,612.6,1836.2,1820.7,608.8,1806.3,230.4,1810.1,1225.8,1809.0,1807.1,1806.4,605.5,760.5,567.0,631.2,665.3,1807.1,606.4,608.5,632.1,616.1,605.3,606.7,619.1,217.3,624.2,233.2,203.8],"mulligan_search_ms_by_round":{"1":5756.7,"2":8025.6,"3":8083.0},"mulligan_requests":5,"simulations":35589,"mulligan_simulations":8064,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1536}},
+    {"pair":5,"seed":2731,"modes_swapped_between_decks":false,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":106.857,"wall_seconds":117.435,"timeout":false,"error":null,"processes_released":true,"moves":130,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2778.6,2644.1,2588.1,719.3,731.7,1807.1,662.6,1805.1,638.7,936.9,1963.9,627.6,2224.6,622.5,1810.4,605.0,605.2,615.4,1685.2,608.3,643.3,608.6,3549.3,621.3,646.7,1803.4,3572.0,1805.0,604.7,1804.6,619.9,605.0,1805.0,625.7,1806.2,1812.7,1807.7,639.3,607.7,1810.9,349.0,1469.1,606.0,1810.5,246.3,607.0,665.1,233.8,755.5,689.2],"non_mulligan_ms":[719.3,731.7,1807.1,662.6,1805.1,638.7,936.9,1963.9,627.6,2224.6,622.5,1810.4,605.0,605.2,615.4,1685.2,608.3,643.3,608.6,621.3,646.7,1803.4,1805.0,604.7,1804.6,619.9,605.0,1805.0,625.7,1806.2,1812.7,1807.7,639.3,607.7,1810.9,349.0,1469.1,606.0,1810.5,246.3,607.0,665.1,233.8,755.5,689.2],"mulligan_search_ms_by_round":{"1":8010.8,"2":3549.3,"3":3572.0},"mulligan_requests":5,"simulations":43381,"mulligan_simulations":7939,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":1779},"baseline":{"deck":"snapshot3-nilfgaard-spies","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2781.3,2504.3,2706.5,1817.0,1808.7,611.5,1806.6,603.5,1802.5,441.6,1158.9,603.3,1802.5,603.1,607.7,659.9,561.4,603.3,789.1,659.3,215.6,1803.6,231.7,605.4,710.6,942.4,606.3,2706.3,807.9,397.1,668.5,315.3,660.2,606.7,631.4,243.4,632.2,236.7,617.9,298.7,653.2,248.5,633.9,220.4,640.3,266.5,620.2,223.1,350.1,665.7,216.5,643.5,0.5],"non_mulligan_ms":[1817.0,1808.7,611.5,1806.6,603.5,1802.5,441.6,1158.9,603.3,1802.5,603.1,607.7,659.9,561.4,603.3,789.1,659.3,215.6,1803.6,231.7,605.4,710.6,606.3,807.9,397.1,668.5,315.3,660.2,606.7,631.4,243.4,632.2,236.7,617.9,298.7,653.2,248.5,633.9,220.4,640.3,266.5,620.2,223.1,350.1,665.7,216.5,643.5,0.5],"mulligan_search_ms_by_round":{"1":7992.1,"2":942.4,"3":2706.3},"mulligan_requests":5,"simulations":25932,"mulligan_simulations":5385,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":186}},
+    {"pair":5,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":false,"winner":"candidate","winner_seat":"P2","engine_seconds":115.253,"wall_seconds":129.629,"timeout":false,"error":null,"processes_released":true,"moves":140,"effective_settings":[{"seat":"P1","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"baseline":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P1","times_ms":[2811.4,2762.9,2704.5,1119.4,488.2,1809.9,1807.0,605.8,836.4,602.5,1803.7,603.2,661.0,603.1,605.1,631.2,1808.8,1161.6,510.1,1803.4,222.8,1804.5,633.0,651.0,1106.5,654.9,2833.4,1837.3,1808.5,230.0,609.0,1810.0,604.4,1807.3,1808.4,1806.3,1808.5,614.2,1284.5,654.8,632.4,260.7,636.6],"non_mulligan_ms":[1119.4,488.2,1809.9,1807.0,605.8,836.4,602.5,1803.7,603.2,661.0,603.1,605.1,631.2,1808.8,1161.6,510.1,1803.4,222.8,1804.5,633.0,651.0,654.9,1837.3,1808.5,230.0,609.0,1810.0,604.4,1807.3,1808.4,1806.3,1808.5,614.2,1284.5,654.8,632.4,260.7,636.6],"mulligan_search_ms_by_round":{"1":8278.8,"2":1106.5,"3":2833.4},"mulligan_requests":5,"simulations":26605,"mulligan_simulations":4420,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":473},"candidate":{"deck":"snapshot3-nilfgaard-spies","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P2","times_ms":[2871.3,1747.6,3388.8,1813.3,607.5,1806.1,604.9,1803.9,602.9,603.9,603.3,1810.8,603.3,878.1,291.6,1511.3,774.3,1807.6,605.1,608.7,603.6,604.9,634.5,3583.4,644.7,1803.9,8007.1,1812.6,230.9,645.3,662.4,228.1,693.7,233.9,617.1,229.1,650.0,234.1,644.0,254.9,240.8,793.7,234.6,673.8,209.9,637.3,246.7,684.3,237.7,636.6,235.9,647.7,237.2,785.7,247.1,651.4,245.2,650.6,240.8,234.3,216.2,630.5,297.6,657.7,648.6,376.6,664.2,618.6,286.4,626.8,310.7,213.9],"non_mulligan_ms":[1813.3,607.5,1806.1,604.9,1803.9,602.9,603.9,603.3,1810.8,603.3,878.1,291.6,1511.3,774.3,1807.6,605.1,608.7,603.6,604.9,634.5,644.7,1803.9,1812.6,230.9,645.3,662.4,228.1,693.7,233.9,617.1,229.1,650.0,234.1,644.0,254.9,240.8,793.7,234.6,673.8,209.9,637.3,246.7,684.3,237.7,636.6,235.9,647.7,237.2,785.7,247.1,651.4,245.2,650.6,240.8,234.3,216.2,630.5,297.6,657.7,648.6,376.6,664.2,618.6,286.4,626.8,310.7,213.9],"mulligan_search_ms_by_round":{"1":8007.6,"2":3583.4,"3":8007.1},"mulligan_requests":5,"simulations":37103,"mulligan_simulations":8078,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":264}},
+    {"pair":5,"seed":2731,"modes_swapped_between_decks":true,"seats_swapped":true,"winner":"baseline","winner_seat":"P2","engine_seconds":124.989,"wall_seconds":136.995,"timeout":false,"error":null,"processes_released":true,"moves":156,"effective_settings":[{"seat":"P1","mode":"candidate","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5},{"seat":"P2","mode":"baseline","tier":"hard","timeBudgetMs":1200,"Iterations":50000,"Extend":1.5,"MulliganScale":1.5}],"candidate":{"deck":"snapshot3-nilfgaard-spies","tier":"hard","mode":"candidate","think_ms":1200,"seat":"P1","times_ms":[2823.5,2622.5,1557.4,637.4,1173.2,610.9,1805.4,271.2,604.0,614.2,1392.6,605.1,1888.6,603.5,603.9,629.7,617.0,603.5,1804.3,635.2,1803.8,604.3,606.6,1804.8,259.8,604.1,604.1,633.5,604.0,1804.6,612.3,484.9,985.8,600.9,750.1,456.5,1230.9,648.8,5288.6,635.8,1819.0,3821.1,1813.4,235.9,1805.4,1817.8,606.6,1805.1,299.1,1815.0,247.2,640.7,246.1,702.1,234.6,634.6,607.5,666.8,222.5,1806.9,229.8,233.7,234.0,1525.7,605.9,1807.4,645.7,608.8],"non_mulligan_ms":[637.4,1173.2,610.9,1805.4,271.2,604.0,614.2,1392.6,605.1,1888.6,603.5,603.9,629.7,617.0,603.5,1804.3,635.2,1803.8,604.3,606.6,1804.8,259.8,604.1,604.1,633.5,604.0,1804.6,612.3,484.9,985.8,600.9,750.1,456.5,1230.9,648.8,635.8,1819.0,1813.4,235.9,1805.4,1817.8,606.6,1805.1,299.1,1815.0,247.2,640.7,246.1,702.1,234.6,634.6,607.5,666.8,222.5,1806.9,229.8,233.7,234.0,1525.7,605.9,1807.4,645.7,608.8],"mulligan_search_ms_by_round":{"1":7003.4,"2":5288.6,"3":3821.1},"mulligan_requests":5,"simulations":48238,"mulligan_simulations":7900,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":491},"baseline":{"deck":"snapshot3-monsters-nekker-consume","tier":"hard","mode":"baseline","think_ms":1200,"seat":"P2","times_ms":[2350.4,1430.8,942.3,1673.3,1811.6,867.4,605.4,1591.3,1804.0,606.6,605.1,1159.0,289.7,603.6,655.0,622.0,1810.7,667.0,227.9,1803.5,547.3,604.2,1803.8,603.5,1804.4,639.0,911.0,609.5,1131.8,1805.5,605.9,1805.6,1808.3,1805.8,606.8,1765.3,671.3,1807.1,605.4,1806.2,737.4,1438.9,655.5,610.2,1809.5,606.7,699.3,626.6,255.2,204.1],"non_mulligan_ms":[1673.3,1811.6,867.4,605.4,1591.3,1804.0,606.6,605.1,1159.0,289.7,603.6,655.0,622.0,1810.7,667.0,227.9,1803.5,547.3,604.2,1803.8,603.5,1804.4,639.0,609.5,1805.5,605.9,1805.6,1808.3,1805.8,606.8,1765.3,671.3,1807.1,605.4,1806.2,737.4,1438.9,655.5,610.2,1809.5,606.7,699.3,626.6,255.2,204.1],"mulligan_search_ms_by_round":{"1":4723.5,"2":911.0,"3":1131.8},"mulligan_requests":5,"simulations":37993,"mulligan_simulations":2920,"unfinished":0,"fallbacks":0,"budget_keeps":0,"hidden_fallbacks":997}}
+  ]
+}
