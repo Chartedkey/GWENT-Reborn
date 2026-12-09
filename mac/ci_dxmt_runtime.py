@@ -46,6 +46,8 @@ def install_fixture(root, shim):
 
 def test_session(ai, implementation, env, smoke, expected_failure=False):
     with implementation.session_environment(ai, "dxmt", prototype.fetch, env) as launch:
+        if not expected_failure:
+            launch["GWENT_WINE_DEBUG"] = "err+all,warn+all,trace+process,trace+module,trace+loaddll"
         result = subprocess.run(
             ["/bin/bash", ai / "scripts/run-local.sh", *(["--smoke"] if smoke else ["--windowed"])],
             cwd=ai, env=launch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -58,7 +60,7 @@ def test_session(ai, implementation, env, smoke, expected_failure=False):
         assert "SIGABRT" in result.stdout, result.stdout
         print("PASS: 0.1.2 reproduces the missing libinotify and SIGABRT", flush=True)
     else:
-        assert not result.returncode, result.stdout + details[-6000:]
+        assert not result.returncode, result.stdout + details
         assert "REBORN_DXMT_PREFIX_READY" in details, details[-6000:]
         print(result.stdout.strip(), flush=True)
 
@@ -104,8 +106,15 @@ def main():
         assert not (installed / "Frameworks").exists()
         original_server = prototype.digest(installed / "bin/wineserver")
         test_session(ai, legacy, env, True, expected_failure=True)
-        test_session(ai, graphics, env, True)
-        test_session(ai, graphics, env, False)
+        failures = []
+        for smoke in (True, False):
+            try:
+                test_session(ai, graphics, env, smoke)
+            except AssertionError as error:
+                failures.append(error)
+                print(f"Wine startup failed (smoke={smoke})\n{error}", flush=True)
+        if failures:
+            raise AssertionError("Wine startup validation failed. See the session traces above.")
         assert not (ai / ".runtime/wine").exists()
         assert (ai / ".runtime/wine-dxmt/system.reg").is_file()
         assert prototype.digest(installed / "bin/wineserver") == original_server
