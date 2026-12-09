@@ -23,6 +23,16 @@ def session(args, env):
             shutil.copy2(arch, prefix)
         if MACOS:
             pass
+        service_dir = RUNTIME / "wine/drive_c/ProgramData/GOG.com/Galaxy/redists"
+        service_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(
+            ROOT / "dist/GalaxyCommunication.exe",
+            service_dir / "GalaxyCommunication.exe",
+        )
+        wine_command(
+            "sc", "start", "GalaxyCommunication",
+            allowed=(0, 32),
+        )
     finally:
         pass
 '''
@@ -37,6 +47,10 @@ class GraphicsTests(unittest.TestCase):
         self.assertIn("d3d11,dxgi,d3d10core,winemetal=b", rendered)
         self.assertIn('pending.replace(system32 / "winemetal.dll")', rendered)
         self.assertNotIn("DXVK_DIR", rendered)
+        self.assertIn('service_dir = prefix / "drive_c/ProgramData/GOG.com/Galaxy/redists"', rendered)
+        self.assertNotIn('RUNTIME / "wine/drive_c', rendered)
+        self.assertIn('pending.replace(service_dir / "GalaxyCommunication.exe")', rendered)
+        self.assertIn('"query", "GalaxyCommunication"', rendered)
 
     def test_renderer_environment_preserves_canonical_runtime(self):
         env = {"GWENT_SESSION_PROGRAM": "scripts/local_session.py"}

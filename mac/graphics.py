@@ -231,6 +231,36 @@ def dxmt_session(source):
     text = overlay.replace_once(text, '        wine_log = (LOG_DIR / "wine-setup.log").open("w")',
                                 '        env.update(REBORN_DXMT_LIBRARIES)\n'
                                 '        wine_log = (LOG_DIR / "wine-setup.log").open("w")')
+    text = overlay.replace_once(
+        text, 'service_dir = RUNTIME / "wine/drive_c/ProgramData/GOG.com/Galaxy/redists"',
+        """service_dir = prefix / "drive_c/ProgramData/GOG.com/Galaxy/redists"
+        if not service_dir.resolve().is_relative_to(prefix.resolve()):
+            raise ValueError("Каталог службы Galaxy выходит за пределы активного префикса Wine.")""")
+    text = overlay.replace_once(
+        text,
+        '        shutil.copy2(\n            ROOT / "dist/GalaxyCommunication.exe",\n'
+        '            service_dir / "GalaxyCommunication.exe",\n        )',
+        """        # Repair a previously created service whose executable was copied to the DXVK prefix.
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory(dir=service_dir, prefix=".reborn-galaxy-") as staging:
+            pending = Path(staging) / "GalaxyCommunication.exe"
+            shutil.copyfile(ROOT / "dist/GalaxyCommunication.exe", pending)
+            # Replacing the destination never follows a stale executable symlink.
+            pending.replace(service_dir / "GalaxyCommunication.exe")""")
+    text = overlay.replace_once(
+        text, '            allowed=(0, 32),\n        )',
+        r"""            allowed=(0, 32),
+        )
+        galaxy_status = subprocess.run(
+            [wine, r"C:\windows\system32\sc.exe", "query", "GalaxyCommunication"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=15, text=True, errors="replace",
+        )
+        wine_log.write(galaxy_status.stdout)
+        wine_log.flush()
+        if galaxy_status.returncode or not re.search(r"^\s*STATE\s*:\s*4\s+RUNNING\s*$",
+                                                    galaxy_status.stdout, re.MULTILINE):
+            raise RuntimeError("GalaxyCommunication не перешла в SERVICE_RUNNING в активном префиксе Wine.")""")
     start = text.index("        # Proton installs these native DXVK DLLs")
     end = text.index("        if MACOS:", start)
     # wineboot populates builtin DXMT DLLs from the dedicated Wine tree.

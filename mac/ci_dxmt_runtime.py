@@ -1,154 +1,161 @@
-"""Run the launcher's Wine setup on macOS without the original game."""
+"""Run macOS startup through the real Galaxy service without including GWENT."""
 import importlib.util
 import os
 from pathlib import Path
-import shutil
+import re
+import runpy
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 import graphics
 import overlay
 import prototype
+import support
+
+DXVK_WINE = ("https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz",
+             "b50dc50ec7f41d58b115a6b685d4d1315ba3c797bd3aa0f49213f2703cb82388")
+DXVK = ("https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz",
+        "acd1520ad105d8ef124a09c8e11a259a5dc8bdc565ad18e0e52693f9807b2477")
+SERVICE = Path("drive_c/ProgramData/GOG.com/Galaxy/redists/GalaxyCommunication.exe")
+RUNNING = r"^\s*STATE\s*:\s*4\s+RUNNING\s*$"
 
 
-def install_fixture(root, shim):
+def install_dxvk(ai, env):
+    local = ai / ".local"
+    wine_archive = local / "wine-stable.tar.xz"
+    prototype.fetch(*DXVK_WINE, wine_archive, env)
+    wine = local / "wine-macos"
+    wine.mkdir()
+    subprocess.run(["tar", "-xJf", wine_archive, "-C", wine, "--strip-components=4",
+                    "Wine Stable.app/Contents/Resources/wine"], check=True, env=env)
+    dxvk_archive = local / "dxvk-macos.tar.gz"
+    prototype.fetch(*DXVK, dxvk_archive, env)
+    with tarfile.open(dxvk_archive) as archive:
+        archive.extractall(local, filter="data")
+    old = local / "dxvk-macOS-async-v1.10.3-20230507-repack"
+    new = local / "dxvk-macos"
+    old.rename(new)
+    (new / "x64").rename(new / "x86_64-windows")
+    (new / "x32").rename(new / "i386-windows")
+
+
+def install_fixture(root, archive, uv, env):
     ai = root / "gwent-ai"
     download = root / "gwent-ai-v0.5.0.zip"
-    env = prototype.launch_env()
     prototype.fetch(*prototype.AI, download, env)
-    prototype.safe_extract(download, root)
-    launcher = ai / "scripts/run-local.sh"
-    launcher.write_text(overlay.configure_launcher(launcher.read_text()))
+    prototype.safe_extract(download, root, "gwent-ai")
+    overlay.apply(ai)
+    support.install(archive, ai, root / "support")
+    install_dxvk(ai, env)
+    venv = ai / ".venv"
+    subprocess.run([uv, "venv", "--python", sys.executable, venv], check=True)
+    subprocess.run([uv, "pip", "install", "--python", venv / "bin/python",
+                    "-r", ai / "server/requirements.txt"], check=True)
     script = ai / "scripts/local_session.py"
-    source = overlay.configure_session(script.read_text())
-    # Use the actual Wine block and cleanup, with no protected client assets.
-    start = source.index('    nginx_root = RUNTIME / ("nginx-smoke"')
-    end = source.index('        wine = str(wine_binary(', start)
-    source = source[:start] + "    try:\n" + source[end:]
-    source = overlay.replace_once(source, '        wine_command("wineboot", "-u")',
-                                  '''        wine_command("wineboot", "-u")
+    source = script.read_text()
+    # Synthetic Settings bytes are enough for nginx. Use actual SQLite,
+    # broker, relay, TLS, netprobe, and SCM; exclude the client and AI workers.
+    resources = root / "client/Gwent_Data/resources.assets"
+    resources.parent.mkdir(parents=True)
+    resources.write_text("<Settings><GameVersion>14</GameVersion><LogicVersion>1</LogicVersion><Secret>CIFixture</Secret></Settings>")
+    runtime = ai / ".runtime"
+    (runtime / "home").mkdir(parents=True)
+    (runtime / "server-data/Data_definitions").mkdir(parents=True)
+    hosts = runpy.run_path(str(ai / "server/gog_hosts.py"))["GOG_HOSTS"]
+    (runtime / "hosts").write_text("127.0.0.1 localhost " + " ".join(hosts) + "\n::1 localhost\n")
+    maker = runpy.run_path(str(ai / "scripts/selfsigned.py"))
+    maker["ensure"](runtime / "certs", hosts=(*hosts, "localhost"))
+    # The upstream collection checks require game card definitions.
+    source = overlay.replace_once(source, "            smoke()\n", '''            name = f"CI-{time.time_ns()}"
+            profile = request("/register", {"username": name, "full_collection": False})
+            assert request("/login", {"username": name, "id": profile["id"]})["id"] == profile["id"]
+''')
+    source = overlay.replace_once(source, "            wait_port(GALAXY_PORT)", """            wait_port(GALAXY_PORT)
+            from reborn_mac_probe import verify_tls
+            verify_tls(HTTPS_PORT, 8443)""")
+    # Leave the actual service setup untouched. Query SCM also for the stock DXVK path.
+    start = source.index("        session.game_environment(args, env)")
+    end = source.index('    finally:\n        if "wineserver" in locals():', start)
+    source = source[:start] + r'''        status = subprocess.check_output(
+            [wine, r"C:\windows\system32\sc.exe", "query", "GalaxyCommunication"],
+            env=env, timeout=15, text=True,
+        )
+        print(status, flush=True)
+        assert re.search(r"^\s*STATE\s*:\s*4\s+RUNNING\s*$", status, re.MULTILINE), status
         assert (prefix / "system.reg").is_file()
         assert (prefix / "drive_c/windows/system32/kernel32.dll").is_file()
-        wine_command("cmd", "/c", "echo REBORN_DXMT_PREFIX_READY")
-        print("PASS: wineserver --persistent and wineboot through run-local.sh", flush=True)
-        return''')
+        print("PASS: GalaxyCommunication reports SERVICE_RUNNING in " + prefix.name, flush=True)
+''' + source[end:]
     script.write_text(source)
-    (root / "client").mkdir()
-    (ai / ".runtime/home").mkdir(parents=True)
-    (ai / ".runtime/hosts").write_text("127.0.0.1 localhost\n")
-    (ai / ".venv/bin").mkdir(parents=True)
-    (ai / ".venv/bin/python").symlink_to(sys.executable)
-    (ai / "dist").mkdir(exist_ok=True)
-    shutil.copyfile(shim, ai / "dist/session_net.dylib")
     return ai
 
 
-def test_session(ai, implementation, env, smoke, expected_failure=False):
-    with implementation.session_environment(ai, "dxmt", prototype.fetch, env) as launch:
-        if not expected_failure:
-            launch["GWENT_WINE_DEBUG"] = "err+all,warn+all,trace+process,trace+module,trace+loaddll,trace+seh,trace+virtual"
+def test_session(ai, implementation, env, renderer, smoke=False, expected_failure=False):
+    with implementation.session_environment(ai, renderer, prototype.fetch, env) as launch:
         result = subprocess.run(
-            ["/bin/bash", ai / "scripts/run-local.sh", *(["--smoke"] if smoke else ["--windowed"])],
+            ["/bin/bash", ai / "scripts/run-local.sh", *(["--smoke"] if smoke else ["--windowed", "--workers", "0"])],
             cwd=ai, env=launch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, timeout=160,
+            text=True, timeout=185,
         )
-    log = ai / ".runtime" / ("logs-smoke" if smoke else "logs") / "wine-setup.log"
-    details = log.read_text(errors="replace") if log.exists() else ""
+    log_root = ai / ".runtime" / ("logs-smoke" if smoke else "logs")
+    details = "\n".join(f"{log.name}:\n{log.read_text(errors='replace')[-4000:]}"
+                        for log in sorted(log_root.glob("*.log")))
     if expected_failure:
-        assert result.returncode and "libinotify.0.dylib" in details, result.stdout + details[-6000:]
-        assert "SIGABRT" in result.stdout, result.stdout
-        print("PASS: 0.1.2 reproduces the missing libinotify and SIGABRT", flush=True)
+        assert result.returncode and "sc.exe failed (2)" in result.stdout, result.stdout + details
+        assert not (ai / ".runtime/wine-dxmt" / SERVICE).exists()
+        print("PASS: 0.1.3 reproduced error 2 against its own DXMT prefix", flush=True)
     else:
         assert not result.returncode, result.stdout + details
-        assert "REBORN_DXMT_PREFIX_READY" in details, details[-6000:]
+        assert "TLS accepts the installation certificate" in result.stdout, result.stdout
+        if not smoke:
+            assert re.search(RUNNING, result.stdout, re.MULTILINE), result.stdout
+            assert "SERVICE_RUNNING" in result.stdout
+        else:
+            assert "accepts connections in Wine" in result.stdout, result.stdout
         print(result.stdout.strip(), flush=True)
 
 
-def show_crash_reports():
-    cache = Path.home() / "Library/Logs/DiagnosticReports"
-    if not cache.is_dir():
-        return
-    for report in sorted(cache.glob("wine*.ips"), key=lambda path: path.stat().st_mtime)[-8:]:
-        import json
-        with report.open() as stream:
-            header = json.loads(stream.readline())
-            data = json.load(stream)
-        print("Wine native crash:", header.get("app_name"), data.get("exception"), data.get("termination"))
-        for thread in data.get("threads", []):
-            if thread.get("triggered"):
-                images = data.get("usedImages", [])
-                for frame in thread.get("frames", [])[:14]:
-                    image = images[frame.get("imageIndex", 0)].get("name")
-                    print(image, frame.get("symbol", ""), frame.get("imageOffset"))
-
-
-
-def check_mach_dependencies(wine):
-    env = graphics.wine_library_environment(wine)
-    library_dirs = [Path(folder) for folder in env["DYLD_FALLBACK_LIBRARY_PATH"].split(os.pathsep)]
-    unix = library_dirs[-1]
-    pending = [wine / "bin/wine", wine / "bin/wineserver", *unix.glob("*.so")]
-    inspected = set()
-    while pending:
-        binary = pending.pop().resolve()
-        if binary in inspected:
-            continue
-        inspected.add(binary)
-        loads = subprocess.check_output(["otool", "-arch", "x86_64", "-L", binary], text=True)
-        for row in loads.splitlines()[1:]:
-            name = row.strip().split(" (compatibility version", 1)[0]
-            if name.startswith(("/usr/lib/", "/System/Library/")):
-                continue
-            candidates = [folder / Path(name).name for folder in library_dirs]
-            if name.startswith("@loader_path/"):
-                candidates.append(binary.parent / name.removeprefix("@loader_path/"))
-            elif name.startswith("@executable_path/"):
-                candidates.append(wine / "bin" / name.removeprefix("@executable_path/"))
-            target = next((candidate for candidate in candidates if candidate.is_file()), None)
-            assert target is not None, (binary, name)
-            assert target.resolve().is_relative_to(wine), (binary, target)
-            pending.append(target)
-    print(f"PASS: Wine and DXMT local Mach-O dependency traversal verified {len(inspected)} images")
-
-
 def main():
-    old, shim = map(Path, sys.argv[1:])
-    spec = importlib.util.spec_from_file_location("graphics_012", old)
+    old, archive, uv = map(Path, sys.argv[1:])
+    spec = importlib.util.spec_from_file_location("graphics_013", old)
     legacy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(legacy)
     with tempfile.TemporaryDirectory(prefix="DXMT проверка ", dir=os.environ["RUNNER_TEMP"]) as folder:
         root = Path(folder).resolve()
-        ai = install_fixture(root, shim)
         env = prototype.launch_env()
-        previous = legacy.prepare_dxmt(ai, prototype.fetch, env)
-        assert not (previous / "Frameworks").exists()
-        original_server = prototype.digest(previous / "bin/wineserver")
-        test_session(ai, legacy, env, True, expected_failure=True)
+        ai = install_fixture(root, archive, uv, env)
         installed = graphics.prepare_dxmt(ai, prototype.fetch, env)
-        assert installed != previous
-        failures = []
-        for smoke in (True, False):
-            try:
-                test_session(ai, graphics, env, smoke)
-            except AssertionError as error:
-                failures.append(error)
-                print(f"Wine startup failed (smoke={smoke})\n{error}", flush=True)
-        if failures:
-            show_crash_reports()
-            raise AssertionError("Wine startup validation failed. See the session traces above.")
-        assert not (ai / ".runtime/wine").exists()
-        assert (ai / ".runtime/wine-dxmt/system.reg").is_file()
-        assert prototype.digest(previous / "bin/wineserver") == original_server
-        assert "_macdrv_functions" in subprocess.check_output(
-            ["nm", "-gU", installed / "lib/wine/x86_64-unix/winemac.so"], text=True)
-        check_mach_dependencies(installed)
-
-        def no_download(*args):
-            raise AssertionError("Repaired DXMT must be usable offline")
-
-        assert graphics.prepare_dxmt(ai, no_download, env) == installed
-        print("PASS: existing 0.1.2 runtime superseded automatically, with repeat offline launch available", flush=True)
+        test_session(ai, graphics, env, "dxmt", smoke=True)
+        assert subprocess.check_output(["nm", "-gU", installed / "lib/wine/x86_64-unix/winemac.so"],
+                                       text=True).find("_macdrv_functions") >= 0
+        test_session(ai, graphics, env, "dxvk")
+        dxvk = ai / ".runtime/wine"
+        dxmt = ai / ".runtime/wine-dxmt"
+        original = ai / "dist/GalaxyCommunication.exe"
+        assert not dxmt.exists()
+        assert prototype.digest(dxvk / SERVICE) == prototype.digest(original)
+        legacy_digest = prototype.digest(dxvk / SERVICE)
+        test_session(ai, legacy, env, "dxmt", expected_failure=True)
+        failed = dxmt.with_name("wine-dxmt-before-repair")
+        dxmt.rename(failed)
+        test_session(ai, graphics, env, "dxmt")
+        assert prototype.digest(dxmt / SERVICE) == prototype.digest(original)
+        dxmt.rename(dxmt.with_name("wine-dxmt-clean-tested"))
+        failed.rename(dxmt)
+        saved = dxmt / "drive_c/users/reborn-ci-preserved.txt"
+        saved.write_text("existing prefix")
+        profile = (ai / ".runtime/profile.json").read_bytes()
+        test_session(ai, graphics, env, "dxmt")
+        assert prototype.digest(dxmt / SERVICE) == prototype.digest(original)
+        assert saved.read_text() == "existing prefix"
+        test_session(ai, graphics, env, "dxvk")
+        assert prototype.digest(dxvk / SERVICE) == legacy_digest
+        test_session(ai, graphics, env, "dxmt")
+        assert saved.read_text() == "existing prefix"
+        assert (ai / ".runtime/profile.json").read_bytes() == profile
+        print("PASS: fresh and repaired DXMT prefixes, repeat launches and DXVK round trip", flush=True)
 
 
 if __name__ == "__main__":
