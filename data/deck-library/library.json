@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "rules_version": "0.9.24.3.432",
+  "upstream": {
+    "repository": "https://github.com/brittain9/gwent-ai",
+    "commit": "a2fefd2eed67bb9e520f1ef74064e09691fb067f"
+  },
+  "archetypes": [
+    {
+      "archetype_id": "nilfgaard-alchemy",
+      "name": "Nilfgaard Alchemy"
+    },
+    {
+      "archetype_id": "scoiatael-dwarves",
+      "name": "Scoia'tael Dwarves"
+    },
+    {
+      "archetype_id": "emhyr-spies",
+      "name": "Emhyr Spies"
+    },
+    {
+      "archetype_id": "savage-bear-skellige",
+      "name": "Savage Bear Skellige"
+    },
+    {
+      "archetype_id": "skellige-greatswords",
+      "name": "Skellige Greatswords"
+    },
+    {
+      "archetype_id": "dagon",
+      "name": "Dagon"
+    },
+    {
+      "archetype_id": "consume-nekkers",
+      "name": "Consume / Nekkers"
+    },
+    {
+      "archetype_id": "imlerith-sabbath",
+      "name": "Imlerith: Sabbath"
+    },
+    {
+      "archetype_id": "henselt-machines",
+      "name": "Henselt Machines"
+    },
+    {
+      "archetype_id": "40-card-foltest",
+      "name": "40-Card Foltest"
+    },
+    {
+      "archetype_id": "radovid-armor",
+      "name": "Radovid Armor"
+    },
+    {
+      "archetype_id": "discard-bran",
+      "name": "Discard Bran"
+    },
+    {
+      "archetype_id": "axemen",
+      "name": "Axemen"
+    },
+    {
+      "archetype_id": "veterans",
+      "name": "Veterans"
+    },
+    {
+      "archetype_id": "spelltael",
+      "name": "Spell'tael"
+    },
+    {
+      "archetype_id": "tempo-brouver",
+      "name": "Tempo Brouver"
+    },
+    {
+      "archetype_id": "mulligan-francesca",
+      "name": "Mulligan Francesca"
+    },
+    {
+      "archetype_id": "reveal",
+      "name": "Reveal"
+    },
+    {
+      "archetype_id": "shupe",
+      "name": "Shupe"
+    }
+  ],
+  "catalogs": {
+    "MetaDeckPresets": [
+      "open7-53714",
+      "open7-53726",
+      "open7-53718"
+    ],
+    "HistoricalMetaDecks": [
+      "open7-53714",
+      "open7-53726",
+      "open7-53718"
+    ],
+    "AIStressTestDecks": [
+      "open7-53714",
+      "open7-53726",
+      "open7-53718"
+    ]
+  },
+  "decks": [
+    {
+      "deck_id": "open7-53714",
+      "archetype_id": "nilfgaard-alchemy",
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/open7/gwentdb-53714-adzikov-s-nilfgaard-gwent-open-7.json",
+      "ordered_sha256": "c98c7821c00d674e0bac2fed36345afb4469bfcc976909be8f47781d0b721818",
+      "source": {
+        "provider": "GwentDB",
+        "id": 53714,
+        "player": "Adzikov",
+        "upstream_path": "data/decks/roster/gwentdb-53714-adzikov-s-nilfgaard-gwent-open-7.json",
+        "sha256": "a748d479caa483568db3b2757a8947b274ad3fdd11aa2f99ed63d688ae844863"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "https://web.archive.org/web/20190113150751/https://www.gwentdb.com/decks/53714-adzikovs-nilfgaard-gwent-open-7",
+        "snapshot_sha256": "1eb9b61e26e5798306511fd5461ea3ff3a7809e35d90da7fa78b33f7d557cd8f",
+        "patch_label": "Swap Update",
+        "source_date": "2018-10-13",
+        "same_name_alternatives": [
+          [
+            113310,
+            201708
+          ]
+        ],
+        "deckspec_sha256": "0681f7710a1297fb4824f9f8bd267eeb7273a6561e1819ebc26796c5e8f11769"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 26,
+        "bronze": 16,
+        "silver": 6,
+        "gold": 4
+      }
+    },
+    {
+      "deck_id": "open7-53726",
+      "archetype_id": "tempo-brouver",
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/open7/gwentdb-53726-kacper322-s-scoia-tael-gwent-open-7.json",
+      "ordered_sha256": "e818ba9d259c1168a2fec401132480cb6481d38befeb52d3b29c057ffb8a17f2",
+      "source": {
+        "provider": "GwentDB",
+        "id": 53726,
+        "player": "kacper322",
+        "upstream_path": "data/decks/roster/gwentdb-53726-kacper322-s-scoia-tael-gwent-open-7.json",
+        "sha256": "d59816ff71fc7777ff99c26fe11b60fdd70e672c6094a2f0e26f8976064feb2d"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "https://web.archive.org/web/20181017062110/https://www.gwentdb.com/decks/53726-kacper322s-scoiatael-gwent-open-7",
+        "snapshot_sha256": "b1e9a1990249e16808b995c53c766fb396500f10f398c0d94565e24069a01e9d",
+        "patch_label": "Swap Update",
+        "source_date": "2018-10-13",
+        "same_name_alternatives": [
+          [
+            112103,
+            200183
+          ]
+        ],
+        "deckspec_sha256": "6ad703ca94275014942333fbed732a1341e5ed6f7632f38819087cdcad9ad169"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 25,
+        "bronze": 15,
+        "silver": 6,
+        "gold": 4
+      }
+    },
+    {
+      "deck_id": "open7-53718",
+      "archetype_id": null,
+      "revision": 1,
+      "rules_version": "0.9.24.3.432",
+      "source_file": "sources/open7/gwentdb-53718-freddybabes-nilfgaard-gwent-open-7.json",
+      "ordered_sha256": "f3327693e93ec63c2c25180f4360dbbf1c8025950ca36569586a266fd8fafe9e",
+      "source": {
+        "provider": "GwentDB",
+        "id": 53718,
+        "player": "Freddybabes",
+        "upstream_path": "data/decks/roster/gwentdb-53718-freddybabes-nilfgaard-gwent-open-7.json",
+        "sha256": "3390859b398e167e6511ac37ec66c3c7730520e532c364daee94632547d9b902"
+      },
+      "history": {
+        "status": "archive_matched",
+        "snapshot_url": "https://web.archive.org/web/20190113150750/https://www.gwentdb.com/decks/53718-freddybabes-nilfgaard-gwent-open-7",
+        "snapshot_sha256": "530c13e413a9ebc8dcaadb76a1cec8f936cddf68d1e587e45e92554ac1d28871",
+        "patch_label": "Swap Update",
+        "source_date": "2018-10-13",
+        "same_name_alternatives": [],
+        "deckspec_sha256": "b2cbb76f5decc464fcbff54241dc8e8b6414298f5b717982a950c719a9082959"
+      },
+      "engine_check": {
+        "status": "valid",
+        "size": 25,
+        "bronze": 15,
+        "silver": 6,
+        "gold": 4
+      }
+    }
+  ],
+  "card_index_sha256": "c67d869af75faab81f13b2dea34a90e9694c89b789fa30a658e055cc7588574a"
+}

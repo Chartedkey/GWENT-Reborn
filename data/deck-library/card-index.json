@@ -1,0 +1,231 @@
+{
+  "rules_version": "0.9.24.3.432",
+  "client_data_sha256": "52a7a46a7bb076a420008be9b2b95647d59e40239059c56e4549654f13f83e1e",
+  "cards": {
+    "112102": {
+      "faction": "Neutral",
+      "tier": "gold",
+      "collectible": true
+    },
+    "112103": {
+      "faction": "Neutral",
+      "tier": "gold",
+      "collectible": true
+    },
+    "112210": {
+      "faction": "Neutral",
+      "tier": "silver",
+      "collectible": true
+    },
+    "113310": {
+      "faction": "Neutral",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "113320": {
+      "faction": "Neutral",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "122403": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "142202": {
+      "faction": "Scoiatael",
+      "tier": "silver",
+      "collectible": true
+    },
+    "142203": {
+      "faction": "Scoiatael",
+      "tier": "silver",
+      "collectible": true
+    },
+    "142207": {
+      "faction": "Scoiatael",
+      "tier": "silver",
+      "collectible": true
+    },
+    "142211": {
+      "faction": "Scoiatael",
+      "tier": "silver",
+      "collectible": true
+    },
+    "142212": {
+      "faction": "Scoiatael",
+      "tier": "silver",
+      "collectible": true
+    },
+    "142214": {
+      "faction": "Scoiatael",
+      "tier": "silver",
+      "collectible": true
+    },
+    "142302": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "142303": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "142308": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "142316": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "162104": {
+      "faction": "Nilfgaard",
+      "tier": "gold",
+      "collectible": true
+    },
+    "162105": {
+      "faction": "Nilfgaard",
+      "tier": "gold",
+      "collectible": true
+    },
+    "162202": {
+      "faction": "Nilfgaard",
+      "tier": "silver",
+      "collectible": true
+    },
+    "162206": {
+      "faction": "Nilfgaard",
+      "tier": "silver",
+      "collectible": true
+    },
+    "162207": {
+      "faction": "Nilfgaard",
+      "tier": "silver",
+      "collectible": true
+    },
+    "162210": {
+      "faction": "Nilfgaard",
+      "tier": "silver",
+      "collectible": true
+    },
+    "162211": {
+      "faction": "Nilfgaard",
+      "tier": "silver",
+      "collectible": true
+    },
+    "162304": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "200032": {
+      "faction": "Nilfgaard",
+      "tier": "gold",
+      "collectible": true
+    },
+    "200050": {
+      "faction": "Nilfgaard",
+      "tier": "silver",
+      "collectible": true
+    },
+    "200080": {
+      "faction": "Scoiatael",
+      "tier": "gold",
+      "collectible": true
+    },
+    "200124": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "200164": {
+      "faction": "Nilfgaard",
+      "tier": "leader",
+      "collectible": true
+    },
+    "200167": {
+      "faction": "Scoiatael",
+      "tier": "leader",
+      "collectible": true
+    },
+    "200183": {
+      "faction": "Neutral",
+      "tier": "gold",
+      "collectible": false
+    },
+    "200223": {
+      "faction": "Neutral",
+      "tier": "silver",
+      "collectible": true
+    },
+    "200235": {
+      "faction": "Neutral",
+      "tier": "gold",
+      "collectible": true
+    },
+    "200237": {
+      "faction": "Neutral",
+      "tier": "gold",
+      "collectible": true
+    },
+    "200519": {
+      "faction": "Neutral",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201610": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201617": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201619": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201638": {
+      "faction": "Scoiatael",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201661": {
+      "faction": "Nilfgaard",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201697": {
+      "faction": "Neutral",
+      "tier": "silver",
+      "collectible": true
+    },
+    "201704": {
+      "faction": "Neutral",
+      "tier": "bronze",
+      "collectible": true
+    },
+    "201708": {
+      "faction": "Neutral",
+      "tier": "bronze",
+      "collectible": false
+    },
+    "201773": {
+      "faction": "Neutral",
+      "tier": "gold",
+      "collectible": true
+    },
+    "201776": {
+      "faction": "Neutral",
+      "tier": "gold",
+      "collectible": true
+    }
+  }
+}

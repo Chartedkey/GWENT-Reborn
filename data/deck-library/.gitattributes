@@ -1,0 +1,2 @@
+sources/open7/*.json -text
+card-index.json text eol=lf
