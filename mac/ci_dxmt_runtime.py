@@ -47,7 +47,7 @@ def install_fixture(root, shim):
 def test_session(ai, implementation, env, smoke, expected_failure=False):
     with implementation.session_environment(ai, "dxmt", prototype.fetch, env) as launch:
         if not expected_failure:
-            launch["GWENT_WINE_DEBUG"] = "err+all,warn+all,trace+process,trace+module,trace+loaddll"
+            launch["GWENT_WINE_DEBUG"] = "err+all,warn+all,trace+process,trace+module,trace+loaddll,trace+seh,trace+virtual"
         result = subprocess.run(
             ["/bin/bash", ai / "scripts/run-local.sh", *(["--smoke"] if smoke else ["--windowed"])],
             cwd=ai, env=launch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -63,6 +63,25 @@ def test_session(ai, implementation, env, smoke, expected_failure=False):
         assert not result.returncode, result.stdout + details
         assert "REBORN_DXMT_PREFIX_READY" in details, details[-6000:]
         print(result.stdout.strip(), flush=True)
+
+
+def show_crash_reports():
+    cache = Path.home() / "Library/Logs/DiagnosticReports"
+    if not cache.is_dir():
+        return
+    for report in sorted(cache.glob("wine*.ips"), key=lambda path: path.stat().st_mtime)[-8:]:
+        import json
+        with report.open() as stream:
+            header = json.loads(stream.readline())
+            data = json.load(stream)
+        print("Wine native crash:", header.get("app_name"), data.get("exception"), data.get("termination"))
+        for thread in data.get("threads", []):
+            if thread.get("triggered"):
+                images = data.get("usedImages", [])
+                for frame in thread.get("frames", [])[:14]:
+                    image = images[frame.get("imageIndex", 0)].get("name")
+                    print(image, frame.get("symbol", ""), frame.get("imageOffset"))
+
 
 
 def check_mach_dependencies(wine):
@@ -114,6 +133,7 @@ def main():
                 failures.append(error)
                 print(f"Wine startup failed (smoke={smoke})\n{error}", flush=True)
         if failures:
+            show_crash_reports()
             raise AssertionError("Wine startup validation failed. See the session traces above.")
         assert not (ai / ".runtime/wine").exists()
         assert (ai / ".runtime/wine-dxmt/system.reg").is_file()
