@@ -121,10 +121,12 @@ def main():
         root = Path(folder).resolve()
         ai = install_fixture(root, shim)
         env = prototype.launch_env()
-        installed = legacy.prepare_dxmt(ai, prototype.fetch, env)
-        assert not (installed / "Frameworks").exists()
-        original_server = prototype.digest(installed / "bin/wineserver")
+        previous = legacy.prepare_dxmt(ai, prototype.fetch, env)
+        assert not (previous / "Frameworks").exists()
+        original_server = prototype.digest(previous / "bin/wineserver")
         test_session(ai, legacy, env, True, expected_failure=True)
+        installed = graphics.prepare_dxmt(ai, prototype.fetch, env)
+        assert installed != previous
         failures = []
         for smoke in (True, False):
             try:
@@ -137,14 +139,16 @@ def main():
             raise AssertionError("Wine startup validation failed. See the session traces above.")
         assert not (ai / ".runtime/wine").exists()
         assert (ai / ".runtime/wine-dxmt/system.reg").is_file()
-        assert prototype.digest(installed / "bin/wineserver") == original_server
+        assert prototype.digest(previous / "bin/wineserver") == original_server
+        assert "_macdrv_functions" in subprocess.check_output(
+            ["nm", "-gU", installed / "lib/wine/x86_64-unix/winemac.so"], text=True)
         check_mach_dependencies(installed)
 
         def no_download(*args):
             raise AssertionError("Repaired DXMT must be usable offline")
 
         assert graphics.prepare_dxmt(ai, no_download, env) == installed
-        print("PASS: existing 0.1.2 runtime repaired in place and reused offline", flush=True)
+        print("PASS: existing 0.1.2 runtime superseded automatically, with repeat offline launch available", flush=True)
 
 
 if __name__ == "__main__":

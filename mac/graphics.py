@@ -15,8 +15,9 @@ import support
 
 DXMT = ("https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.gz",
         "476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3")
-WINE = ("https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir11.0_1.tar.xz",
-        "67e29fb3d74f363af39c69ba11f9b13a79812c5db07cf4748672658e4a200a0e")
+# Wine 11.0_1 cannot bootstrap child processes outside the upstream wrapper.
+WINE = ("https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_8.tar.xz",
+        "2a6bcf2a3bf13cddf825599b6bc1e3659cbf71e1282c6d77141a92f6ac8d4c68")
 TEMPLATE = ("https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.26.tar.xz",
             "547ae98121ca80ce1c259eff44c4365d62c915ac47d5453e9480ef1f3f51eb9f")
 FRAMEWORK_ROOT = "Template-1.0.26.app/Contents/Frameworks"
@@ -33,10 +34,10 @@ MODULES = {
     "x86_64-unix/winemetal.so": "e45f6c936ac61e241c40b86a49f1ac59706de68bb392b32d5be5b8e1ed585ca0",
 }
 WINE_FILES = {
-    "bin/wine": "f309b89a9726ea21dbe1fb60a8cc11aaf11168a952a6cf1a08e6823651acc7dd",
-    "bin/wineserver": "669b467110ae14d561787b6552cec5e7833e50f79d1e0a64543bd1644bcd00f7",
-    "lib/wine/x86_64-unix/winemac.so": "24b1744bc54b1023359ffe5125c70c03714d7646046591d232ee7949cf1e97be",
-    "lib/wine/x86_64-unix/ntdll.so": "f51a982887a7408af33abe573b296ad5eaf0a1337c2aeeae84e5ea6605496bf3",
+    "bin/wine": "44f32defb3bde419e08a8d4d2a64633c8522e218e02fd5ad7ca0241fc1c45a5e",
+    "bin/wineserver": "9ff32b0c77da11635ae2eb602b4c8cb8e1307c0ed9bc850fcb706932dcd6d920",
+    "lib/wine/x86_64-unix/winemac.so": "40ac732abaa0a44716d944cc9982c04bcc56c0a206b66c313fe7cc3837404f94",
+    "lib/wine/x86_64-unix/ntdll.so": "76c86e42859579d4176bf32879bd90b5f0f82eb6b4f74d1b4ce1a06e63af806c",
 }
 DXMT_PREFIX = "wine-dxmt"
 OVERRIDES = "version=n,b;mscoree=n,b;d3d11,dxgi,d3d10core,winemetal=b"
@@ -182,14 +183,14 @@ def wine_library_environment(wine):
 
 def prepare_dxmt(ai, fetch, env):
     local = ai / ".local"
-    destination = local / "wine-dxmt-0.81"
+    destination = local / "wine-dxmt-0.81-10.0_8"
     cache = local / "downloads"
     if destination.exists():
         verify_tree(destination)
         prepare_frameworks(destination, cache, fetch, env)
         return destination
     cache.mkdir(parents=True, mode=0o700, exist_ok=True)
-    wine_archive = cache / "WS12WineSikarugir11.0_1.tar.xz"
+    wine_archive = cache / "WS12WineSikarugir10.0_8.tar.xz"
     dxmt_archive = cache / "dxmt-v0.81.tar.gz"
     print("DXMT. Загрузка Wine и графических компонентов…", flush=True)
     fetch(*WINE, wine_archive, env)
