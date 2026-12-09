@@ -201,7 +201,7 @@ class BuiltAppTests(unittest.TestCase):
             server = installed_wine / "wineserver-before-update"
             server.write_bytes(b"existing Wine runtime")
             old_module = current / "Contents/Resources/mac/app/updates.py"
-            # Load the updater shipped in the actual 0.1.5 bundle before
+            # Load the updater shipped in the actual 0.1.6 bundle before
             # executing the production digest, install and rollback paths.
             subprocess.run([sys.executable, "-B", "-c", """
 from pathlib import Path
@@ -211,7 +211,7 @@ from unittest.mock import patch
 old_module, root, current, release_path = map(Path, sys.argv[1:])
 sys.path.insert(0, str(old_module.parent))
 import updates
-tag = "mac-v0.1.6"
+tag = "mac-v0.1.7"
 release = json.loads(release_path.read_text())
 assets = updates.release_assets(release)
 assert assets is not None
@@ -226,16 +226,16 @@ def github_api(path):
 with patch.object(updates, "api", side_effect=github_api), \
      patch.object(updates, "verified_build", return_value=True), \
      patch.object(updates, "open_https", side_effect=open_asset) as fetch:
-    assert updates.find_release("mac-v0.1.5")[0] == tag
-    updates.install(root, current, "mac-v0.1.5", tag)
+    assert updates.find_release("mac-v0.1.6")[0] == tag
+    updates.install(root, current, "mac-v0.1.6", tag)
     assert fetch.call_count == 2  # unchanged runtime was not downloaded
 """, str(old_module), str(root), str(current), str(self.metadata(next_dir))], check=True)
             executable = current / "Contents/MacOS/GWENT Reborn"
             self.assertEqual(subprocess.check_output([executable, "--reborn-ci-version"],
-                                                     text=True).strip(), "macOS · 0.1.6")
+                                                     text=True).strip(), "macOS · 0.1.7")
             self.assertEqual(server.read_bytes(), b"existing Wine runtime")
             updates.Transaction(root).undo()
-            self.assertEqual(updates.read_bundle(current)["CFBundleShortVersionString"], "0.1.5")
+            self.assertEqual(updates.read_bundle(current)["CFBundleShortVersionString"], "0.1.6")
             self.assertEqual(server.read_bytes(), b"existing Wine runtime")
             for name in ("gwent.db", "match.json", "settings.plist"):
                 self.assertEqual((data / name).read_text(), name)
@@ -243,11 +243,11 @@ with patch.object(updates, "api", side_effect=github_api), \
     def metadata(self, directory):
         paths = [directory / name for name in (updates.MANIFEST, updates.APP_ASSET, updates.RUNTIME_ASSET)]
         path = directory / "fixture-release.json"
-        path.write_text(json.dumps(asset_release("mac-v0.1.6", paths)))
+        path.write_text(json.dumps(asset_release("mac-v0.1.7", paths)))
         return path
 
     def test_single_install_directory(self):
-        package = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/GWENT-Reborn-macOS-0.1.6.zip"
+        package = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/GWENT-Reborn-macOS-0.1.7.zip"
         with tempfile.TemporaryDirectory(prefix="Установка из Finder ") as work:
             root = Path(work)
             updates.extract_zip(package, root, {"GWENT Reborn"})
@@ -256,11 +256,11 @@ with patch.object(updates, "api", side_effect=github_api), \
             self.assertEqual({entry.name for entry in install.iterdir()},
                              {updates.APP_NAME, updates.APP_ASSET, updates.RUNTIME_ASSET, updates.MANIFEST, "SHA256SUMS"})
             app = install / updates.APP_NAME
-            self.assertEqual(updates.read_bundle(app)["CFBundleShortVersionString"], "0.1.6")
+            self.assertEqual(updates.read_bundle(app)["CFBundleShortVersionString"], "0.1.7")
             executable = app / "Contents/MacOS/GWENT Reborn"
             subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
             self.assertEqual(subprocess.check_output([executable, "--reborn-ci-version"],
-                                                     text=True).strip(), "macOS · 0.1.6")
+                                                     text=True).strip(), "macOS · 0.1.7")
             subprocess.run(["/usr/bin/shasum", "-a", "256", "-c", "SHA256SUMS"],
                            cwd=install, check=True)
 

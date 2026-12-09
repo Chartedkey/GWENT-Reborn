@@ -94,6 +94,8 @@ def install_fixture(root, archive, uv, env):
         print("PASS: GalaxyCommunication reports SERVICE_RUNNING in " + prefix.name, flush=True)
         if os.environ.get("REBORN_CI_WINDOW_AREAS"):
             env["REBORN_MAC_WORK_AREAS"] = os.environ["REBORN_CI_WINDOW_AREAS"]
+            if os.environ.get("REBORN_CI_WINDOW_MANUAL"):
+                env["REBORN_MAC_WINDOW_CLIENT_WIDTH"] = "640"
             helper = ROOT.parent / "RebornWindow.exe"
             fixture = ROOT.parent / "fixture with spaces.exe"
             result = subprocess.run(
@@ -182,6 +184,8 @@ def main():
             env["REBORN_CI_WINDOW_AREAS"] = ";".join(artificial)
         test_session(ai, graphics, env, "dxvk")
         assert prototype.digest(dxvk / SERVICE) == legacy_digest
+        if window:
+            env["REBORN_CI_WINDOW_MANUAL"] = "1"
         test_session(ai, graphics, env, "dxmt")
         assert saved.read_text() == "existing prefix"
         assert (ai / ".runtime/profile.json").read_bytes() == profile

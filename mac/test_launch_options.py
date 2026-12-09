@@ -56,6 +56,14 @@ class LaunchOptionsTests(unittest.TestCase):
                 for mode in ("windowed", "fullscreen"):
                     self.assertNotIn("REBORN_MAC_WORK_AREAS",
                                      options.overrides("stock", "original", mode, 1280, 720, areas))
+                manual = options.overrides("stock", "original", "windowed", 1280, 720, areas, 2560, 1600)
+                self.assertEqual(manual["REBORN_MAC_WORK_AREAS"], areas)
+                self.assertEqual(manual["REBORN_MAC_DESKTOP_WIDTH"], "2560")
+                self.assertEqual(manual["REBORN_MAC_WINDOW_CLIENT_WIDTH"], "1600")
+                fullscreen = options.overrides("stock", "original", "fullscreen", 1280, 720, areas, 2560, 1600)
+                self.assertNotIn("REBORN_MAC_WINDOW_HELPER", fullscreen)
+                with self.assertRaises(ValueError):
+                    options.manual_width("319")
 
     def test_does_not_apply_to_modified_ai(self):
         with tempfile.TemporaryDirectory() as work:

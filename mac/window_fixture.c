@@ -7,9 +7,18 @@
 
 static RECT initial;
 static ULONGLONG started;
+static BOOL restored;
+static LONG requested_width;
 
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_TIMER) {
+        ULONGLONG elapsed = GetTickCount64() - started;
+        if (!restored && elapsed > 3500) {
+            restored = TRUE;
+            SetWindowPos(window, NULL, initial.left, initial.top, initial.right - initial.left,
+                         initial.bottom - initial.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
+        }
         MONITORINFO area = { sizeof(area) };
         RECT outer, client;
         if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &area) ||
@@ -21,9 +30,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w, LPARAM 
         if (!EqualRect(&initial, &outer) && outer.left >= area.rcMonitor.left + 80 &&
             outer.right <= area.rcMonitor.right - 60 && outer.top >= area.rcMonitor.top + 27 &&
             outer.bottom <= area.rcMonitor.bottom - 100 && !IsZoomed(window) &&
-            labs(client.right * 9 - client.bottom * 16) <= 32) {
-            if (GetTickCount64() - started > 2000) PostQuitMessage(0);
-        } else if (GetTickCount64() - started > 10000) {
+            labs(client.right * 9 - client.bottom * 16) <= 32 &&
+            (!requested_width || labs(client.right - requested_width) <= 2)) {
+            if (restored && elapsed > 10500) PostQuitMessage(0);
+        } else if (elapsed > 15000) {
             fwprintf(stderr, L"Unexpected fixture frame %ld,%ld,%ld,%ld, client %ldx%ld\n",
                      outer.left, outer.top, outer.right, outer.bottom, client.right, client.bottom);
             PostQuitMessage(5);
@@ -44,6 +54,9 @@ int wmain(int argc, wchar_t **argv) {
                 area.rcMonitor.left, area.rcMonitor.top, area.rcMonitor.right, area.rcMonitor.bottom);
         return 0;
     }
+    wchar_t width[16] = {0};
+    GetEnvironmentVariableW(L"REBORN_MAC_WINDOW_CLIENT_WIDTH", width, _countof(width));
+    requested_width = wcstol(width, NULL, 10);
     HINSTANCE instance = GetModuleHandleW(NULL);
     WNDCLASSW type = {0};
     type.lpfnWndProc = window_proc;

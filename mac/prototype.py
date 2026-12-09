@@ -178,7 +178,8 @@ def require_ready(root, ready):
 
 
 def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
-            speed="stock", pace="original", display="windowed", width=1280, height=720, work_areas=""):
+            speed="stock", pace="original", display="windowed", width=1280, height=720, work_areas="",
+            desktop_width=0, client_width=0):
     ai = root / "gwent-ai"
     log_root = ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
@@ -192,7 +193,8 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
     if check:
         command += ["--smoke"]
     else:
-        env.update(launch_options.overrides(speed, pace, display, width, height, work_areas))
+        env.update(launch_options.overrides(speed, pace, display, width, height, work_areas,
+                                            desktop_width, client_width))
         command += ["--workers", str(workers)]
         if display != "fullscreen":
             command.append("--windowed")
@@ -347,6 +349,10 @@ def main():
     play.add_argument("--width", type=int, choices=range(1, 1281), default=1280, metavar="1..1280")
     play.add_argument("--height", type=int, choices=range(1, 721), default=720, metavar="1..720")
     play.add_argument("--work-areas", default="", help=argparse.SUPPRESS)
+    play.add_argument("--desktop-width", type=int, choices=launch_options.DESKTOP_WIDTHS, default=0,
+                      help=argparse.SUPPRESS)
+    play.add_argument("--window-client-width", type=launch_options.manual_width, default=0,
+                      help=argparse.SUPPRESS)
     play.add_argument("--renderer", choices=("dxvk", "dxmt"), default="dxvk")
     play.add_argument("--ru", action="store_true", help="use original Russian card texts for this session")
     args = parser.parse_args()
@@ -380,7 +386,8 @@ def main():
                         card_text.localized(root) if args.ru else contextlib.nullcontext()
                     ):
                         session(root, False, args.workers, "practice", args.difficulty, renderer,
-                                args.speed, args.pace, args.display, args.width, args.height, args.work_areas)
+                                args.speed, args.pace, args.display, args.width, args.height, args.work_areas,
+                                args.desktop_width, args.window_client_width)
                     added = len(set(games.glob("*.json")) - before)
                     print(f"New match reports: {added}. Local records: {games}")
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:

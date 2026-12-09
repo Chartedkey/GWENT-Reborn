@@ -14,22 +14,32 @@ AI_PATHS = ("client/Mods/GwentAI.dll", "gwent-ai/dist/GwentAI.dll",
             "gwent-ai/dist/host/GwentAI.dll", "gwent-ai/dist/host-core/GwentAI.dll")
 ORIGINAL = "054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26"
 RESOURCES = Path(__file__).with_name("session-assets")
+DESKTOP_WIDTHS = (0, 1920, 2560, 3840)
 
 
-def overrides(speed, pace, display, width, height, work_areas=""):
+def manual_width(value):
+    width = int(value)
+    if width and not 320 <= width <= 7680:
+        raise ValueError("Ширина игрового окна должна быть от 320 до 7680 px.")
+    return width
+
+
+def overrides(speed, pace, display, width, height, work_areas="", desktop_width=0, client_width=0):
     clock = CLOCKS[speed]
     env = {"REBORN_WINDOW_WIDTH": str(width), "REBORN_WINDOW_HEIGHT": str(height)}
     if clock:
         env["GWENT_REBORN_CLOCK_MS"] = str(clock)
     if pace == "fast":
         env["GWENT_REBORN_PRACTICE_PACE"] = "fast"
-    if display == "maximized":
+    if display == "maximized" or (display == "windowed" and client_width):
         helper = RESOURCES / "RebornWindow.exe"
         bundle = json.loads((RESOURCES / "manifest.json").read_text(encoding="ascii"))
         if sha(helper.read_bytes()) != bundle["window_sha256"]:
             raise ValueError("Помощник окна не прошёл проверку.")
         env["REBORN_MAC_WINDOW_HELPER"] = str(helper.resolve(strict=True))
         env["REBORN_MAC_WORK_AREAS"] = work_areas
+        env["REBORN_MAC_DESKTOP_WIDTH"] = str(desktop_width)
+        env["REBORN_MAC_WINDOW_CLIENT_WIDTH"] = str(client_width)
     return env
 
 
