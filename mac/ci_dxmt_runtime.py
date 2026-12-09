@@ -143,6 +143,9 @@ def main():
         root = Path(folder).resolve()
         env = prototype.launch_env()
         ai = install_fixture(root, archive, uv, env)
+        tests = Path(__file__).resolve().parents[1] / "tools/test_local_profiles.py"
+        subprocess.run([sys.executable, "-B", tests, "-v"], check=True,
+                       env={**os.environ, "REBORN_TEST_AI": str(ai)})
         installed = graphics.prepare_dxmt(ai, prototype.fetch, env)
         test_session(ai, graphics, env, "dxmt", smoke=True)
         assert subprocess.check_output(["nm", "-gU", installed / "lib/wine/x86_64-unix/winemac.so"],

@@ -17,6 +17,7 @@ for file in prototype.py overlay.py reborn_mac_probe.py restoration-tls.delta.js
   cp "$root/mac/$file" "$resources/mac/"
 done
 cp "$root/mac/app/updates.py" "$resources/mac/app/"
+cp "$root/tools/local_profiles.py" "$resources/mac/"
 mkdir -p "$resources/mac/session-assets"
 cp "$session_assets/GwentAI.dll" "$session_assets/RebornWindow.exe" "$resources/mac/session-assets/"
 python3 -B - "$resources/mac/session-assets" <<'PYTHON'

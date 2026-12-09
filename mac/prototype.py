@@ -14,6 +14,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sqlite3
 import sys
 import tempfile
 import unicodedata
@@ -22,6 +23,11 @@ import zipfile
 import card_text
 import graphics
 import launch_options
+try:
+    import local_profiles
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import local_profiles
 import overlay
 import support
 
@@ -177,9 +183,37 @@ def require_ready(root, ready):
         raise ValueError("Prepared component hashes or paths changed. Inspect the private workspace.")
 
 
+def configure_profiles(text):
+    text = overlay.replace_once(text, "            profile = session_profile(RUNTIME, args.username)", f'''
+            import runpy
+            profiles = runpy.run_path({str(Path(local_profiles.__file__).resolve())!r})
+            profile = profiles["session_profile"](RUNTIME, request, default_username,
+                                                   os.environ.get("REBORN_CREATE_PROFILE"))
+            if "REBORN_CREATE_PROFILE" in os.environ:
+                return'''.lstrip("\n"))
+    text = overlay.replace_once(text, "        session.game_environment(args, env)", '''
+        session.game_environment(args, env)
+        games = profiles["match_dir"](ROOT / "data" / "human-games", profile["id"])
+        previous_reports = set(games.glob("*.json"))
+        env["GWENT_GAMES_DIR"] = wine_path(games)'''.lstrip("\n"))
+    return overlay.replace_once(text, "        session.finish(args)", '''
+        if "previous_reports" in locals():
+            profiles["record_profile"](games, previous_reports, profile["id"])
+        session.finish(args)'''.lstrip("\n"))
+
+
+def reports(root):
+    runtime = root / "gwent-ai" / ".runtime"
+    uid = local_profiles.cached(runtime).get("id")
+    if type(uid) is not int or uid <= 0:
+        return set()
+    directory = root / "gwent-ai" / "data" / "human-games" / "profiles" / str(uid)
+    return set(directory.glob("*.json"))
+
+
 def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
             speed="stock", pace="original", display="windowed", width=1280, height=720, work_areas="",
-            desktop_width=0, client_width=0):
+            desktop_width=0, client_width=0, create_profile=None):
     ai = root / "gwent-ai"
     log_root = ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
@@ -192,13 +226,17 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
     transform = None
     if check:
         command += ["--smoke"]
+    elif create_profile is not None:
+        env["REBORN_CREATE_PROFILE"] = create_profile
+        transform = configure_profiles
     else:
         env.update(launch_options.overrides(speed, pace, display, width, height, work_areas,
                                             desktop_width, client_width))
         command += ["--workers", str(workers)]
         if display != "fullscreen":
             command.append("--windowed")
-        transform = launch_options.configure_game
+        def transform(source):
+            return launch_options.configure_game(configure_profiles(source))
     with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch, env, transform) as env:
         print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
         log.write(f"Renderer: {renderer.upper()}\n")
@@ -275,7 +313,7 @@ def prepare(root, archive, ready):
     verify(archive, ARCHIVE)
     env = launch_env()
     imported = root / "launcher-client-imported"
-    if imported.is_file():
+    if imported.is_file() or ((root / "gwent-ai").is_dir() and (root / "client").is_dir()):
         verify(root / "client/Gwent.exe", GAME)
         verify(root / "client/UnityPlayer.dll", UNITY[1])
         print("Продолжается подготовка уже импортированной копии…", flush=True)
@@ -339,6 +377,9 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("prepare").add_argument("archive", type=Path)
     commands.add_parser("check")
+    profile_tools = commands.add_parser("profiles")
+    profile_tools.add_argument("--select", type=int)
+    commands.add_parser("profile-create").add_argument("username")
     commands.add_parser("discover").add_argument("folder", type=Path)
     play = commands.add_parser("play")
     play.add_argument("--difficulty", choices=("easy", "normal", "hard", "impossible"), default="hard")
@@ -365,12 +406,20 @@ def main():
             candidate = None
         print(json.dumps(str(candidate) if candidate else None), flush=True)
         return
-    if subprocess.run(["/usr/bin/arch", "-x86_64", "/usr/bin/true"], capture_output=True).returncode:
+    if args.action not in ("profiles", "profile-create") and subprocess.run(
+        ["/usr/bin/arch", "-x86_64", "/usr/bin/true"], capture_output=True
+    ).returncode:
         parser.exit(1, "REBORN_ROSETTA\n")
     root = args.root.resolve(strict=True)
     ready = root / "ready.json"
     try:
         with exclusive(root):
+            runtime = root / "gwent-ai" / ".runtime"
+            if args.action == "profiles":
+                if args.select is not None:
+                    local_profiles.select(runtime, args.select)
+                print(json.dumps(local_profiles.catalog(runtime), ensure_ascii=True))
+                return
             launch_options.recover(root)
             if args.action == "prepare":
                 prepare(root, args.archive.resolve(strict=True), ready)
@@ -378,19 +427,21 @@ def main():
                 card_text.recover(root)
                 require_ready(root, ready)
                 renderer = args.renderer if args.action == "play" else "dxvk"
+                if args.action == "profile-create":
+                    session(root, False, 0, "profile-create", create_profile=args.username)
+                    return
                 session(root, True, 1, "check", renderer=renderer)
                 if args.action == "play":
-                    games = root / "gwent-ai/data/human-games"
-                    before = set(games.glob("*.json"))
+                    before = reports(root)
                     with launch_options.patched_ai(root), (
                         card_text.localized(root) if args.ru else contextlib.nullcontext()
                     ):
                         session(root, False, args.workers, "practice", args.difficulty, renderer,
                                 args.speed, args.pace, args.display, args.width, args.height, args.work_areas,
                                 args.desktop_width, args.window_client_width)
-                    added = len(set(games.glob("*.json")) - before)
-                    print(f"New match reports: {added}. Local records: {games}")
-    except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+                    added = len(reports(root) - before)
+                    print(f"New match reports: {added}. Local history is grouped by profile ID.")
+    except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         parser.exit(1, f"Mac 0A-2: {exc}\n")
 
 

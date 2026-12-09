@@ -80,6 +80,16 @@ private struct GameOptions {
     }
 }
 
+private struct LocalProfile: Decodable {
+    let id: Int64
+    let username: String
+}
+
+private struct LocalProfiles: Decodable {
+    let profiles: [LocalProfile]
+    let activeId: Int64?
+}
+
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 550, height: 470),
@@ -88,6 +98,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let progress = NSProgressIndicator()
     private lazy var play = button("Играть", #selector(runGame))
     private lazy var choose = button("Выбрать ZIP…", #selector(chooseArchive))
+    private lazy var profiles = button("Локальные профили…", #selector(manageProfiles))
     private lazy var export = button("Экспорт журналов…", #selector(exportLogs))
     private lazy var update = button("Обновить…", #selector(installUpdate))
     private lazy var rollback = button("Откатить…", #selector(undoUpdate))
@@ -105,7 +116,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let python = Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3")
     private let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.7"
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.8"
     private var child: Process?
     private var availableUpdate: String?
     private var updateStatus = ""
@@ -217,7 +228,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             option("Ширина до, px", windowWidth)
         ])
         geometry.spacing = 18
-        let actions = NSStackView(views: [choose, play])
+        let actions = NSStackView(views: [choose, play, profiles])
         let secondary = NSStackView(views: [export, update, rollback])
         let body = NSStackView(views: [heading, subtitle, options, timing, geometry, status, progress, actions, secondary])
         body.orientation = .vertical
@@ -255,6 +266,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func refresh() {
         choose.isEnabled = !busy && !ready
         play.isEnabled = !busy && ready
+        profiles.isEnabled = !busy && ready
         export.isEnabled = !busy
         update.isEnabled = !busy && availableUpdate != nil
         update.title = availableUpdate.map { "Обновить до " + String($0.dropFirst(5)) + "…" } ?? "Обновить…"
@@ -455,6 +467,71 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.errorText(output, fallback: "Игра завершилась с ошибкой."))
             }
             if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
+        }
+    }
+
+    @objc private func manageProfiles() {
+        guard ready && !busy else { return }
+        start("Загрузка локальных профилей…")
+        invoke("prototype.py", ["--root", root.path, "profiles"], showProgress: true) { code, output in
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            guard code == 0, let data = output.data(using: .utf8),
+                  let catalog = try? decoder.decode(LocalProfiles.self, from: data) else {
+                self.finish(self.errorText(output, fallback: "Не удалось загрузить локальные профили."))
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Локальные профили"
+            let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 28), pullsDown: false)
+            picker.addItems(withTitles: catalog.profiles.map { $0.username })
+            if let active = catalog.profiles.firstIndex(where: { $0.id == catalog.activeId }) {
+                picker.selectItem(at: active)
+            }
+            alert.accessoryView = picker
+            let select = alert.addButton(withTitle: "Выбрать")
+            select.isEnabled = !catalog.profiles.isEmpty
+            alert.addButton(withTitle: "Новый профиль…")
+            alert.addButton(withTitle: "Отмена")
+            alert.beginSheetModal(for: self.window) { response in
+                if response == .alertFirstButtonReturn && picker.indexOfSelectedItem >= 0 {
+                    let profile = catalog.profiles[picker.indexOfSelectedItem]
+                    self.invoke("prototype.py", ["--root", self.root.path, "profiles", "--select", String(profile.id)],
+                                showProgress: true) { result, details in
+                        self.finish(result == 0 ? "Выбран профиль \(profile.username)." :
+                                    self.errorText(details, fallback: "Не удалось выбрать профиль."))
+                    }
+                } else if response == .alertSecondButtonReturn {
+                    self.newProfile()
+                } else {
+                    self.finish("Окружение готово.")
+                }
+            }
+        }
+    }
+
+    private func newProfile() {
+        let alert = NSAlert()
+        alert.messageText = "Имя нового профиля"
+        let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        alert.accessoryView = name
+        alert.window.initialFirstResponder = name
+        alert.addButton(withTitle: "Создать")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { self.finish("Окружение готово."); return }
+            let username = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !username.isEmpty && username.count <= 40 else {
+                self.finish("Введите имя профиля от 1 до 40 символов.")
+                return
+            }
+            self.start("Создание локального профиля…")
+            self.invoke("prototype.py", ["--root", self.root.path, "profile-create", "--", username],
+                        showProgress: true) { result, details in
+                self.finish(result == 0 ? "Создан профиль \(username)." :
+                            self.errorText(details, fallback: "Не удалось создать профиль."))
+                if details.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
+            }
         }
     }
 
