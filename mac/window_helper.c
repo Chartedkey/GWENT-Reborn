@@ -130,8 +130,7 @@ static void reserve_overflow(RECT *reserve, RECT actual, RECT work) {
 }
 
 static void log_frame(struct Frame frame) {
-    fwprintf(stdout, L"Unity frame: %ld,%ld,%ld,%ld; client rect: %ld,%ld,%ld,%ld (%ldx%ld)
-",
+    fwprintf(stdout, L"Unity frame: %ld,%ld,%ld,%ld; client rect: %ld,%ld,%ld,%ld (%ldx%ld)\n",
              frame.outer.left, frame.outer.top, frame.outer.right, frame.outer.bottom,
              frame.client.left, frame.client.top, frame.client.right, frame.client.bottom,
              frame.client.right - frame.client.left, frame.client.bottom - frame.client.top);
@@ -167,8 +166,7 @@ static BOOL stabilize_window(HANDLE process, DWORD pid) {
             work = visible;
             reserve = (RECT){0};
             attempts = 0;
-            fwprintf(stdout, L"AppKit work area: %ld,%ld,%ld,%ld; desktop override: %ld; window width: %ld
-",
+            fwprintf(stdout, L"AppKit work area: %ld,%ld,%ld,%ld; desktop override: %ld; window width: %ld\n",
                      work.left, work.top, work.right, work.bottom, desktop, manual);
         }
         if (!EqualRect(&frame.outer, &previous.outer) || !EqualRect(&frame.client, &previous.client)) {
@@ -193,8 +191,7 @@ static BOOL stabilize_window(HANDLE process, DWORD pid) {
         RECT target;
         if (!make_target(frame, work, reserve, manual, &target, &desired)) break;
         log_frame(frame);
-        fwprintf(stdout, L"Requested frame: %ld,%ld,%ld,%ld; measured margins: %ld,%ld,%ld,%ld
-",
+        fwprintf(stdout, L"Requested frame: %ld,%ld,%ld,%ld; measured margins: %ld,%ld,%ld,%ld\n",
                  target.left, target.top, target.right, target.bottom,
                  reserve.left, reserve.top, reserve.right, reserve.bottom);
         if (!SetWindowPos(window, NULL, target.left, target.top, target.right - target.left, target.bottom - target.top,
@@ -223,8 +220,7 @@ static int geometry_regression(void) {
         OffsetRect(&target, 0, max(0, 77 - target.top));
         struct Frame corrected = {target, {target.left + 3, target.top + 27, target.right - 3, target.bottom - 5}};
         if (!fitted(corrected, work[i], desired) || desired.cx * 9 != desired.cy * 16) return 3;
-        fwprintf(stdout, L"PASS: M4 Dock %ls, corrected bottom %ld within %ld
-",
+        fwprintf(stdout, L"PASS: M4 Dock %ls, corrected bottom %ld within %ld\n",
                  i ? L"right" : L"bottom", target.bottom, work[i].bottom);
     }
     RECT result;
@@ -260,11 +256,9 @@ int wmain(int argc, wchar_t **argv) {
     }
     CloseHandle(process.hThread);
     if (stabilize_window(process.hProcess, process.dwProcessId))
-        fwprintf(stdout, L"Maximized frame verified.
-");
+        fwprintf(stdout, L"Maximized frame verified.\n");
     else
-        fwprintf(stderr, L"Could not fit Unity to the reported AppKit work area.
-");
+        fwprintf(stderr, L"Could not fit Unity to the reported AppKit work area.\n");
     fflush(stdout);
     DWORD result = 3;
     if (WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0)
