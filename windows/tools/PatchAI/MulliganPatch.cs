@@ -36,10 +36,11 @@ internal static class MulliganPatch
         using var template = ModuleDefinition.ReadModule(typeof(MulliganPatch).Assembly.Location);
         var source = template.GetType(WorkerType);
         var worker = module.GetType(WorkerType);
-        var fields = source.Fields.Where(field => field.Name.StartsWith("m_Reborn", StringComparison.Ordinal)).ToArray();
+        var fields = source.Fields.Where(field => field.Name.StartsWith("m_Reborn", StringComparison.Ordinal) ||
+            field.Name.StartsWith("s_RebornTurn", StringComparison.Ordinal)).ToArray();
         var methods = source.Methods.Where(method => method.Name.StartsWith("Reborn", StringComparison.Ordinal)).ToArray();
-        if (fields.Length != 4 || methods.Length != 3)
-            throw new InvalidDataException("Unexpected Mulligan patch members.");
+        if (fields.Length != 9 || methods.Length != 7)
+            throw new InvalidDataException("Unexpected search patch members.");
 
         var types = module.GetTypeReferences().GroupBy(type => type.FullName)
             .ToDictionary(group => group.Key, group => group.First());
@@ -68,7 +69,7 @@ internal static class MulliganPatch
                 MetadataType.String => module.TypeSystem.String,
                 MetadataType.Void => module.TypeSystem.Void,
                 _ => module.GetType(type.FullName) ?? (TypeReference?)types.GetValueOrDefault(type.FullName)
-                    ?? throw new InvalidDataException($"Unknown Mulligan patch type {type.FullName}.")
+                    ?? throw new InvalidDataException($"Unknown search patch type {type.FullName}.")
             };
         }
 
@@ -135,6 +136,8 @@ internal static class MulliganPatch
         })
             il.InsertBefore(first, instruction);
 
+        FullTurnPatch.Apply(module, worker, search);
+
         MemberReference MapMember(MemberReference member)
         {
             if (module.GetType(member.DeclaringType.FullName) is { } type)
@@ -145,7 +148,7 @@ internal static class MulliganPatch
                 if (local != null) return local;
             }
             return members.GetValueOrDefault(member.FullName)
-                ?? throw new InvalidDataException($"Unknown Mulligan patch member {member.FullName}.");
+                ?? throw new InvalidDataException($"Unknown search patch member {member.FullName}.");
         }
     }
 }

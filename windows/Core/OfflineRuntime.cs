@@ -303,6 +303,10 @@ public sealed class OfflineRuntime(string userRoot)
         info.Environment.Remove(experimentVariable);
         if (mulligan is "phase" or "phase-stop" or "stock-shadow")
             info.Environment["GWENT_REBORN_MULLIGAN"] = mulligan;
+        const string turnExperiment = "REBORN_FULL_TURN";
+        info.Environment.Remove(turnExperiment);
+        if (Environment.GetEnvironmentVariable(turnExperiment) == "shared")
+            info.Environment["GWENT_REBORN_FULL_TURN"] = "shared";
         info.Environment["REBORN_MATCHES"] = matches;
         info.ArgumentList.Add("-B");
         info.ArgumentList.Add(script);

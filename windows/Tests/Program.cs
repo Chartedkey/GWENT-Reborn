@@ -163,6 +163,26 @@ try
         Environment.SetEnvironmentVariable(mulliganVariable, previousMulligan);
         Environment.SetEnvironmentVariable(childMulliganVariable, previousChild);
     }
+    const string turnVariable = "REBORN_FULL_TURN";
+    const string childTurnVariable = "GWENT_REBORN_FULL_TURN";
+    var previousTurn = Environment.GetEnvironmentVariable(turnVariable);
+    var previousChildTurn = Environment.GetEnvironmentVariable(childTurnVariable);
+    try
+    {
+        Environment.SetEnvironmentVariable(childTurnVariable, "shared");
+        Environment.SetEnvironmentVariable(turnVariable, "invalid");
+        var stockTurn = OfflineRuntime.StartInfo(root, "windows_play.py", ["run"], 2, 0, "matches");
+        Require(!stockTurn.Environment.ContainsKey(childTurnVariable), "Full-turn optimization requires explicit opt-in");
+        Environment.SetEnvironmentVariable(turnVariable, "shared");
+        var sharedTurn = OfflineRuntime.StartInfo(root, "windows_play.py", ["run"], 2, 0, "matches");
+        Require(sharedTurn.Environment[childTurnVariable] == "shared" &&
+            !sharedTurn.Environment.ContainsKey(turnVariable), "Full-turn experiment is validated and scoped to the child");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable(turnVariable, previousTurn);
+        Environment.SetEnvironmentVariable(childTurnVariable, previousChildTurn);
+    }
     foreach (var (speed, expected) in new[]
     {
         (SearchSpeed.Lightning, 666), (SearchSpeed.Fast, 2000), (SearchSpeed.Balanced, 3333),

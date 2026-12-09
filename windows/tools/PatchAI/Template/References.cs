@@ -6,6 +6,10 @@ namespace GwentGameplay
 {
     internal enum EPlayerId { P1 = 1 }
     internal class ARequestAction;
+    internal class RequestPlayCardAction : ARequestAction
+    {
+        public ushort CardIdToPlay { get; set; }
+    }
     internal class RequestMulliganAction : ARequestAction
     {
         public int NumMulligans => throw new NotSupportedException();
@@ -20,14 +24,24 @@ namespace GwentGameplay
     internal class RoundManager
     {
         public int CurrentRoundIndex => throw new NotSupportedException();
+        public RoundInfo? CurrentRound => throw new NotSupportedException();
+    }
+
+    internal class RoundInfo
+    {
+        public int TurnIndex => throw new NotSupportedException();
     }
 
     internal class PlayerManager
     {
+        public EPlayerId CurrentPlayerId => throw new NotSupportedException();
         public Player GetPlayer(EPlayerId id) => throw new NotSupportedException();
     }
 
-    internal class Player;
+    internal class Player
+    {
+        public EPlayerId Id => throw new NotSupportedException();
+    }
 }
 
 namespace GwentAI.Search
@@ -69,9 +83,13 @@ namespace GwentAI.Practice
     using GwentAI.Search;
     using GwentGameplay;
 
+    internal interface IPracticeSeat;
+    internal class FairSeat : IPracticeSeat;
+
     internal class LiveGame
     {
         public static LiveGame? Current => throw new NotSupportedException();
+        public readonly string Id = null!;
     }
 
     internal partial class WorkerSearch

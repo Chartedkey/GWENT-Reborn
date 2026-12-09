@@ -47,6 +47,7 @@ var offset = header + headerSize + removed[0].Offset;
 var length = instructions[end + 1].Offset - removed[0].Offset;
 Array.Clear(bytes, offset, length);
 MulliganPatch.VerifyBudget();
+FullTurnPatch.VerifyBudget();
 bytes = ClockPatch.Apply(bytes);
 ClockPatch.Verify(bytes);
 foreach (var path in paths) File.WriteAllBytes(path, bytes);
