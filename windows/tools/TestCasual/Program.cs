@@ -14,7 +14,7 @@ Invoke("Install", harmony, (Action<string>)log.Add);
 Require(harmony.Hooks.Count == 0, "opt-out leaves the client alone");
 Environment.SetEnvironmentVariable("GWENT_AI_CASUAL", "1");
 Invoke("Install", harmony, (Action<string>)log.Add);
-Require(harmony.Hooks.Count == 8 && log.Count == 0, "native hooks resolve on install");
+Require(harmony.Hooks.Count == 9 && log.Count == 0, "native hooks resolve on install");
 
 var menu = new AppMainMenuMultiplayerState();
 var panel = GwentUIManager.Instance.PopupManager;
@@ -40,22 +40,26 @@ menu.Open();
 panel.Control.Click(PopupData.EResult.Accept);
 Require(menu.DeckSelections == 2, "subsequent matches can select a deck");
 
-var quick = new AppMatchSetupState { m_gameType = GameType.quick };
+var quick = new AppMatchSetupState();
 var search = new BaseMatchmakingState { GameType = GameType.quick, Setup = quick };
+quick.m_MatchmakingState = search;
+var nativePicker = new MatchSetupPanel();
+quick.Show(nativePicker);
+Require(quick.DeckPicker == 1 && nativePicker.Neutral, "Casual always opens the native deck choice");
 search.CancelMatchmaking();
-Require(quick.DeckPicker == 1 && search.Cancelled == 1, "native search cancel goes to deck selection");
+Require(quick.DeckPicker == 2 && search.Cancelled == 1, "native search cancel goes to deck selection");
 search.CurrentState = MatchmakingState.Found;
 search.m_LeavingToGame = true;
 Invoke("Recover", search);
-Require(quick.DeckPicker == 2 && !search.m_LeavingToGame && panel.Errors == 2, "failed start resets partial battle and returns to deck selection");
-Require(!(bool)Invoke("NetworkPrefix", search) && quick.DeckPicker == 3, "Casual cannot fall back to network matchmaking");
+Require(quick.DeckPicker == 3 && !search.m_LeavingToGame && panel.Errors == 2, "failed start resets partial battle and returns to deck selection");
+Require(!(bool)Invoke("NetworkPrefix", search) && quick.DeckPicker == 4, "Casual cannot fall back to network matchmaking");
 ready.SetValue(null, false);
-Require(!(bool)Invoke("AvailabilityPrefix", search) && quick.DeckPicker == 4, "missing seat blocks remote config and search");
+Require(!(bool)Invoke("AvailabilityPrefix", search) && quick.DeckPicker == 5, "missing seat blocks remote config and search");
 
 var other = new BaseMatchmakingState { GameType = GameType.ranked };
 Require((bool)Invoke("NetworkPrefix", other) && (bool)Invoke("AvailabilityPrefix", other) && other.Cancelled == 0,
     "non-Casual matchmaking is unchanged");
-var practice = new AppMatchSetupState { m_gameType = GameType.practice };
+var practice = new AppMatchSetupState();
 practice.Cancelled();
 Require(practice.StockDeckReady == 1 && practice.DeckPicker == 0, "Practice is unchanged");
 var casual = mod.GetType("GwentAI.Practice.Casual");

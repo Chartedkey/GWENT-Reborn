@@ -19,6 +19,8 @@ internal static class LocalCasual
     private static Type s_OriginalLayoutType;
     private static string[] s_OriginalLayoutProperties;
     private static object[] s_OriginalLayoutValues;
+    private static object s_ButtonSlotSize;
+    private static float s_OriginalSlotHeight;
 
     internal static void Install(object harmony, Action<string> log)
     {
@@ -40,6 +42,7 @@ internal static class LocalCasual
             Patch(harmony, Method(matchmaking, "StartMatchmaking", 1), "NetworkPrefix", null);
             Patch(harmony, Method(matchmaking, "CheckForUpdate", 0), "AvailabilityPrefix", null);
             Patch(harmony, Method(setup, "HandleMatchmakingCancelled", 0), "DeckPickerPrefix", null);
+            Patch(harmony, Method(setup, "HandlePanelVisibilityChanged", 2), "MatchSetupVisiblePrefix", null);
             Patch(harmony, Method(popup, "UpdateButtonPanel", 0), null, "ButtonsPostfix");
             Patch(harmony, Method(popup, "CleanupBindings", 0), "RestoreLayout", null);
             Patch(harmony, Method(popup, "HandleDialogResult", 1), "ResultPrefix", "ResultPostfix");
@@ -122,11 +125,12 @@ internal static class LocalCasual
         var glyph = Get(friend, "Label");
         if (glyph != null)
             Call(glyph, "SetEnabled", new object[] { false });
-        StackButtons(Get(__instance, "m_ButtonsPanel"));
+        StackButtons(__instance);
     }
 
-    private static void StackButtons(object panel)
+    private static void StackButtons(object popup)
     {
+        var panel = Get(popup, "m_ButtonsPanel");
         if (panel == null || s_LayoutOwner != null)
             return;
         try
@@ -161,6 +165,21 @@ internal static class LocalCasual
             SetProperty(s_Vertical, "childForceExpandWidth", false);
             SetProperty(s_Vertical, "childForceExpandHeight", false);
             Call(panel, "ForceLayoutRebuild", new object[0]);
+
+            // The outer native popup auto-sizes from the ButtonPanelParent
+            // LayoutElement. A nested layout group alone does not resize it.
+            var slot = GetProperty(Get(popup, "m_ButtonsPanelParent"), "gameObject");
+            var elementType = Type.GetType("UnityEngine.UI.LayoutElement, UnityEngine.UI", true);
+            s_ButtonSlotSize = slot.GetType().GetMethod("GetComponent", new[] { typeof(Type) })
+                .Invoke(slot, new object[] { elementType });
+            s_OriginalSlotHeight = (float)GetProperty(s_ButtonSlotSize, "preferredHeight");
+            var preferred = (float)GetProperty(s_Vertical, "preferredHeight");
+            var buttonRect = GetProperty(GetProperty(Get(panel, "m_ButtonPrefab"), "transform"), "rect");
+            var rowHeight = (float)GetProperty(buttonRect, "height");
+            // Reserve the additional two rows even while the asset loader is
+            // keeping the native buttons hidden from the layout calculation.
+            var threeRows = s_OriginalSlotHeight + 2 * (rowHeight + 10f);
+            SetProperty(s_ButtonSlotSize, "preferredHeight", preferred > threeRows ? preferred : threeRows);
         }
         catch (Exception error)
         {
@@ -179,6 +198,8 @@ internal static class LocalCasual
         {
             if (s_Vertical != null)
                 DestroyComponent(s_Vertical);
+            if (s_ButtonSlotSize != null)
+                SetProperty(s_ButtonSlotSize, "preferredHeight", s_OriginalSlotHeight);
             var horizontal = AddComponent(owner, s_OriginalLayoutType);
             for (int i = 0; i < s_OriginalLayoutProperties.Length; i++)
                 SetProperty(horizontal, s_OriginalLayoutProperties[i], s_OriginalLayoutValues[i]);
@@ -193,6 +214,7 @@ internal static class LocalCasual
             s_OriginalLayoutType = null;
             s_OriginalLayoutProperties = null;
             s_OriginalLayoutValues = null;
+            s_ButtonSlotSize = null;
         }
     }
 
@@ -279,9 +301,20 @@ internal static class LocalCasual
         return false;
     }
 
+    private static bool MatchSetupVisiblePrefix(object __instance, object __0, object __1)
+    {
+        // The native panel reports its first fully visible state as zero.
+        // Leave hiding and all non-Casual modes on the original path.
+        if (Convert.ToInt32(__1) != 0 || DeckPickerPrefix(__instance))
+            return true;
+        Call(__0, "ShowNeutralFactionBackground", new object[0]);
+        return false;
+    }
+
     private static bool DeckPickerPrefix(object __instance)
     {
-        if (Get(__instance, "m_gameType").ToString() != "quick")
+        var match = Get(__instance, "m_MatchmakingState");
+        if (match == null || Get(match, "GameType").ToString() != "quick")
             return true;
         Call(__instance, "HandleChangeDeckRequested", new object[0]);
         return false;

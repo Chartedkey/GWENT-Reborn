@@ -87,7 +87,7 @@ namespace GwentUnity
 
     internal sealed class AppMatchSetupState
     {
-        public GameType m_gameType;
+        public BaseMatchmakingState m_MatchmakingState;
         public int DeckPicker { get; private set; }
         public int StockDeckReady { get; private set; }
 
@@ -98,7 +98,19 @@ namespace GwentUnity
             if (Harmony.Prefix(nameof(HandleMatchmakingCancelled), this)) StockDeckReady++;
         }
 
+        private void HandlePanelVisibilityChanged(MatchSetupPanel panel, int visible)
+        {
+            if (Harmony.Prefix(nameof(HandlePanelVisibilityChanged), this, panel, visible)) StockDeckReady++;
+        }
+
+        public void Show(MatchSetupPanel panel) => HandlePanelVisibilityChanged(panel, 0);
         public void Cancelled() => HandleMatchmakingCancelled();
+    }
+
+    internal sealed class MatchSetupPanel
+    {
+        public bool Neutral { get; private set; }
+        public void ShowNeutralFactionBackground() => Neutral = true;
     }
 }
 
