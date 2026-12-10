@@ -88,6 +88,7 @@ namespace GwentUnity
     internal sealed class AppMatchSetupState
     {
         public BaseMatchmakingState m_MatchmakingState;
+        private MatchSetupPanel m_MatchSetupPanel;
         public int DeckPicker { get; private set; }
         public int StockDeckReady { get; private set; }
 
@@ -103,14 +104,27 @@ namespace GwentUnity
             if (Harmony.Prefix(nameof(HandlePanelVisibilityChanged), this, panel, visible)) StockDeckReady++;
         }
 
-        public void Show(MatchSetupPanel panel) => HandlePanelVisibilityChanged(panel, 0);
+        public void Show(MatchSetupPanel panel)
+        {
+            m_MatchSetupPanel = panel;
+            HandlePanelVisibilityChanged(panel, 0);
+        }
         public void Cancelled() => HandleMatchmakingCancelled();
     }
 
     internal sealed class MatchSetupPanel
     {
         public bool Neutral { get; private set; }
+        public bool MainButtonVisible { get; set; }
+        public Parchment MenuStateParchment { get; } = new();
         public void ShowNeutralFactionBackground() => Neutral = true;
+        public void HideMainButton() => MainButtonVisible = false;
+    }
+
+    internal sealed class Parchment
+    {
+        public bool SearchAnimationPending { get; set; }
+        public void StopAllCoroutines() => SearchAnimationPending = false;
     }
 }
 

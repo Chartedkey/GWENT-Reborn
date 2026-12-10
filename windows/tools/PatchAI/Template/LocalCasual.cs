@@ -304,20 +304,37 @@ internal static class LocalCasual
     private static bool MatchSetupVisiblePrefix(object __instance, object __0, object __1)
     {
         // The native panel reports its first fully visible state as zero.
-        // Leave hiding and all non-Casual modes on the original path.
-        if (Convert.ToInt32(__1) != 0 || DeckPickerPrefix(__instance))
+        if (Convert.ToInt32(__1) != 0 || !IsCasualSetup(__instance))
             return true;
-        Call(__0, "ShowNeutralFactionBackground", new object[0]);
+        OpenDeckPicker(__instance, __0);
         return false;
     }
 
     private static bool DeckPickerPrefix(object __instance)
     {
-        var match = Get(__instance, "m_MatchmakingState");
-        if (match == null || Get(match, "GameType").ToString() != "quick")
+        if (!IsCasualSetup(__instance))
             return true;
-        Call(__instance, "HandleChangeDeckRequested", new object[0]);
+        var panel = Get(__instance, "m_MatchSetupPanel");
+        // Native matchmaking leaves its main button in place for DeckReady
+        // to overwrite. The direct transition to PickDeck must remove it.
+        Call(panel, "HideMainButton", new object[0]);
+        // The search animation can outlive its state and overwrite the text
+        // from PickDeck. Cancel pending animations on this widget first.
+        Call(GetProperty(panel, "MenuStateParchment"), "StopAllCoroutines", new object[0]);
+        OpenDeckPicker(__instance, panel);
         return false;
+    }
+
+    private static bool IsCasualSetup(object setup)
+    {
+        var match = Get(setup, "m_MatchmakingState");
+        return match != null && Get(match, "GameType").ToString() == "quick";
+    }
+
+    private static void OpenDeckPicker(object setup, object panel)
+    {
+        Call(setup, "HandleChangeDeckRequested", new object[0]);
+        Call(panel, "ShowNeutralFactionBackground", new object[0]);
     }
 
     internal static void Recover(object matchmaking)

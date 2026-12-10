@@ -46,8 +46,12 @@ quick.m_MatchmakingState = search;
 var nativePicker = new MatchSetupPanel();
 quick.Show(nativePicker);
 Require(quick.DeckPicker == 1 && nativePicker.Neutral, "Casual always opens the native deck choice");
+nativePicker.MainButtonVisible = true;
+nativePicker.MenuStateParchment.SearchAnimationPending = true;
 search.CancelMatchmaking();
 Require(quick.DeckPicker == 2 && search.Cancelled == 1, "native search cancel goes to deck selection");
+Require(!nativePicker.MainButtonVisible && !nativePicker.MenuStateParchment.SearchAnimationPending,
+    "the old search button and animation cannot survive cancellation");
 search.CurrentState = MatchmakingState.Found;
 search.m_LeavingToGame = true;
 Invoke("Recover", search);
