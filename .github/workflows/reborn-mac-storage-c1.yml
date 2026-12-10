@@ -67,3 +67,24 @@ jobs:
             ${{ runner.temp }}/storage-c1/GWENT-Reborn-macOS-Storage-C1-arm64.zip
             ${{ runner.temp }}/storage-c1/GWENT-Reborn-macOS-Storage-C1-arm64.zip.sha256
             ${{ runner.temp }}/storage-c1/Storage-C1-directory-tree.txt
+      - name: Run the pinned Wine and TLS smoke checks
+        env:
+          TEMPLATE_URL: ${{ secrets.REBORN_C1_TEMPLATE_URL }}
+        run: |
+          set -euo pipefail
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          uv="$RUNNER_TEMP/c1-uv"
+          mkdir "$uv"
+          curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/astral-sh/uv/releases/download/0.10.9/uv-aarch64-apple-darwin.tar.gz -o "$uv/uv.tar.gz"
+          printf '%s  %s\n' a92f61e9ac9b0f29668c15f56152e4a60143fca148ff5bfadb86718472c3f376 "$uv/uv.tar.gz" | shasum -a 256 -c
+          tar -xzf "$uv/uv.tar.gz" -C "$uv" --strip-components=1
+          args=()
+          if [[ -n "$TEMPLATE_URL" ]]; then
+            template="$RUNNER_TEMP/Template-1.0.26.tar.xz"
+            curl -fsSL --proto '=https' --proto-redir '=https' --max-time 300 "$TEMPLATE_URL" -o "$template"
+            printf '%s  %s\n' 547ae98121ca80ce1c259eff44c4365d62c915ac47d5453e9480ef1f3f51eb9f "$template" | shasum -a 256 -c
+            args+=("$template")
+          else
+            echo '::warning::DXMT runtime check requires the original pinned Template-1.0.26.tar.xz. The public upstream URL is unavailable.'
+          fi
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_runtime.py "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$uv/uv" ${args[@]+"${args[@]}"}

@@ -1,5 +1,5 @@
 """Storage C.1 paths and verified local archive imports for the macOS launcher."""
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -191,7 +191,10 @@ class Storage:
         return count
 
     def seed_downloads(self):
-        for name, entry in self.dependencies().items():
+        registry = self.dependencies()
+        for name in ("MelonLoader.x64.zip", "wine-stable-11.0_1-macos-x64.tar.xz",
+                     "dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz", "uv-aarch64-apple-darwin.tar.gz"):
+            entry = registry[name]
             archive = self.archive_for(entry)
             if archive.is_file():
                 staging = self.path(f"Cache/Downloads/{name}")

@@ -23,33 +23,45 @@ SERVICE = Path("drive_c/ProgramData/GOG.com/Galaxy/redists/GalaxyCommunication.e
 RUNNING = r"^\s*STATE\s*:\s*4\s+RUNNING\s*$"
 
 
-def install_dxvk(ai, env):
+def install_dxvk(ai, env, storage=None):
     local = ai / ".local"
-    wine_archive = local / "wine-stable.tar.xz"
-    prototype.fetch(*DXVK_WINE, wine_archive, env)
-    wine = local / "wine-macos"
+    wine_archive = (storage.path("Cache/Downloads/wine-stable-11.0_1-macos-x64.tar.xz") if storage
+                    else local / "wine-stable.tar.xz")
+    if storage:
+        storage.fetch(prototype.fetch, *DXVK_WINE, wine_archive, env)
+    else:
+        prototype.fetch(*DXVK_WINE, wine_archive, env)
+    wine = storage.path("Runtime/macOS/Renderers/DXVK/wine-macos") if storage else local / "wine-macos"
     wine.mkdir()
     subprocess.run(["tar", "-xJf", wine_archive, "-C", wine, "--strip-components=4",
                     "Wine Stable.app/Contents/Resources/wine"], check=True, env=env)
-    dxvk_archive = local / "dxvk-macos.tar.gz"
-    prototype.fetch(*DXVK, dxvk_archive, env)
+    dxvk_archive = (storage.path("Cache/Downloads/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz") if storage
+                    else local / "dxvk-macos.tar.gz")
+    if storage:
+        storage.fetch(prototype.fetch, *DXVK, dxvk_archive, env)
+    else:
+        prototype.fetch(*DXVK, dxvk_archive, env)
     with tarfile.open(dxvk_archive) as archive:
         archive.extractall(local, filter="data")
     old = local / "dxvk-macOS-async-v1.10.3-20230507-repack"
-    new = local / "dxvk-macos"
+    new = storage.path("Runtime/macOS/Renderers/DXVK/dxvk-macos") if storage else local / "dxvk-macos"
     old.rename(new)
     (new / "x64").rename(new / "x86_64-windows")
     (new / "x32").rename(new / "i386-windows")
 
 
-def install_fixture(root, archive, uv, env):
+def install_fixture(root, archive, uv, env, storage=None):
     ai = root / "gwent-ai"
     download = root / "gwent-ai-v0.5.0.zip"
     prototype.fetch(*prototype.AI, download, env)
     prototype.safe_extract(download, root, "gwent-ai")
     overlay.apply(ai)
     support.install(archive, ai, root / "support")
-    install_dxvk(ai, env)
+    if storage:
+        storage.client.mkdir()
+        storage.bind(create=True)
+        overlay.portable_scripts(ai)
+    install_dxvk(ai, env, storage)
     venv = ai / ".venv"
     subprocess.run([uv, "venv", "--python", sys.executable, venv], check=True)
     subprocess.run([uv, "pip", "install", "--python", venv / "bin/python",
@@ -62,7 +74,7 @@ def install_fixture(root, archive, uv, env):
     resources.parent.mkdir(parents=True)
     resources.write_text("<Settings><GameVersion>14</GameVersion><LogicVersion>1</LogicVersion><Secret>CIFixture</Secret></Settings>")
     runtime = ai / ".runtime"
-    (runtime / "home").mkdir(parents=True)
+    (runtime / "home").mkdir(parents=True, exist_ok=True)
     (runtime / "server-data/Data_definitions").mkdir(parents=True)
     hosts = runpy.run_path(str(ai / "server/gog_hosts.py"))["GOG_HOSTS"]
     (runtime / "hosts").write_text("127.0.0.1 localhost " + " ".join(hosts) + "\n::1 localhost\n")
@@ -109,14 +121,23 @@ def install_fixture(root, archive, uv, env):
     return ai
 
 
-def test_session(ai, implementation, env, renderer, smoke=False, expected_failure=False):
-    with implementation.session_environment(ai, renderer, prototype.fetch, env) as launch:
+def test_session(ai, implementation, env, renderer, smoke=False, expected_failure=False, storage=None):
+    if storage:
+        logs = Path(tempfile.mkdtemp(prefix=renderer + "-", dir=storage.path("Logs/macOS/Sessions")))
+        env = env | {"REBORN_MAC_RUN_LOGS": str(logs)}
+        def fetch(url, expected, target, env):
+            storage.fetch(prototype.fetch, url, expected, target, env)
+        context = implementation.session_environment(ai, renderer, fetch, env, storage=storage)
+    else:
+        logs = ai / ".runtime" / ("logs-smoke" if smoke else "logs")
+        context = implementation.session_environment(ai, renderer, prototype.fetch, env)
+    with context as launch:
         result = subprocess.run(
             ["/bin/bash", ai / "scripts/run-local.sh", *(["--smoke"] if smoke else ["--windowed", "--workers", "0"])],
             cwd=ai, env=launch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, timeout=185,
         )
-    log_root = ai / ".runtime" / ("logs-smoke" if smoke else "logs")
+    log_root = logs
     details = "\n".join(f"{log.name}:\n{log.read_text(errors='replace')[-4000:]}"
                         for log in sorted(log_root.glob("*.log")))
     if expected_failure:

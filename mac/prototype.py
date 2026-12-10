@@ -371,14 +371,13 @@ def prepare(root, archive, ready, storage=None):
         selected = storage.path(f"Original/Archives/{portable.ARCHIVE_NAME}")
         storage.persist(archive, selected, ARCHIVE, ARCHIVE_SIZE)
         archive = selected
-        storage.verify(archive, ARCHIVE, ARCHIVE_SIZE)
+    else:
+        verify(archive, ARCHIVE)
     if ready.exists():
         card_text.recover(root, transactions)
         require_ready(root, ready, boundary)
-        verify(archive, ARCHIVE)
         print("The original archive and prepared installation are already verified.")
         return
-    verify(archive, ARCHIVE)
     env = storage_env(storage)
     imported = storage.path("Integrity/Imports/macOS-client.json") if storage else root / "launcher-client-imported"
     support_archive = Path(os.environ.get("REBORN_MAC_SUPPORT", Path(__file__).with_name("support"))) / "runtime.tar.xz"
