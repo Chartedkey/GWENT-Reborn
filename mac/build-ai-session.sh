@@ -2,7 +2,7 @@
 # Reuse the published Windows patcher at its exact revision. Preserve the
 # full card-definition guard, because macOS provides a localized manifest.
 set -euo pipefail
-windows_sha=49e23db81aa239171ad56fd10444165958a1f1bd
+windows_sha=f6f651c7e88f3e75909d881e049a4d427dd2610e
 output="$1"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
