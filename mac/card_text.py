@@ -72,33 +72,35 @@ def verify_mechanics(path):
                     raise ValueError(f"Игровое определение несовместимо с Gwent AI. {name}")
 
 
-def original_digest(root):
+def original_digest(transactions):
     # Existing 0.1.0 backups predate the sidecar and used the locked ZIP.
-    sidecar = root / ".definitions.original.sha256"
+    sidecar = transactions / ".definitions.original.sha256"
     return sidecar.read_text(encoding="ascii").strip() if sidecar.exists() else ORIGINAL_SHA256
 
 
-def recover(root):
-    backup = root / ".definitions.original"
-    ai_backup = root / ".definitions.ai-original"
+def recover(root, transactions=None):
+    transactions = transactions or root
+    backup = transactions / ".definitions.original"
+    ai_backup = transactions / ".definitions.ai-original"
     if backup.exists():
-        if backup.is_symlink() or digest(backup) != original_digest(root):
+        if backup.is_symlink() or digest(backup) != original_digest(transactions):
             raise ValueError("Резервная карточная база не прошла проверку SHA-256.")
         verify_mechanics(backup)
     if ai_backup.exists():
         manifest = json.loads(ai_backup.read_text(encoding="utf-8"))
-        if ai_backup.is_symlink() or manifest.get("definitions_sha256") != original_digest(root):
+        if ai_backup.is_symlink() or manifest.get("definitions_sha256") != original_digest(transactions):
             raise ValueError("Резервный манифест Gwent AI несовместим с исходной карточной базой.")
         ai_backup.replace(root / MANIFEST)
     if backup.exists():
         backup.replace(root / DEFINITIONS)
     for name in (".definitions.pending", ".definitions.stage", ".definitions.original.sha256",
                  ".definitions.original.sha256.tmp", ".definitions.ai-stage", ".definitions.ai-pending"):
-        (root / name).unlink(missing_ok=True)
+        (transactions / name).unlink(missing_ok=True)
 
 
 @contextlib.contextmanager
-def localized(root):
+def localized(root, transactions=None):
+    transactions = transactions or root
     original = root / DEFINITIONS
     ai_manifest = root / MANIFEST
     verify_mechanics(original)
@@ -106,10 +108,10 @@ def localized(root):
     manifest = json.loads(ai_manifest.read_text(encoding="utf-8"))
     if manifest.get("definitions_sha256") != original_hash:
         raise ValueError("Исходная карточная база не совпадает с манифестом Gwent AI.")
-    stage = root / ".definitions.stage"
-    pending = root / ".definitions.pending"
-    ai_stage = root / ".definitions.ai-stage"
-    ai_pending = root / ".definitions.ai-pending"
+    stage = transactions / ".definitions.stage"
+    pending = transactions / ".definitions.pending"
+    ai_stage = transactions / ".definitions.ai-stage"
+    ai_pending = transactions / ".definitions.ai-pending"
     try:
         build(original, stage)
         verify_mechanics(stage)
@@ -119,15 +121,15 @@ def localized(root):
             raise ValueError("Карточная база изменилась во время подготовки русского текста.")
         ai_stage.write_text(json.dumps({**manifest, "definitions_sha256": digest(stage)}) + "\n",
                             encoding="utf-8")
-        sidecar = root / ".definitions.original.sha256.tmp"
+        sidecar = transactions / ".definitions.original.sha256.tmp"
         sidecar.write_text(original_hash + "\n", encoding="ascii")
-        sidecar.replace(root / ".definitions.original.sha256")
-        pending.replace(root / ".definitions.original")
-        ai_pending.replace(root / ".definitions.ai-original")
+        sidecar.replace(transactions / ".definitions.original.sha256")
+        pending.replace(transactions / ".definitions.original")
+        ai_pending.replace(transactions / ".definitions.ai-original")
         stage.replace(original)
         # Both Unity and the worker resolve the same default card-data path.
         # Only the session's full-archive hash changes; the AI checks it as usual.
         ai_stage.replace(ai_manifest)
         yield
     finally:
-        recover(root)
+        recover(root, transactions)

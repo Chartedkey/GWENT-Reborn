@@ -9,6 +9,34 @@ private func releaseTag(_ bundle: Bundle) -> String {
         "mac-v" + (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
 }
 
+private struct LauncherSettings {
+    private let file: URL
+    private var values: [String: Any] = [:]
+
+    init(_ file: URL) throws {
+        self.file = file
+        if let status = try? file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey]) {
+            guard status.isSymbolicLink == false, status.isRegularFile == true, (status.fileSize ?? 0) <= 64 * 1024,
+                  let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+            else { throw CocoaError(.fileReadCorruptFile) }
+            values = json
+        } else {
+            do {
+                _ = try Data(contentsOf: file)
+                throw CocoaError(.fileReadCorruptFile)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile { }
+        }
+    }
+
+    func object(forKey key: String) -> Any? { values[key] }
+    func string(forKey key: String) -> String? { values[key] as? String }
+    func integer(forKey key: String) -> Int { values[key] as? Int ?? 0 }
+    mutating func set(_ value: Any, forKey key: String) { values[key] = value }
+    func save() throws {
+        try JSONSerialization.data(withJSONObject: values, options: [.sortedKeys]).write(to: file, options: .atomic)
+    }
+}
+
 private struct GameOptions {
     static let workerModes = [1, 2, 4, 6, 0]
     static let speeds = ["stock", "lightning", "fast", "balanced", "deliberate", "maximum"]
@@ -23,17 +51,17 @@ private struct GameOptions {
         return width
     }
 
-    static func index(_ key: String, in choices: [String], defaults: UserDefaults) -> Int {
+    static func index(_ key: String, in choices: [String], defaults: LauncherSettings) -> Int {
         choices.firstIndex(of: defaults.string(forKey: key) ?? "") ?? 0
     }
 
-    static func workerIndex(_ defaults: UserDefaults) -> Int {
+    static func workerIndex(_ defaults: LauncherSettings) -> Int {
         if let saved = defaults.object(forKey: "workerMode") as? Int,
            let index = workerModes.firstIndex(of: saved) { return index }
         return defaults.integer(forKey: "workers") == 2 ? 1 : 0
     }
 
-    static func saveWorkerMode(_ mode: Int, defaults: UserDefaults) {
+    static func saveWorkerMode(_ mode: Int, defaults: inout LauncherSettings) {
         defaults.set(mode, forKey: "workerMode")
         // The older launcher understands only 1 and 2, and writes this key on play.
         if mode == 1 || mode == 2 { defaults.set(mode, forKey: "workers") }
@@ -105,10 +133,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var choose = button("Выбрать ZIP…", #selector(chooseArchive))
     private lazy var profiles = button("Локальные профили…", #selector(manageProfiles))
     private lazy var export = button("Экспорт журналов…", #selector(exportLogs))
-    private lazy var update = button("Обновить…", #selector(installUpdate))
-    private lazy var testBuilds = NSButton(checkboxWithTitle: "Получать тестовые сборки", target: self,
-                                          action: #selector(testBuildsChanged))
-    private lazy var rollback = button("Откатить…", #selector(undoUpdate))
+    private lazy var openRoot = button("Открыть папку игры", #selector(openGameFolder))
+    private lazy var dependencies = button("Импорт зависимостей…", #selector(importDependencies))
     private let language = NSPopUpButton(frame: .zero, pullsDown: false)
     private let difficulty = NSPopUpButton(frame: .zero, pullsDown: false)
     private let workers = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -121,42 +147,49 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let windowWidth = NSTextField(string: "1280")
     private let mac = Bundle.main.resourceURL!.appendingPathComponent("mac")
     private let python = Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3")
-    private let root = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
+    private let root = Bundle.main.bundleURL.deletingLastPathComponent().resolvingSymlinksInPath()
+    private var settings: LauncherSettings!
     private let installedTag = releaseTag(.main)
-    private var checkingUpdates = false
     private var child: Process?
-    private var availableUpdate: String?
-    private var updateStatus = ""
     private var ready = false
     private var busy = true
     private var lockFD: Int32 = -1
     private let tiers = ["easy", "normal", "hard", "impossible"]
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        do {
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-        } catch { abortLaunch("Не удалось открыть папку данных. " + error.localizedDescription); return }
-        lockFD = Darwin.open(root.appendingPathComponent("launcher.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
-            abortLaunch("Закройте другой экземпляр лаунчера и повторите запуск."); return
-        }
-        layout()
-        invoke("app/updates.py", updater("init"), showProgress: true) { [weak self] code, output in
+        invoke("prototype.py", ["--root", root.path, "init"], showProgress: true) { [weak self] code, output in
             guard let self else { return }
-            self.ready = self.hasPrepared && code == 0
-            self.finish(code == 0 ? (self.ready ? "Окружение готово." : "Выберите локальный ZIP GWENT Open Beta 0.9.24.3.432.") :
-                            self.errorText(output, fallback: "Не удалось открыть установленное окружение."))
-            if code == 0 {
-                if self.ready { self.checkUpdates() }
-                else { self.findArchive() }
+            guard code == 0 else {
+                self.abortLaunch(self.errorText(output, fallback: "Распакуйте папку GWENT Reborn целиком и откройте приложение из неё."))
+                return
+            }
+            self.lockFD = Darwin.open(self.root.appendingPathComponent("Integrity/Locks/launcher.lock").path,
+                                      O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+            guard self.lockFD >= 0, flock(self.lockFD, LOCK_EX | LOCK_NB) == 0 else {
+                self.abortLaunch("Закройте другой экземпляр лаунчера и повторите запуск."); return
+            }
+            do {
+                self.settings = try LauncherSettings(self.root.appendingPathComponent("Settings/Launcher.json"))
+            } catch {
+                self.abortLaunch("Не удалось прочитать Settings/Launcher.json. " + error.localizedDescription)
+                return
+            }
+            self.layout()
+            self.ready = self.hasPrepared
+            self.finish(self.ready ? "Окружение готово." : "Импортируйте архивы зависимостей и выберите ZIP GWENT.")
+            let previous = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
+            if FileManager.default.fileExists(atPath: previous.path) {
+                let alert = NSAlert()
+                alert.messageText = "Обнаружена прежняя установка"
+                alert.informativeText = "Эта сборка создаёт отдельные профили и настройки в папке приложения."
+                alert.beginSheetModal(for: self.window)
             }
         }
     }
 
     private var hasPrepared: Bool {
-        FileManager.default.fileExists(atPath: root.appendingPathComponent("ready.json").path)
+        FileManager.default.fileExists(atPath: root.appendingPathComponent("Integrity/Prepared/macOS.json").path)
     }
 
     private func abortLaunch(_ message: String) {
@@ -203,7 +236,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowWidth.target = self
         windowWidth.action = #selector(rememberOptions)
         (windowWidth.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
-        let defaults = UserDefaults.standard
+        let defaults = settings!
         language.selectItem(at: defaults.string(forKey: "language") == "en" ? 1 : 0)
         difficulty.selectItem(at: max(0, min(3, defaults.object(forKey: "tier") as? Int ?? 2)))
         workers.selectItem(at: GameOptions.workerIndex(defaults))
@@ -236,10 +269,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             option("Ширина до, px", windowWidth)
         ])
         geometry.spacing = 18
-        testBuilds.state = defaults.bool(forKey: "receiveTestBuilds") ? .on : .off
         let actions = NSStackView(views: [choose, play, profiles])
-        let secondary = NSStackView(views: [export, update, rollback])
-        let body = NSStackView(views: [heading, subtitle, options, timing, geometry, status, progress, actions, secondary, testBuilds])
+        let secondary = NSStackView(views: [openRoot, dependencies, export])
+        let body = NSStackView(views: [heading, subtitle, options, timing, geometry, status, progress, actions, secondary])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 13
@@ -273,14 +305,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func refresh() {
-        choose.isEnabled = !busy && !checkingUpdates && !ready
-        play.isEnabled = !busy && !checkingUpdates && ready
-        testBuilds.isEnabled = !busy && !checkingUpdates
-        profiles.isEnabled = !busy && !checkingUpdates && ready
+        choose.isEnabled = !busy && !ready
+        play.isEnabled = !busy && ready
+        profiles.isEnabled = !busy && ready
         export.isEnabled = !busy
-        update.isEnabled = !busy && !checkingUpdates && availableUpdate != nil
-        update.title = availableUpdate.map { "Обновить до " + String($0.dropFirst(5)) + "…" } ?? "Обновить…"
-        rollback.isEnabled = !busy && !checkingUpdates && FileManager.default.fileExists(atPath: root.appendingPathComponent("update.rollback.json").path)
+        dependencies.isEnabled = !busy
         [language, difficulty, workers, graphics, speed, pace, display].forEach { $0.isEnabled = !busy }
         refreshGeometryControls()
         if busy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
@@ -337,20 +366,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func updater(_ command: String, _ value: String? = nil) -> [String] {
-        ["--root", root.path, "--app", Bundle.main.bundleURL.path, "--tag", installedTag] +
-            (UserDefaults.standard.bool(forKey: "receiveTestBuilds") ? ["--test-builds"] : []) +
-            [command] + (value.map { [$0] } ?? [])
-    }
-
     private func invoke(_ script: String, _ args: [String], showProgress: Bool,
                         completion: @escaping (Int32, String) -> Void) {
         let process = Process()
         process.executableURL = python
-        process.arguments = ["-E", "-s", "-B", mac.appendingPathComponent(script).path] + args
+        process.arguments = ["-E", "-s", "-B", mac.appendingPathComponent(script).path, "--portable"] + args
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
-        env["REBORN_MAC_SUPPORT"] = root.appendingPathComponent("launcher-runtime").path
+        env["REBORN_MAC_SUPPORT"] = mac.appendingPathComponent("support").path
         process.environment = env
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -374,25 +397,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             process.waitUntilExit()
             let output = String(decoding: tail, as: UTF8.self)
             if showProgress && process.terminationStatus != 0 {
-                try? tail.write(to: self.root.appendingPathComponent("launcher.log"), options: .atomic)
+                try? tail.write(to: self.root.appendingPathComponent("Logs/macOS/launcher.log"), options: .atomic)
             }
             DispatchQueue.main.async {
                 if showProgress { self.child = nil }
                 completion(process.terminationStatus, output)
-            }
-        }
-    }
-
-    private func findArchive() {
-        let folder = Bundle.main.bundleURL.deletingLastPathComponent()
-        start("Поиск оригинального архива рядом с приложением…")
-        invoke("prototype.py", ["--root", root.path, "discover", folder.path], showProgress: true) { code, output in
-            let path = (try? JSONSerialization.jsonObject(with: Data(output.utf8), options: .fragmentsAllowed)) as? String
-            if code == 0, let path {
-                self.prepareArchive(URL(fileURLWithPath: path))
-            } else {
-                self.finish("Выберите локальный ZIP GWENT Open Beta 0.9.24.3.432.")
-                self.chooseArchive()
             }
         }
     }
@@ -403,8 +412,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.ready = code == 0 && self.hasPrepared
             self.finish(self.ready ? "Окружение готово. Нажмите «Играть»." :
                 self.errorText(output, fallback: "Не удалось подготовить игру."))
-            if self.ready { self.checkUpdates() }
-            else if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
+            if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
         }
     }
 
@@ -421,9 +429,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func rememberOptions() {
-        let defaults = UserDefaults.standard
+        var defaults = settings!
         defaults.set(difficulty.indexOfSelectedItem, forKey: "tier")
-        GameOptions.saveWorkerMode(GameOptions.workerModes[workers.indexOfSelectedItem], defaults: defaults)
+        GameOptions.saveWorkerMode(GameOptions.workerModes[workers.indexOfSelectedItem], defaults: &defaults)
         defaults.set(graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk", forKey: "graphics")
         defaults.set(language.indexOfSelectedItem == 0 ? "ru" : "en", forKey: "language")
         defaults.set(GameOptions.speeds[speed.indexOfSelectedItem], forKey: "speed")
@@ -434,11 +442,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let width = GameOptions.manualWidth(windowWidth.stringValue) {
             defaults.set(String(width), forKey: "windowWidth")
         }
+        do {
+            try defaults.save()
+            settings = defaults
+        } catch { status.stringValue = "Не удалось сохранить настройки. " + error.localizedDescription }
         refreshGeometryControls()
     }
 
     @objc private func runGame() {
-        guard !busy && !checkingUpdates else { return }
+        guard !busy else { return }
         window.makeFirstResponder(nil)
         rememberOptions()
         let mode = GameOptions.displays[display.indexOfSelectedItem]
@@ -454,7 +466,6 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let count = GameOptions.workerCount(GameOptions.workerModes[workers.indexOfSelectedItem])
         let russian = language.indexOfSelectedItem == 0
         let renderer = graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk"
-        let defaults = UserDefaults.standard
         // Keep the existing Unity startup dimensions for every mode.
         let screen = NSScreen.screens.first ?? window.screen
         let (width, height) = screen.map {
@@ -473,7 +484,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true) { code, output in
             if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
                 self.graphics.selectItem(at: 0)
-                defaults.set("dxvk", forKey: "graphics")
+                self.rememberOptions()
                 self.finish(self.errorText(output, fallback: "Сбой DXMT. Для следующего запуска выбран DXVK."))
             } else {
                 self.finish(code == 0 ? "Игровой сеанс завершён." :
@@ -555,105 +566,57 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.beginSheetModal(for: window) { [weak self] result in
             guard let self, result == .OK, let output = panel.url else { return }
             self.start("Сохранение журналов…")
-            self.invoke("app/updates.py", self.updater("export", output.path), showProgress: true) { code, details in
+            self.invoke("prototype.py", ["--root", self.root.path, "export", output.path], showProgress: true) { code, details in
                 self.finish(code == 0 ? "Журналы сохранены." : self.errorText(details, fallback: "Ошибка экспорта."))
             }
         }
     }
 
-    @objc private func testBuildsChanged() {
-        UserDefaults.standard.set(testBuilds.state == .on, forKey: "receiveTestBuilds")
-        availableUpdate = nil
-        updateStatus = ""
-        checkUpdates()
+    @objc private func openGameFolder() {
+        NSWorkspace.shared.open(root)
     }
 
-    private func checkUpdates() {
-        guard !busy && !checkingUpdates else { return }
-        checkingUpdates = true
-        refresh()
-        invoke("app/updates.py", updater("check"), showProgress: false) { code, output in
-            self.checkingUpdates = false
-            if code == 0, let line = output.split(separator: "\n").first(where: { $0.hasPrefix("REBORN_UPDATE=") }) {
-                let tag = String(line.dropFirst("REBORN_UPDATE=".count))
-                self.availableUpdate = tag.isEmpty ? nil : tag
-                self.updateStatus = tag.isEmpty ? "" : "Доступно обновление " + String(tag.dropFirst(5)) + "."
-            }
-            if !self.busy && !self.updateStatus.isEmpty { self.status.stringValue = self.updateStatus }
-            self.refresh()
-        }
-    }
-
-    private func confirm(_ title: String, text: String, action: @escaping () -> Void) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = text
-        alert.addButton(withTitle: "Продолжить")
-        alert.addButton(withTitle: "Отмена")
-        alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { action() }
-        }
-    }
-
-    @objc private func installUpdate() {
-        guard let tag = availableUpdate, !busy, !checkingUpdates else { return }
-        confirm("Установить " + String(tag.dropFirst(5)) + "?", text: "Обновление будет загружено из GitHub Releases. Профиль и история останутся в папке данных.") {
-            self.updateAction("install", tag)
-        }
-    }
-
-    @objc private func undoUpdate() {
-        confirm("Вернуть предыдущую версию?", text: "Приложение перезапустится с сохранением игровых данных.") {
-            self.updateAction("rollback", nil)
-        }
-    }
-
-    private func updateAction(_ name: String, _ tag: String?) {
-        guard !busy && !checkingUpdates else { return }
-        start("Подготовка обновления…")
-        invoke("app/updates.py", updater(name, tag), showProgress: true) { code, output in
-            guard code == 0 else {
-                self.finish(self.errorText(output, fallback: "Не удалось переключить версию."))
-                return
-            }
-            let appPath = Bundle.main.bundleURL.path
-            // The new instance waits for this process to release its launcher lock.
-            let restart = Process()
-            restart.executableURL = URL(fileURLWithPath: "/bin/sh")
-            restart.arguments = ["-c", "sleep 1; exec /usr/bin/open -n \"$1\"", "reborn-restart", appPath]
-            do {
-                try restart.run()
-                self.busy = false
-                NSApp.terminate(nil)
-            } catch {
-                self.finish("Версия переключена. Закройте приложение и откройте его снова через Finder.")
+    @objc private func importDependencies() {
+        let picker = NSOpenPanel()
+        picker.title = "Выберите архив зависимости или папку с архивами"
+        picker.canChooseFiles = true
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = false
+        picker.beginSheetModal(for: window) { [weak self] result in
+            guard let self, result == .OK, let url = picker.url else { return }
+            self.start("Проверка SHA-256 и импорт зависимостей…")
+            self.invoke("prototype.py", ["--root", self.root.path, "import-dependencies", url.path],
+                        showProgress: true) { code, output in
+                self.finish(code == 0 ? output.trimmingCharacters(in: .whitespacesAndNewlines) :
+                    self.errorText(output, fallback: "Не удалось импортировать зависимости."))
             }
         }
     }
+
 }
 
 if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     print(GameOptions.currentWorkAreas())
 } else if CommandLine.arguments.contains("--reborn-ci-settings") {
-    let suite = "com.chartedkey.gwent-reborn.ci." + UUID().uuidString
-    let before = UserDefaults(suiteName: suite)!
-    defer { before.removePersistentDomain(forName: suite) }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("Launcher.json")
+    var before = try LauncherSettings(file)
     guard GameOptions.workerIndex(before) == 0 else { exit(1) }
     before.set(2, forKey: "workers")
     guard GameOptions.workerIndex(before) == 1 else { exit(1) }
-    GameOptions.saveWorkerMode(0, defaults: before)
+    GameOptions.saveWorkerMode(0, defaults: &before)
     guard before.integer(forKey: "workers") == 2 else { exit(1) }
-    before.set(1, forKey: "workers") // A game was launched after rolling back to 0.1.4.
     before.set("balanced", forKey: "speed")
     before.set("fast", forKey: "pace")
     before.set("maximized", forKey: "display")
     before.set("2560", forKey: "desktop")
     before.set("manual", forKey: "windowSize")
     before.set("1600", forKey: "windowWidth")
-    guard !before.bool(forKey: "receiveTestBuilds") else { exit(1) }
-    before.set(true, forKey: "receiveTestBuilds")
-    let after = UserDefaults(suiteName: suite)!
-    guard after.bool(forKey: "receiveTestBuilds"),
+    try before.save()
+    let after = try LauncherSettings(file)
+    guard
           GameOptions.workerIndex(after) == 4,
           GameOptions.index("speed", in: GameOptions.speeds, defaults: after) == 3,
           GameOptions.index("pace", in: GameOptions.paces, defaults: after) == 1,

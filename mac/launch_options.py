@@ -75,24 +75,24 @@ def replace_bytes(path, data):
         temporary.unlink(missing_ok=True)
 
 
-def path_in(root, name):
+def path_in(root, name, boundary=None):
     path = root / name
-    if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+    if path.is_symlink() or not path.resolve().is_relative_to((boundary or root).resolve()):
         raise ValueError(f"Недопустимый путь модуля ИИ: {name}")
     return path
 
 
-def recover(root):
+def recover(root, transactions=None, boundary=None):
     # A single atomic journal carries the verified original and the alternate
     # hash. Older launchers always get the original DLLs back on rollback.
-    journal = path_in(root, ".reborn-ai-session")
+    journal = path_in(transactions or root, ".reborn-ai-session")
     if not journal.exists():
         return
     record = json.loads(journal.read_text(encoding="ascii"))
     original = bytes.fromhex(record["original"])
     if sha(original) != ORIGINAL:
         raise ValueError("Исходный мод ИИ в журнале не прошёл проверку.")
-    paths = [path_in(root, name) for name in AI_PATHS]
+    paths = [path_in(root, name, boundary) for name in AI_PATHS]
     states = [sha(path.read_bytes()) for path in paths]
     if any(state not in (ORIGINAL, record["patched_sha256"]) for state in states):
         raise ValueError("Файл ИИ изменился во время сеанса.")
@@ -103,8 +103,8 @@ def recover(root):
 
 
 @contextlib.contextmanager
-def patched_ai(root):
-    paths = [path_in(root, name) for name in AI_PATHS]
+def patched_ai(root, transactions=None, boundary=None):
+    paths = [path_in(root, name, boundary) for name in AI_PATHS]
     originals = [path.read_bytes() for path in paths]
     if any(sha(original) != ORIGINAL for original in originals):
         raise ValueError("Установлен неизвестный исходный мод ИИ.")
@@ -112,7 +112,7 @@ def patched_ai(root):
     patched = (RESOURCES / "GwentAI.dll").read_bytes()
     if sha(patched) != bundle["ai_sha256"]:
         raise ValueError("Компонент ИИ не прошёл проверку.")
-    journal = path_in(root, ".reborn-ai-session")
+    journal = path_in(transactions or root, ".reborn-ai-session")
     if journal.exists():
         raise ValueError("Требуется восстановление предыдущего сеанса ИИ.")
     replace_bytes(journal, json.dumps({"original": originals[0].hex(), "patched_sha256": sha(patched)}).encode("ascii"))
@@ -121,4 +121,4 @@ def patched_ai(root):
             replace_bytes(path, patched)
         yield
     finally:
-        recover(root)
+        recover(root, transactions, boundary)

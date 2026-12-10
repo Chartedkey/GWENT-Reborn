@@ -29,6 +29,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import local_profiles
 import overlay
+import portable
 import support
 
 AI = (
@@ -121,7 +122,9 @@ def fetch(url, expected, target, env):
     if target.exists():
         verify(target, expected)
         return
-    pending = target.with_suffix(".part")
+    file, name = tempfile.mkstemp(prefix=".download-", dir=target.parent)
+    os.close(file)
+    pending = Path(name)
     try:
         run(["/usr/bin/curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
              "--connect-timeout", "20", "--max-time", "900", "--output", str(pending), url],
@@ -145,7 +148,7 @@ def launch_env(difficulty="hard"):
     }
 
 
-def component_manifest(root):
+def component_manifest(root, boundary=None):
     paths = [root / name for name in PINNED_COMPONENTS]
     # The game inherits the native plugins and managed gameplay assemblies.
     # Record them as well as shipped D3D replacements and Python server code.
@@ -155,7 +158,7 @@ def component_manifest(root):
                      if path.suffix.lower() in (".dll", ".exe", ".py") and path.is_file())
     manifest = {}
     for path in paths:
-        if not path.resolve().is_relative_to(root):
+        if not path.resolve().is_relative_to(boundary or root):
             raise ValueError(f"Component resolves outside the private workspace: {path.name}")
         manifest[path.relative_to(root).as_posix()] = digest(path)
     return manifest
@@ -175,25 +178,27 @@ def assert_authoritative_components(root):
     card_text.verify_mechanics(root / card_text.DEFINITIONS)
 
 
-def require_ready(root, ready):
+def require_ready(root, ready, boundary=None):
     if not ready.is_file():
         raise ValueError("Prepare the prototype first.")
     assert_authoritative_components(root)
-    if json.loads(ready.read_text()) != component_manifest(root):
+    if json.loads(ready.read_text()) != component_manifest(root, boundary):
         raise ValueError("Prepared component hashes or paths changed. Inspect the private workspace.")
 
 
-def configure_profiles(text):
+def configure_profiles(text, storage=None):
+    profile_root = f"Path({str(storage.path('Profiles'))!r})" if storage else "RUNTIME"
+    history = f"Path({str(storage.path('Profiles/History'))!r})" if storage else 'ROOT / "data" / "human-games"'
     text = overlay.replace_once(text, "            profile = session_profile(RUNTIME, args.username)", f'''
             import runpy
             profiles = runpy.run_path({str(Path(local_profiles.__file__).resolve())!r})
-            profile = profiles["session_profile"](RUNTIME, request, default_username,
+            profile = profiles["session_profile"]({profile_root}, request, default_username,
                                                    os.environ.get("REBORN_CREATE_PROFILE"))
             if "REBORN_CREATE_PROFILE" in os.environ:
                 return'''.lstrip("\n"))
-    text = overlay.replace_once(text, "        session.game_environment(args, env)", '''
+    text = overlay.replace_once(text, "        session.game_environment(args, env)", f'''
         session.game_environment(args, env)
-        games = profiles["match_dir"](ROOT / "data" / "human-games", profile["id"])
+        games = profiles["match_dir"]({history}, profile["id"])
         previous_reports = set(games.glob("*.json"))
         env["GWENT_GAMES_DIR"] = wine_path(games)'''.lstrip("\n"))
     return overlay.replace_once(text, "        session.finish(args)", '''
@@ -202,33 +207,36 @@ def configure_profiles(text):
         session.finish(args)'''.lstrip("\n"))
 
 
-def reports(root):
+def reports(root, storage=None):
     runtime = root / "gwent-ai" / ".runtime"
-    uid = local_profiles.cached(runtime).get("id")
+    uid = local_profiles.cached(storage.path("Profiles") if storage else runtime).get("id")
     if type(uid) is not int or uid <= 0:
         return set()
-    directory = root / "gwent-ai" / "data" / "human-games" / "profiles" / str(uid)
+    directory = (storage.path(f"Profiles/History/ByProfile/{uid}") if storage else
+                 root / "gwent-ai" / "data" / "human-games" / "profiles" / str(uid))
     return set(directory.glob("*.json"))
 
 
 def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
             speed="stock", pace="original", display="windowed", width=1280, height=720, work_areas="",
-            desktop_width=0, client_width=0, create_profile=None):
+            desktop_width=0, client_width=0, create_profile=None, storage=None):
     ai = root / "gwent-ai"
-    log_root = ai / ".runtime/reborn-logs"
+    log_root = storage.path("Logs/macOS/Sessions") if storage else ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
     started = datetime.now().timestamp()
     label = f"{datetime.now().astimezone():%Y%m%d-%H%M%S}-{os.getpid()}-{stage}"
     logs = log_root / label
     logs.mkdir(mode=0o700)
-    env = launch_env(difficulty) | {"REBORN_MAC_RUN_LOGS": str(logs)}
+    env = storage_env(storage, difficulty) | {"REBORN_MAC_RUN_LOGS": str(logs)}
+    fetch_asset = (lambda url, sha, path, env: storage.fetch(fetch, url, sha, path, env)) if storage else fetch
     command = ["/bin/bash", str(ai / "scripts/run-local.sh")]
     transform = None
     if check:
         command += ["--smoke"]
     elif create_profile is not None:
         env["REBORN_CREATE_PROFILE"] = create_profile
-        transform = configure_profiles
+        def transform(source):
+            return configure_profiles(source, storage)
     else:
         env["GWENT_AI_CASUAL"] = "1"
         env.update(launch_options.overrides(speed, pace, display, width, height, work_areas,
@@ -237,8 +245,8 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
         if display != "fullscreen":
             command.append("--windowed")
         def transform(source):
-            return launch_options.configure_game(configure_profiles(source))
-    with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch, env, transform) as env:
+            return launch_options.configure_game(configure_profiles(source, storage))
+    with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch_asset, env, transform, storage) as env:
         print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
         log.write(f"Renderer: {renderer.upper()}\n")
         for args in (["/usr/bin/sw_vers"], ["/usr/sbin/sysctl", "-n", "hw.memsize"]):
@@ -304,25 +312,86 @@ def discover_archive(folder):
     return None
 
 
-def prepare(root, archive, ready):
+def storage_env(storage, difficulty="hard"):
+    env = launch_env(difficulty)
+    if storage:
+        home = str(storage.path("Runtime/macOS/Home"))
+        env.update(HOME=home, REBORN_MAC_HOME=home, TMPDIR=str(storage.path("Cache/Sessions")),
+                   REBORN_DXVK_WINE=str(storage.path("Runtime/macOS/Renderers/DXVK/wine-macos")),
+                   REBORN_DXVK_LIBS=str(storage.path("Runtime/macOS/Renderers/DXVK/dxvk-macos")))
+    return env
+
+
+def stage_portable(storage, archive, env, support_archive):
+    staging = storage.path("Cache/Staging/prepare")
+    marker = storage.path("Integrity/Imports/macOS-staging")
+    if not marker.exists():
+        if storage.ai.exists() or storage.client.exists():
+            raise ValueError("An existing game or runtime needs inspection before a new import.")
+        if staging.exists():
+            shutil.rmtree(staging)
+        staging.mkdir(mode=0o700)
+        downloads = storage.path("Cache/Downloads")
+        release, unity = downloads / "gwent-ai-v0.5.0.zip", downloads / "UnityPlayerP.dll"
+        storage.fetch(fetch, *AI, release, env)
+        storage.fetch(fetch, *UNITY, unity, env)
+        print("Распаковка проверенного оригинального архива…", flush=True)
+        safe_extract(release, staging, "gwent-ai")
+        safe_extract(archive, staging / "client")
+        work = staging / "client"
+        verify(work / "Gwent.exe", GAME)
+        verify(work / "UnityPlayer.dll", ORIGINAL_UNITY)
+        shutil.copyfile(unity, work / "UnityPlayer.dll")
+        ai = staging / "gwent-ai"
+        overlay.apply(ai)
+        overlay.portable_scripts(ai)
+        support.install(support_archive, ai, staging / "support")
+        marker.parent.mkdir(mode=0o700, exist_ok=True)
+        storage.write_json(marker, {"archive": ARCHIVE})
+    if json.loads(marker.read_text()) != {"archive": ARCHIVE}:
+        raise ValueError("Invalid preparation transaction.")
+    for name, destination in (("gwent-ai", storage.ai), ("client", storage.client)):
+        source = storage.path(f"Cache/Staging/prepare/{name}")
+        if source.exists() and not destination.exists():
+            source.rename(destination)
+        elif source.exists() or not destination.is_dir():
+            raise ValueError("Incomplete preparation; inspect the installation logs.")
+    storage.bind(create=True)
+    imported = storage.path("Integrity/Imports/macOS-client.json")
+    storage.write_json(imported, {"archive": ARCHIVE})
+    marker.unlink()
+    if staging.exists():
+        shutil.rmtree(staging)
+
+
+def prepare(root, archive, ready, storage=None):
+    transactions = storage.transactions if storage else None
+    boundary = storage.root if storage else None
+    if storage:
+        selected = storage.path(f"Original/Archives/{portable.ARCHIVE_NAME}")
+        storage.persist(archive, selected, ARCHIVE, ARCHIVE_SIZE)
+        archive = selected
+        storage.verify(archive, ARCHIVE, ARCHIVE_SIZE)
     if ready.exists():
-        card_text.recover(root)
-        require_ready(root, ready)
+        card_text.recover(root, transactions)
+        require_ready(root, ready, boundary)
         verify(archive, ARCHIVE)
         print("The original archive and prepared installation are already verified.")
         return
     verify(archive, ARCHIVE)
-    env = launch_env()
-    imported = root / "launcher-client-imported"
-    if imported.is_file() or ((root / "gwent-ai").is_dir() and (root / "client").is_dir()):
+    env = storage_env(storage)
+    imported = storage.path("Integrity/Imports/macOS-client.json") if storage else root / "launcher-client-imported"
+    support_archive = Path(os.environ.get("REBORN_MAC_SUPPORT", Path(__file__).with_name("support"))) / "runtime.tar.xz"
+    if imported.is_file() or (not storage and (root / "gwent-ai").is_dir() and (root / "client").is_dir()):
         verify(root / "client/Gwent.exe", GAME)
         verify(root / "client/UnityPlayer.dll", UNITY[1])
         print("Продолжается подготовка уже импортированной копии…", flush=True)
+    elif storage:
+        stage_portable(storage, archive, env, support_archive)
     else:
         for name in ("gwent-ai", "client"):
             if (root / name).exists():
                 raise ValueError("Incomplete preparation. Preserve its logs and use a new REBORN_MAC_ROOT.")
-        support_archive = Path(os.environ.get("REBORN_MAC_SUPPORT", Path(__file__).with_name("support"))) / "runtime.tar.xz"
         if not support_archive.is_file():
             raise ValueError("Use the Mac 0A-2 CI artifact containing mac/support/runtime.tar.xz.")
         cache = root / "downloads"
@@ -347,19 +416,27 @@ def prepare(root, archive, ready):
         imported.touch()
     ai = root / "gwent-ai"
     print("Preparing the upstream macOS runtime…", flush=True)
-    with (root / "prepare.log").open("w") as log:
+    if storage:
+        storage.bind()
+        storage.seed_downloads()
+    prepare_log = storage.path("Logs/macOS/prepare.log") if storage else root / "prepare.log"
+    with prepare_log.open("w") as log:
         print(f"Setup log: {log.name}", flush=True)
         result = subprocess.run(["/bin/bash", "scripts/setup.sh", "--play", "--prebuilt"],
                                 cwd=ai, env=env, stdout=log, stderr=subprocess.STDOUT)
         if result.returncode:
-            detail = failure_detail([root / "prepare.log"])
+            detail = failure_detail([prepare_log])
             raise ValueError(detail or f"Подготовка завершилась с кодом {result.returncode}. См. prepare.log.")
     assert_authoritative_components(root)
-    session(root, True, 1, "prepare-check")
-    pending = ready.with_suffix(".part")
-    pending.write_text(json.dumps(component_manifest(root), indent=2, sort_keys=True) + "\n")
-    pending.replace(ready)
-    imported.unlink(missing_ok=True)
+    session(root, True, 1, "prepare-check", storage=storage)
+    if storage:
+        storage.import_dependencies(storage.path("Cache/Downloads"))
+        storage.write_json(ready, component_manifest(root, boundary))
+    else:
+        pending = ready.with_suffix(".part")
+        pending.write_text(json.dumps(component_manifest(root), indent=2, sort_keys=True) + "\n")
+        pending.replace(ready)
+        imported.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager
@@ -375,9 +452,13 @@ def exclusive(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--portable", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("prepare").add_argument("archive", type=Path)
     commands.add_parser("check")
+    commands.add_parser("init")
+    commands.add_parser("import-dependencies").add_argument("source", type=Path)
+    commands.add_parser("export").add_argument("output", type=Path)
     profile_tools = commands.add_parser("profiles")
     profile_tools.add_argument("--select", type=int)
     commands.add_parser("profile-create").add_argument("username")
@@ -400,47 +481,65 @@ def main():
     args = parser.parse_args()
     if platform.system() != "Darwin" or os.geteuid() == 0:
         parser.error("Use run.command on macOS as a regular user.")
-    if args.action == "discover":
-        try:
-            candidate = discover_archive(args.folder.resolve())
-        except OSError:
-            candidate = None
-        print(json.dumps(str(candidate) if candidate else None), flush=True)
-        return
-    if args.action not in ("profiles", "profile-create") and subprocess.run(
-        ["/usr/bin/arch", "-x86_64", "/usr/bin/true"], capture_output=True
-    ).returncode:
-        parser.exit(1, "REBORN_ROSETTA\n")
-    root = args.root.resolve(strict=True)
-    ready = root / "ready.json"
     try:
-        with exclusive(root):
-            runtime = root / "gwent-ai" / ".runtime"
+        storage = portable.Storage(args.root) if args.portable else None
+        if args.action in ("init", "import-dependencies", "export"):
+            if not storage:
+                raise ValueError("This operation requires a Storage C.1 installation.")
+            if args.action == "init":
+                run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
+                     str(storage.path("GWENT Reborn.app"))], cwd=storage.root, env=launch_env())
+                storage.initialize()
+            else:
+                with storage.exclusive():
+                    if args.action == "import-dependencies":
+                        print(f"Проверено и сохранено архивов: {storage.import_dependencies(args.source)}")
+                    else:
+                        storage.diagnostic(args.output)
+            return
+        if args.action == "discover":
+            candidate = storage.path(f"Original/Archives/{portable.ARCHIVE_NAME}") if storage else None
+            if candidate is None or not candidate.is_file():
+                candidate = discover_archive(args.folder.resolve())
+            print(json.dumps(str(candidate) if candidate else None), flush=True)
+            return
+        if args.action not in ("profiles", "profile-create") and subprocess.run(
+            ["/usr/bin/arch", "-x86_64", "/usr/bin/true"], capture_output=True
+        ).returncode:
+            parser.exit(1, "REBORN_ROSETTA\n")
+        root = storage.work if storage else args.root.resolve(strict=True)
+        ready = storage.ready if storage else root / "ready.json"
+        transactions = storage.transactions if storage else None
+        boundary = storage.root if storage else None
+        with (storage.exclusive() if storage else exclusive(root)):
+            if storage and ready.exists():
+                storage.bind()
+            runtime = storage.path("Profiles") if storage else root / "gwent-ai" / ".runtime"
             if args.action == "profiles":
                 if args.select is not None:
                     local_profiles.select(runtime, args.select)
                 print(json.dumps(local_profiles.catalog(runtime), ensure_ascii=True))
                 return
-            launch_options.recover(root)
+            launch_options.recover(root, transactions, boundary)
             if args.action == "prepare":
-                prepare(root, args.archive.resolve(strict=True), ready)
+                prepare(root, args.archive.absolute(), ready, storage)
             else:
-                card_text.recover(root)
-                require_ready(root, ready)
+                card_text.recover(root, transactions)
+                require_ready(root, ready, boundary)
                 renderer = args.renderer if args.action == "play" else "dxvk"
                 if args.action == "profile-create":
-                    session(root, False, 0, "profile-create", create_profile=args.username)
+                    session(root, False, 0, "profile-create", create_profile=args.username, storage=storage)
                     return
-                session(root, True, 1, "check", renderer=renderer)
+                session(root, True, 1, "check", renderer=renderer, storage=storage)
                 if args.action == "play":
-                    before = reports(root)
-                    with launch_options.patched_ai(root), (
-                        card_text.localized(root) if args.ru else contextlib.nullcontext()
+                    before = reports(root, storage)
+                    with launch_options.patched_ai(root, transactions, boundary), (
+                        card_text.localized(root, transactions) if args.ru else contextlib.nullcontext()
                     ):
                         session(root, False, args.workers, "practice", args.difficulty, renderer,
                                 args.speed, args.pace, args.display, args.width, args.height, args.work_areas,
-                                args.desktop_width, args.window_client_width)
-                    added = len(reports(root) - before)
+                                args.desktop_width, args.window_client_width, storage=storage)
+                    added = len(reports(root, storage) - before)
                     print(f"New match reports: {added}. Local history is grouped by profile ID.")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         parser.exit(1, f"Mac 0A-2: {exc}\n")

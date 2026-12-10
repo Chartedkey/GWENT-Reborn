@@ -14,11 +14,21 @@ trap 'rm -rf "$work"' EXIT
 app="$work/GWENT Reborn.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources/mac/app"
-for file in prototype.py overlay.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py launch_options.py THIRD-PARTY-NOTICES.md; do
+for file in portable.py dependency-registry.json prototype.py overlay.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py launch_options.py THIRD-PARTY-NOTICES.md; do
   cp "$root/mac/$file" "$resources/mac/"
 done
-cp "$root/mac/app/updates.py" "$resources/mac/app/"
-cp "$root/tools/local_profiles.py" "$resources/mac/"
+python3 -B - "$root/tools/local_profiles.py" "$resources/mac/local_profiles.py" <<'PY_PROFILES'
+from pathlib import Path
+import sys
+source, target = map(Path, sys.argv[1:])
+text = source.read_text()
+for old, new in (('runtime / "server-data"', 'runtime / "ServerData"'),
+                 (' / "profiles" / str(uid)', ' / "ByProfile" / str(uid)')):
+    if old not in text:
+        raise ValueError(f"Unexpected profile path: {old}")
+    text = text.replace(old, new)
+target.write_text(text)
+PY_PROFILES
 mkdir -p "$resources/mac/session-assets"
 cp "$session_assets/GwentAI.dll" "$session_assets/RebornWindow.exe" "$resources/mac/session-assets/"
 python3 -B - "$resources/mac/session-assets" <<'PYTHON'
@@ -68,48 +78,23 @@ test "$(/usr/bin/lipo -archs "$rosetta/MacOS/Rosetta Check")" = x86_64
 xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 -O "$root/mac/app/main.swift" -o "$app/Contents/MacOS/GWENT Reborn"
 [[ "$(/usr/bin/lipo -archs "$app/Contents/MacOS/GWENT Reborn")" == arm64 ]]
 [[ "$(/usr/bin/lipo -archs "$resources/python/bin/python3")" == arm64 ]]
+mkdir -p "$resources/mac/support"
+(
+  cd "$native_support"
+  shasum -a 256 -c runtime.tar.xz.sha256
+)
+cp "$native_support/runtime.tar.xz" "$native_support/runtime.tar.xz.sha256" "$resources/mac/support/"
+if [[ -d "$native_support/notices" ]]; then /usr/bin/ditto "$native_support/notices" "$resources/mac/support/notices"; fi
 /usr/bin/codesign --force --deep --sign - "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
 test "$("$app/Contents/MacOS/GWENT Reborn" --reborn-ci-smoke)" = com.chartedkey.gwent-reborn
 test "$("$app/Contents/MacOS/GWENT Reborn" --reborn-ci-version)" = "macOS · $version"
 "$app/Contents/MacOS/GWENT Reborn" --reborn-ci-settings
-"$resources/python/bin/python3" -E -s -B "$resources/mac/app/updates.py" --help >/dev/null
-/usr/bin/ditto -c -k --norsrc --keepParent "$app" "$output/GWENT-Reborn-macOS-arm64-app.zip"
-(
-  cd "$native_support"
-  shasum -a 256 -c runtime.tar.xz.sha256
-  /usr/bin/zip -0 "$output/GWENT-Reborn-macOS-runtime-arm64.zip" runtime.tar.xz runtime.tar.xz.sha256
-)
-mkdir -p "$resources/mac/support"
-cp "$native_support/runtime.tar.xz" "$native_support/runtime.tar.xz.sha256" "$resources/mac/support/"
-if [[ -d "$native_support/notices" ]]; then /usr/bin/ditto "$native_support/notices" "$resources/mac/support/notices"; fi
-/usr/bin/codesign --force --deep --sign - "$app"
-/usr/bin/codesign --verify --deep --strict "$app"
-(
-  cd "$output"
-  python3 -B - "$version" "$native_support" <<'PY'
-import hashlib, json, pathlib, sys
-def sha(name):
-    with open(name, "rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-manifest = {
-    "schema": 1, "platform": "macos-arm64", "min_macos": "15.0", "tag": "mac-v" + sys.argv[1],
-    "client_sha256": "145cb314466fae0c8db0347875d2468f20d8281c3cee0fcdbe32758aee1235ff",
-    "launcher_sha256": sha("GWENT-Reborn-macOS-arm64-app.zip"),
-    "runtime_asset_sha256": sha("GWENT-Reborn-macOS-runtime-arm64.zip"),
-    "runtime_sha256": sha(pathlib.Path(sys.argv[2]) / "runtime.tar.xz"),
-}
-pathlib.Path("GWENT-Reborn-macOS-update.json").write_text(json.dumps(manifest, indent=2) + "\n")
-PY
-  shasum -a 256 -- *.zip GWENT-Reborn-macOS-update.json > SHA256SUMS
-)
 
 install="$output/install/GWENT Reborn"
-mkdir -p "$install"
+mkdir -p "$install/Core/macOS"
 /usr/bin/ditto "$app" "$install/GWENT Reborn.app"
-for name in GWENT-Reborn-macOS-update.json GWENT-Reborn-macOS-arm64-app.zip GWENT-Reborn-macOS-runtime-arm64.zip SHA256SUMS; do
-  cp "$output/$name" "$install/"
-done
-
-/usr/bin/ditto -c -k --norsrc --keepParent "$install" "$output/GWENT-Reborn-macOS-$version.zip"
-shasum -a 256 "$output/GWENT-Reborn-macOS-$version.zip"
+printf '%s\n' '{"layout":1,"platform":"macos-arm64"}' > "$install/Core/macOS/layout.json"
+zip="$output/GWENT-Reborn-macOS-Storage-C1-arm64.zip"
+/usr/bin/ditto -c -k --norsrc --keepParent "$install" "$zip"
+(cd "$output"; shasum -a 256 "$(basename "$zip")" > "$(basename "$zip").sha256")

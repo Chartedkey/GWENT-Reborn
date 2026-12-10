@@ -181,10 +181,11 @@ def wine_library_environment(wine):
     }
 
 
-def prepare_dxmt(ai, fetch, env):
+def prepare_dxmt(ai, fetch, env, storage=None):
     local = ai / ".local"
-    destination = local / "wine-dxmt-0.81-10.0_8"
-    cache = local / "downloads"
+    destination = (storage.path("Runtime/macOS/Renderers/DXMT/wine-dxmt-0.81-10.0_8") if storage
+                   else local / "wine-dxmt-0.81-10.0_8")
+    cache = storage.path("Cache/Downloads") if storage else local / "downloads"
     if destination.exists():
         verify_tree(destination)
         prepare_frameworks(destination, cache, fetch, env)
@@ -196,7 +197,7 @@ def prepare_dxmt(ai, fetch, env):
     fetch(*WINE, wine_archive, env)
     fetch(*DXMT, dxmt_archive, env)
     print("DXMT. Проверка и подготовка отдельного окружения Wine…", flush=True)
-    with tempfile.TemporaryDirectory(prefix=".dxmt-stage-", dir=local) as work:
+    with tempfile.TemporaryDirectory(prefix=".dxmt-stage-", dir=destination.parent) as work:
         staging = Path(work).resolve()
         extract_wine(wine_archive, staging)
         wine = staging / "wswine.bundle"
@@ -282,7 +283,7 @@ def capture_unity_log(ai, renderer, logs, started):
         break
 
 @contextlib.contextmanager
-def session_environment(ai, renderer, fetch, env, transform=None):
+def session_environment(ai, renderer, fetch, env, transform=None, storage=None):
     if renderer not in ("dxvk", "dxmt"):
         raise ValueError("Неизвестный графический слой.")
     if renderer == "dxvk" and transform is None:
@@ -291,7 +292,7 @@ def session_environment(ai, renderer, fetch, env, transform=None):
     scripts = ai / "scripts"
     source = (scripts / "local_session.py").read_text(encoding="utf-8")
     if renderer == "dxmt":
-        wine = prepare_dxmt(ai, fetch, env)
+        wine = prepare_dxmt(ai, fetch, env, storage)
         source = "REBORN_DXMT_LIBRARIES = " + repr(wine_library_environment(wine)) + "\n" + dxmt_session(source)
         env = env | {"GWENT_WINE_ROOT": str(wine), "GWENT_WINE_DEBUG": "+loaddll"}
     if transform is not None:

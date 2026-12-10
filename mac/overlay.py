@@ -68,6 +68,38 @@ def configure_launcher(text):
     exec sandbox-exec -D RUNTIME=''')
 
 
+def configure_portable_launcher(text):
+    return replace_once(text, '-D GAMES="$ROOT/data/human-games"',
+                        '-D GAMES="$(cd "$ROOT/data/human-games" && pwd -P)" '
+                        '-D REBORN_LOGS="$REBORN_MAC_RUN_LOGS" '
+                        '-D REBORN_HOME="$REBORN_MAC_HOME" -D REBORN_TEMP="$TMPDIR"')
+
+
+def configure_portable_sandbox(text):
+    return replace_once(text, '(subpath (param "GAMES"))',
+                        '(subpath (param "GAMES"))\n  (subpath (param "REBORN_LOGS"))'
+                        '\n  (subpath (param "REBORN_HOME"))\n  (subpath (param "REBORN_TEMP"))')
+
+
+def configure_portable_setup(text):
+    # The upstream checks and extraction are unchanged. Install to physical
+    # renderer paths so mv never overwrites a compatibility link.
+    for folder, variable in (("wine-macos", "REBORN_DXVK_WINE"), ("dxvk-macos", "REBORN_DXVK_LIBS")):
+        text = text.replace(f'"$LOCAL/{folder}"', f'"${variable}"')
+        text = text.replace(f'"$LOCAL/{folder}/', f'"${variable}/')
+    return text
+
+
+def portable_scripts(ai):
+    for name, transform in (
+        ("scripts/setup.sh", configure_portable_setup),
+        ("scripts/run-local.sh", configure_portable_launcher),
+        ("platform/macos/session.sb", configure_portable_sandbox),
+    ):
+        path = ai / name
+        path.write_text(transform(path.read_text(encoding="utf-8")), encoding="utf-8")
+
+
 def configure_prepare(text):
     start = text.index("if not (runtime / 'certs/fake.key').exists():")
     # Preserve the following server initialisation. Use the same exact-name,
