@@ -1,0 +1,92 @@
+name: Verify published Storage B.2 updates
+on:
+  push:
+    branches: [ops/publish-windows-storage-b2]
+    paths: ['.github/workflows/verify-published-storage-b2.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 2751d6e9730cdfe990c20b02452ec3688b0e2c8b
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Run both release checkers and install the live component update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+          $scratch = Join-Path $env:RUNNER_TEMP 'Storage B2 online'
+          $old = Join-Path $scratch 'old'
+          $new = Join-Path $scratch 'new'
+          New-Item -ItemType Directory -Force $old, $new | Out-Null
+          git archive --output="$scratch/old.zip" 26a89f73d640356f956edcecf9db9d03771e1e90 windows/Core
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy version source is missing.' }
+          Expand-Archive -LiteralPath "$scratch/old.zip" -DestinationPath $old
+          $old = Join-Path $old 'windows/Core'
+          Copy-Item windows/Core/*.cs, windows/Core/Core.csproj $new
+          foreach ($dir in @($old, $new)) {
+            $project = Join-Path $dir Core.csproj
+            (Get-Content -Raw -LiteralPath $project).Replace('<TargetFramework>', '<OutputType>Exe</OutputType><TargetFramework>') |
+              Set-Content -LiteralPath $project
+          }
+          @'
+          using Reborn;
+          using var timer = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+          var selected = await ReleaseUpdates.CheckAsync(ReleaseVersion.Parse("0.3.3-test.2"), true, timer.Token);
+          if (selected is not null) throw new Exception($"Legacy updater offered {selected.Tag}");
+          Console.WriteLine("PASS: live original test.2 updater rejects both Storage B.2 releases.");
+          '@ | Set-Content -LiteralPath "$old/ReleaseProbe.cs"
+          @'
+          using Reborn;
+          using var timer = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+          var before = ReleaseVersion.Parse("0.3.3-test.3");
+          var after = ReleaseVersion.Parse("0.3.3-test.4");
+          var selected = await ReleaseUpdates.CheckAsync(before, true, timer.Token, portable: true);
+          if (selected?.Version != after) throw new Exception($"Expected test.4, received {selected?.Tag ?? "none"}");
+          if (await ReleaseUpdates.CheckAsync(before, false, timer.Token, portable: true) is not null)
+              throw new Exception("Test release was discovered without opting in.");
+          Console.WriteLine("PASS: live test.3 updater sees test.4 through GitHub Releases after opt-in only.");
+          if (args.Length == 0) return;
+          var storage = new PortableStorage(args[0]);
+          storage.Initialize();
+          var versions = new PortableVersions(storage);
+          versions.VerifyActive(storage.PathFor("Core/Windows/0.3.3-test.3"), before);
+          string[] paths = ["Original/Archives/input", "Dependencies/Archives/dependency", "Profiles/ServerData/progress",
+              "Settings/Launcher.json", "Game/client-fixture", "Runtime/runtime-fixture"];
+          foreach (var path in paths) File.WriteAllText(storage.PathFor(path), path);
+          await versions.InstallAsync(selected, before, timer.Token);
+          versions.VerifyActive(storage.PathFor("Core/Windows/0.3.3-test.4"), after);
+          var downloads = Directory.GetFiles(storage.PathFor("Updates/Packages"))
+              .Select(path => Path.GetFileName(path)[65..]).Order().ToArray();
+          if (!downloads.SequenceEqual(new[]{"REBORN-STORAGE-UPDATE.json", "component-launcher.zip"}))
+              throw new Exception($"Unexpected downloads: {string.Join(", ", downloads)}");
+          versions.Rollback(after);
+          versions.VerifyActive(storage.PathFor("Core/Windows/0.3.3-test.3"), before);
+          if (paths.Any(path => File.ReadAllText(storage.PathFor(path)) != path))
+              throw new Exception("The update or rollback modified portable state.");
+          Console.WriteLine("PASS: live download used only the manifest and launcher component, and rollback preserved all fixture data.");
+          '@ | Set-Content -LiteralPath "$new/ReleaseProbe.cs"
+          dotnet run --project "$old/Core.csproj"
+          if ($LASTEXITCODE -ne 0) { throw 'The original update checker failed.' }
+          gh release download v0.3.3-test.3 --pattern GWENT-Reborn-Storage-B2-Windows-x64.zip --dir $scratch
+          if ($LASTEXITCODE -ne 0) { throw 'The public installer download failed.' }
+          $zip = Join-Path $scratch 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne 'e39846fe4e7745faab83ad585f7b045e3b57f8845cb5511ee4929a1a4dffbd22') {
+            throw 'The installer SHA-256 disagrees with the approved CI build.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $scratch
+          dotnet run --project "$new/Core.csproj" -- (Join-Path $scratch 'GWENT Reborn')
+          if ($LASTEXITCODE -ne 0) { throw 'The live portable update or rollback failed.' }
