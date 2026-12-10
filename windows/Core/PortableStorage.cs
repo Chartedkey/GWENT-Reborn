@@ -52,7 +52,7 @@ public sealed class PortableStorage
         return path;
     }
 
-    public void Initialize(string? packageRegistry = null)
+    public void Initialize(string? packageRegistry = null, bool preserveRegistry = false)
     {
         foreach (var directory in Directories)
             Directory.CreateDirectory(PathFor(directory));
@@ -60,7 +60,7 @@ public sealed class PortableStorage
         if (packageRegistry is not null)
         {
             var reference = PathFor("Dependencies/Registry/registry.json");
-            if (!File.Exists(reference) || UnityPatch.Digest(reference) != UnityPatch.Digest(packageRegistry))
+            if (!File.Exists(reference) || (!preserveRegistry && UnityPatch.Digest(reference) != UnityPatch.Digest(packageRegistry)))
             {
                 var copy = PathFor("Dependencies/Registry/registry.json.tmp");
                 try

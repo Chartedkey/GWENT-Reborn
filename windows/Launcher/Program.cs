@@ -29,9 +29,9 @@ internal static class Program
                 throw new InvalidDataException("Extract this test build outside the previous GWENT-Reborn folder.");
             var b2 = File.Exists(Path.Combine(package, "REBORN-STORAGE-LAYOUT"));
             var versions = new PortableVersions(storage);
+            using var launcher = storage.AcquireLauncher();
             if (b2 && args is ["--storage-recover"])
             {
-                using var recoveryLauncher = storage.AcquireLauncher();
                 versions.Recover(LauncherForm.Installed);
                 return 0;
             }
@@ -39,7 +39,7 @@ internal static class Program
             else PackageIntegrity.Verify(package);
             if (args is ["--verify-release-version", var expected])
                 return LauncherForm.Installed.ToString() == expected ? 0 : 1;
-            storage.Initialize(Path.Combine(AppContext.BaseDirectory, PortableStorage.RegistryName));
+            storage.Initialize(Path.Combine(AppContext.BaseDirectory, PortableStorage.RegistryName), preserveRegistry: b2);
 
             if (args is ["--tls-self-test"] or ["--standard-user-self-test"])
             {
@@ -54,7 +54,6 @@ internal static class Program
                 return 0;
             }
 
-            using var launcher = storage.AcquireLauncher();
             ApplicationConfiguration.Initialize();
             if (args is ["--settings-self-test", var screenshot])
             {

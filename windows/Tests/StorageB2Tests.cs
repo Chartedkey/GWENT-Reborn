@@ -50,7 +50,7 @@ internal static class StorageB2Tests
         File.WriteAllText(selected, "../outside\n" + new string('0',64) + "\n");
         await Probe(storage, 2, "--verify-release-version", b.ToString());
         File.WriteAllText(selected, validPointer.Replace(validDigest, new string('0',64)));
-        await Probe(storage, 1, "--verify-release-version", b.ToString());
+        await Probe(storage, 2, "--verify-release-version", b.ToString());
         await Probe(storage, 0, "--storage-recover");
         await Probe(storage, 0, "--verify-release-version", a.ToString());
 

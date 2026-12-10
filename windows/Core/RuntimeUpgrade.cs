@@ -40,6 +40,22 @@ internal static class RuntimeUpgrade
         }
     }
 
+    internal static bool CheckPortableCompatibility(string previousManifest, string candidateManifest)
+    {
+        var before = RuntimeDigests(previousManifest);
+        var after = RuntimeDigests(candidateManifest);
+        if (!before.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(after.Keys))
+            throw new InvalidDataException("This update changes the prepared runtime inventory.");
+        var changes = after.Where(file => before[file.Key] != file.Value).Select(file => file.Key).ToArray();
+        if (changes.Any(name => !CompatibleFiles.Contains(name)))
+            throw new InvalidDataException("This update requires a different prepared runtime.");
+        return changes.Length == 0;
+
+        static Dictionary<string, string> RuntimeDigests(string manifest) => File.ReadLines(manifest)
+            .Where(line => line[66..].StartsWith("runtime/", StringComparison.Ordinal))
+            .ToDictionary(line => line[66..], line => line[..64], StringComparer.OrdinalIgnoreCase);
+    }
+
     internal static void Apply(string root, string receipt, string package, bool verifyPackage = true, bool repairDamaged = true,
         PortableStorage? storage = null)
     {

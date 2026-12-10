@@ -131,7 +131,7 @@ public sealed class ReleaseUpdates
         name[..^4].All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
     public static async Task<string> DownloadAsync(Release release, string versions, CancellationToken token,
-        string? existing = null, IProgress<Progress>? progress = null)
+        string? existing = null, IProgress<Progress>? progress = null, string? packages = null)
     {
         Directory.CreateDirectory(versions);
         RejectReparsePoint(Path.GetDirectoryName(Path.GetFullPath(versions))!);
@@ -161,17 +161,14 @@ public sealed class ReleaseUpdates
                 try
                 {
                     if (manifest.Size > 4 * 1024 * 1024) throw new InvalidDataException("Component manifest too large.");
-                    var path = Path.Combine(stage, release.ComponentManifest);
-                    await DownloadAsset(client, manifest, path, token, progress).ConfigureAwait(false);
+                    var path = await Fetch(release.ComponentManifest, manifest).ConfigureAwait(false);
                     var plan = ParseComponents(await File.ReadAllBytesAsync(path, token).ConfigureAwait(false));
                     if (plan.Version != release.Version.ToString()) throw new InvalidDataException("Release and component versions disagree.");
                     await AssembleComponents(plan, existing, contents, async name =>
                     {
                         if (!release.Assets.TryGetValue(name, out var file))
                             throw new InvalidDataException($"Release component missing: {name}");
-                        var output = Path.Combine(stage, name);
-                        await DownloadAsset(client, file, output, token, progress).ConfigureAwait(false);
-                        return output;
+                        return await Fetch(name, file).ConfigureAwait(false);
                     }, token).ConfigureAwait(false);
                     return Commit();
                 }
@@ -180,12 +177,34 @@ public sealed class ReleaseUpdates
                     if (Directory.Exists(contents)) Directory.Delete(contents, recursive: true);
                 }
             }
-            var zip = Path.Combine(stage, release.FullAsset);
             var full = release.Assets[release.FullAsset];
-            await DownloadAsset(client, full, zip, token, progress).ConfigureAwait(false);
+            var zip = await Fetch(release.FullAsset, full).ConfigureAwait(false);
             progress?.Report(new("install",0,0));
             await ExtractAsync(zip, contents, full.Digest, token).ConfigureAwait(false);
             return Commit();
+
+            async Task<string> Fetch(string name, AssetInfo asset)
+            {
+                var temporary = Path.Combine(stage, name);
+                if (packages is null)
+                {
+                    await DownloadAsset(client, asset, temporary, token, progress).ConfigureAwait(false);
+                    return temporary;
+                }
+
+                RejectReparsePoint(packages);
+                var saved = ClientStore.SafePath(packages, asset.Digest.ToLowerInvariant() + "-" + name);
+                if (File.Exists(saved))
+                {
+                    RejectReparsePoint(saved);
+                    if (new FileInfo(saved).Length == asset.Size &&
+                        UnityPatch.Digest(saved).Equals(asset.Digest, StringComparison.OrdinalIgnoreCase))
+                        return saved;
+                }
+                await DownloadAsset(client, asset, temporary, token, progress).ConfigureAwait(false);
+                File.Move(temporary, saved, overwrite: true);
+                return saved;
+            }
 
             string Commit()
             {

@@ -396,14 +396,15 @@ try
 
     var sha = new string('a', 64);
     byte[] Metadata(bool immutable = true, string owner = "Chartedkey", string? digest = null,
-        string tag = "v0.2.0", bool prerelease = false, bool draft = false) =>
+        string tag = "v0.2.0", bool prerelease = false, bool draft = false,
+        string asset = "GWENT-Reborn-Windows-x64.zip") =>
         System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
             draft, prerelease, immutable, tag_name = tag, body = "Test release notes",
             html_url = $"https://github.com/{owner}/GWENT-Reborn/releases/tag/{tag}",
             assets = new[] { new {
-                name = "GWENT-Reborn-Windows-x64.zip", digest = digest ?? ("sha256:" + sha), size = 100L,
-                browser_download_url = $"https://github.com/Chartedkey/GWENT-Reborn/releases/download/{tag}/GWENT-Reborn-Windows-x64.zip"
+                name = asset, digest = digest ?? ("sha256:" + sha), size = 100L,
+                browser_download_url = $"https://github.com/Chartedkey/GWENT-Reborn/releases/download/{tag}/{asset}"
             } }
         });
     var release = ReleaseUpdates.Parse(Metadata(), ReleaseVersion.Parse("0.1.0"));
@@ -437,6 +438,18 @@ try
         "reject incorrect prerelease metadata, suffixes and platform");
     Expect<InvalidDataException>(() => ReleaseUpdates.Parse(
         Metadata(immutable: false, tag: "v0.3.3-test.2", prerelease: true), runningTest, true));
+    const string portableAsset = "GWENT-Reborn-Storage-Windows-x64.zip";
+    var portableTest = Metadata(tag: "v0.3.3-test.4", prerelease: true, asset: portableAsset);
+    var portableRunning = ReleaseVersion.Parse("0.3.3-test.3");
+    Require(ReleaseUpdates.Parse(portableTest, portableRunning, true, portable: true)?.Portable == true &&
+        ReleaseUpdates.Parse(portableTest, portableRunning, portable: true) is null,
+        "portable test updates require opting in");
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(portableTest, portableRunning, true));
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(nextTest, runningTest, true, portable: true));
+    Require(ReleaseUpdates.Parse(Metadata(tag: "v0.3.3", asset: portableAsset), portableRunning,
+        portable: true)?.Version == ReleaseVersion.Parse("0.3.3") &&
+        ReleaseUpdates.Parse(Metadata(tag: "mac-v99.0.0", asset: portableAsset), portableRunning,
+        portable: true) is null, "portable release filters platform and can supersede a test build");
     Require(ReleaseUpdates.AllowedAssetLocation(new("https://release-assets.githubusercontent.com/package")) &&
         !ReleaseUpdates.AllowedAssetLocation(new("http://release-assets.githubusercontent.com/package")) &&
         !ReleaseUpdates.AllowedAssetLocation(new("https://release-assets.githubusercontent.com.example/package")),

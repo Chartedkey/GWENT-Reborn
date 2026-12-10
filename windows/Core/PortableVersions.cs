@@ -64,7 +64,7 @@ public sealed class PortableVersions(PortableStorage storage)
         var selection = RequireCurrent(installed);
         storage.RequireSpace(release.Size + 2L * 1024 * 1024 * 1024);
         var candidate = await ReleaseUpdates.DownloadAsync(release, storage.PathFor("Updates/Staging"),
-            token, Folder(installed), progress).ConfigureAwait(false);
+            token, Folder(installed), progress, storage.PathFor("Updates/Packages")).ConfigureAwait(false);
         await ActivateAsync(candidate, release.Version, selection, token).ConfigureAwait(false);
     }
 
@@ -116,6 +116,13 @@ public sealed class PortableVersions(PortableStorage storage)
         var digest = UnityPatch.Digest(Path.Combine(candidate, "SHA256SUMS"));
         var entry = new Entry(version, digest);
         Verify(entry, candidate);
+        var ready = storage.PathFor("Integrity/Prepared/Windows.json");
+        if (File.Exists(ready))
+        {
+            RuntimeUpgrade.Recover(storage.Root, ready, storage);
+            RuntimeUpgrade.CheckPortableCompatibility(
+                Path.Combine(Folder(selection.Active.Version), "SHA256SUMS"), Path.Combine(candidate, "SHA256SUMS"));
+        }
         if (OperatingSystem.IsWindows())
         {
             var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(candidate, "GWENT-Reborn.exe"))

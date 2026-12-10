@@ -268,17 +268,10 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             .FirstOrDefault(old => File.Exists(old) && UnityPatch.Digest(old) == receipt.Package);
         if (previous is null)
             throw new InvalidDataException("The prepared environment's program manifest is missing.");
-        var before = RuntimeLines(previous);
-        var after = RuntimeLines(manifest);
-        if (before.SequenceEqual(after, StringComparer.Ordinal))
+        if (RuntimeUpgrade.CheckPortableCompatibility(previous, manifest))
             PreparedIntegrity.Write(Ready, receipt with { Package = digest });
-        else if (before.Select(line => line[66..]).SequenceEqual(after.Select(line => line[66..]), StringComparer.Ordinal))
-            RuntimeUpgrade.Apply(userRoot, Ready, package, verifyPackage: false, repairDamaged: false, storage);
         else
-            throw new InvalidDataException("This update changes the runtime inventory. Restore the previous program version.");
-
-        static string[] RuntimeLines(string sums) => File.ReadLines(sums)
-            .Where(line => line[66..].StartsWith("runtime/", StringComparison.Ordinal)).OrderBy(line => line[66..]).ToArray();
+            RuntimeUpgrade.Apply(userRoot, Ready, package, verifyPackage: false, repairDamaged: false, storage);
     }
 
     private async Task PreparePortableAsync(PortableStorage portable, string imported, string package,

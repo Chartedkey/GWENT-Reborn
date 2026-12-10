@@ -117,10 +117,9 @@ public sealed class PortableMigration(PortableStorage storage, string legacyRoot
         }
         VerifyGuard(state);
 
-        var snapshot = Stage(state.Id);
         foreach (var record in state.Files)
         {
-            var source = ClientStore.SafePath(snapshot, record.Path);
+            var source = storage.PathFor($"Backups/Imports/{state.Id:N}/snapshot/{record.Path}");
             var target = storage.PathFor(record.Path);
             if (UnityPatch.Digest(source) != record.Hash)
                 throw new InvalidDataException($"Imported snapshot changed: {record.Path}");

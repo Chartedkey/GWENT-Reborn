@@ -10,11 +10,11 @@ try {
   if (!$Version) { $Version = ([xml](Get-Content Launcher/Launcher.csproj -Raw)).Project.PropertyGroup.Version }
   $portableBuild = $StorageB1 -or $StorageB2
   if ($portableBuild) {
-    $outer = Join-Path $Destination 'storage'
+    $folder = if ($StorageB2) { 'storage' } else { 'storage-b1' }
+    $outer = Join-Path $Destination $folder
     if (Test-Path $outer) { throw 'Choose an empty output directory.' }
     $portable = Join-Path $outer 'GWENT Reborn'
     $bundle = Join-Path $portable "Core/Windows/$version"
-    if ($StorageB1) { $outer = Join-Path $Destination 'storage-b1'; $portable = Join-Path $outer 'GWENT Reborn'; $bundle = Join-Path $portable "Core/Windows/$version" }
   } else {
     $bundle = Join-Path $Destination 'GWENT-Reborn-Windows-x64'
   }
@@ -32,18 +32,18 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $reuse runtime) -Destination (Join-Path $bundle runtime) -Recurse
   } else {
-  $runtimeFlags = if ($StorageB2) { @('--storage-b2') } else { @() }
-  python tools/BuildRuntime.py (Join-Path $bundle 'runtime') @runtimeFlags
-  if ($LASTEXITCODE -ne 0) { throw 'Offline runtime assembly failed.' }
-  $dist = Join-Path $bundle 'runtime/ai/dist'
-  $cecilZip = (Resolve-Path (Join-Path $bundle 'runtime/ai/.local/downloads/nuget/mono.cecil.0.11.6.nupkg')).Path
-  $cecilHash = 'd2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5'
-  if ((Get-FileHash $cecilZip).Hash -ne $cecilHash) { throw 'Mono.Cecil SHA-256 mismatch.' }
-  $cecilDir = Join-Path $cache 'ai-cecil'
-  [IO.Compression.ZipFile]::ExtractToDirectory($cecilZip, $cecilDir)
-  dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- $dist 054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26
-  if ($LASTEXITCODE -ne 0) { throw 'Gwent AI definition and search-budget patch failed.' }
-  ./tools/BuildSessionNet.ps1 $bundle
+    $runtimeFlags = if ($StorageB2) { @('--storage-b2') } else { @() }
+    python tools/BuildRuntime.py (Join-Path $bundle 'runtime') @runtimeFlags
+    if ($LASTEXITCODE -ne 0) { throw 'Offline runtime assembly failed.' }
+    $dist = Join-Path $bundle 'runtime/ai/dist'
+    $cecilZip = (Resolve-Path (Join-Path $bundle 'runtime/ai/.local/downloads/nuget/mono.cecil.0.11.6.nupkg')).Path
+    $cecilHash = 'd2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5'
+    if ((Get-FileHash $cecilZip).Hash -ne $cecilHash) { throw 'Mono.Cecil SHA-256 mismatch.' }
+    $cecilDir = Join-Path $cache 'ai-cecil'
+    [IO.Compression.ZipFile]::ExtractToDirectory($cecilZip, $cecilDir)
+    dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- $dist 054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26
+    if ($LASTEXITCODE -ne 0) { throw 'Gwent AI definition and search-budget patch failed.' }
+    ./tools/BuildSessionNet.ps1 $bundle
   }
   Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
@@ -97,7 +97,7 @@ try {
 @echo off
 call "$vcvars"
 if errorlevel 1 exit /b 1
-cl /nologo /std:c17 /W4 /O2 /MT /utf-8 /FI"$header" /Fo"$cache\PortableEntry.obj" "$source" /Fe"$entry" /link /SUBSYSTEM:WINDOWS user32.lib
+cl /nologo /std:c17 /W4 /O2 /MT /utf-8 /FI"$header" /Fo"$cache\PortableEntry.obj" "$source" /Fe"$entry" /link /SUBSYSTEM:WINDOWS user32.lib bcrypt.lib
 exit /b %errorlevel%
 "@ | Set-Content -LiteralPath $compile -Encoding ascii
     & cmd.exe /d /c $compile
