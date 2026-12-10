@@ -1,0 +1,189 @@
+name: Verify Windows test-build transitions
+on:
+  push:
+    branches: [verify/windows-033-test1]
+    paths: [.github/workflows/verify-windows-033-test1.yml]
+concurrency:
+  group: verify-windows-033-test1
+  cancel-in-progress: false
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Validate exact Windows artifacts and rehearse the update and rollback
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'reborn-update-check'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $version = '0.3.3-test.1'
+          $metadata = gh api "repos/$env:GH_REPO/actions/runs/48438769988" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $metadata.head_sha -ne 'dbd91d8ebaf77b453cfb6e7f56db394f180163c7' -or
+              $metadata.conclusion -ne 'success' -or $metadata.path -ne '.github/workflows/reborn-windows.yml') { throw 'Wrong build' }
+          gh run download 48438769988 --name GWENT-Reborn-Windows-x64 --dir $root
+          if ($LASTEXITCODE -ne 0) { throw 'Missing test.1 artifact' }
+          $zip = Join-Path $root 'GWENT-Reborn-Windows-x64.zip'
+          if ((Get-FileHash $zip).Hash -ne ((Get-Content "$zip.sha256").Trim() -split ' ')[0]) { throw 'Wrong ZIP SHA-256' }
+          $first = Join-Path $root $version
+          Expand-Archive $zip -DestinationPath $first
+          foreach ($version in '0.3.3-test.2','0.3.3') {
+            $folder = Join-Path $root $version
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            Copy-Item "$first/*" $folder -Recurse
+            dotnet publish windows/Launcher/Launcher.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -p:DebugType=None "-p:Version=$version" -o $folder
+            if ($LASTEXITCODE -ne 0) { throw "Cannot create fixture $version" }
+            Set-Content -LiteralPath (Join-Path $folder 'REBORN-VERSION') -Value $version -Encoding ascii
+            Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object { $_.FullName -ne (Join-Path $folder 'SHA256SUMS') } |
+              Sort-Object FullName | ForEach-Object {
+                $rel = [IO.Path]::GetRelativePath($folder,$_.FullName).Replace('\','/')
+                "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $rel"
+              } | Set-Content -LiteralPath (Join-Path $folder 'SHA256SUMS') -Encoding ascii
+          }
+          $probe = Join-Path $root 'probe'
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          $core = (Resolve-Path windows/Core/Core.csproj).Path
+          Set-Content -Encoding utf8 -Path (Join-Path $probe 'Probe.csproj') -Value @"
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><UseWindowsForms>true</UseWindowsForms><AssemblyName>Tests</AssemblyName></PropertyGroup>
+            <ItemGroup><ProjectReference Include="$core" /></ItemGroup>
+          </Project>
+          "@
+          Set-Content -Encoding utf8 -Path (Join-Path $probe 'Program.cs') -Value @'
+          using System.Diagnostics;
+          using System.IO.Compression;
+          using System.Reflection;
+          using System.Runtime.Loader;
+          using System.Security.Cryptography;
+          using System.Text.Json;
+          using Reborn;
+
+          var root = args.Single();
+          const string first = "0.3.3-test.1", second = "0.3.3-test.2", final = "0.3.3";
+          string Folder(string version) => Path.Combine(root, version);
+          var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GWENT-Reborn");
+          Require(!Directory.Exists(profile), "Windows replay requires an isolated account.");
+          var userData = new Dictionary<string, string> {
+              ["preferences.json"] = """{"CheckOnStartup":false,"ReceiveTestBuilds":true}""",
+              ["offline-session/runtime/ai/.runtime/profile.json"] = "active profile",
+              ["offline-session/runtime/ai/.runtime/profiles.json"] = "profile list",
+              ["offline-session/runtime/ai/.runtime/server-data/gwent.db"] = "collections and decks",
+              ["userdata/human-games/profiles/42/match.json"] = "scoped match history",
+              ["userdata/human-games/legacy.json"] = "legacy match history"
+          };
+          foreach (var (name, value) in userData)
+          {
+              var path = Path.Combine(profile, name);
+              Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+              File.WriteAllText(path, value);
+          }
+          var launcher = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(Folder(first), "GWENT-Reborn.dll"));
+          var activate = launcher.GetType("LauncherActivation", true)!;
+          using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+
+          static void Require(bool expected, string message)
+          {
+              if (!expected) throw new InvalidDataException(message);
+          }
+          static string Digest(string path)
+          {
+              using var stream = File.OpenRead(path);
+              return Convert.ToHexStringLower(SHA256.HashData(stream));
+          }
+          void CheckState(string version)
+          {
+              using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile, "active-launcher.json")));
+              Require(state.RootElement.GetProperty("Active").GetProperty("Version").GetString() == version,
+                  "Wrong active release version.");
+              foreach (var (name, value) in userData)
+                  Require(File.ReadAllText(Path.Combine(profile, name)) == value, "User data changed: " + name);
+          }
+          void Stop()
+          {
+              foreach (var process in Process.GetProcessesByName("GWENT-Reborn"))
+              using (process)
+              {
+                  try
+                  {
+                      var path = process.MainModule?.FileName;
+                      if (path is not null && path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                      {
+                          process.Kill(entireProcessTree: true);
+                          process.WaitForExit(5000);
+                      }
+                  }
+                  catch (InvalidOperationException) when (process.HasExited) { }
+              }
+          }
+          object? Invoke(string method, params object?[] values) =>
+              activate.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, values);
+          void Use(string folder) => AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", folder + Path.DirectorySeparatorChar);
+
+          async Task<string> Upgrade(string current, string from, string to, bool allowTests)
+          {
+              var tag = "v" + to;
+              var isTest = to.Contains("-test.", StringComparison.Ordinal);
+              var metadata = JsonSerializer.SerializeToUtf8Bytes(new {
+                  draft = false, immutable = true, prerelease = isTest, tag_name = tag, body = "Fixture",
+                  html_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/tag/" + tag,
+                  assets = new[] { new {
+                      name = "GWENT-Reborn-Windows-x64.zip", digest = "sha256:" + new string('a',64), size = 100L,
+                      browser_download_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/download/" + tag + "/GWENT-Reborn-Windows-x64.zip"
+                  } }
+              });
+              var release = ReleaseUpdates.Parse(metadata, ReleaseVersion.Parse(from), allowTests);
+              Require(release?.Version.ToString() == to, "Release was not offered.");
+              var candidate = Folder(to);
+              var sums = File.ReadAllText(Path.Combine(candidate, "SHA256SUMS"));
+              var files = File.ReadLines(Path.Combine(candidate, "SHA256SUMS"))
+                  .Select(line => new ReleaseUpdates.ComponentFile(line[66..], line[..64])).ToArray();
+              var changed = files.Where(file =>
+              {
+                  var old = Path.Combine(current, file.Path);
+                  return !File.Exists(old) || Digest(old) != file.Sha256;
+              }).ToArray();
+              Require(changed.Length > 0 && changed.Length < files.Length, "No unchanged files to reuse.");
+              var component = Path.Combine(root, to + "-component.zip");
+              using (var zip = ZipFile.Open(component, ZipArchiveMode.Create))
+                  foreach (var file in changed) zip.CreateEntryFromFile(Path.Combine(candidate, file.Path), file.Path);
+              var componentPlan = new ReleaseUpdates.ComponentPlan(1, to, sums, new() {
+                  ["component-launcher.zip"] = changed,
+                  ["component-runtime.zip"] = files.Except(changed).ToArray()
+              });
+              var target = Path.Combine(root, "assembled-" + to);
+              await ReleaseUpdates.AssembleComponents(componentPlan, current, target, name =>
+                  name == "component-launcher.zip" ? Task.FromResult(component) :
+                      throw new InvalidDataException("Unchanged component should be reused."), timeout.Token);
+              Use(current);
+              await (Task)Invoke("InstallAsync", target, ReleaseVersion.Parse(to), ReleaseVersion.Parse(from), timeout.Token)!;
+              CheckState(to);
+              Stop();
+              return target;
+          }
+
+          try
+          {
+              PackageIntegrity.Verify(Folder(first));
+              var installedSecond = await Upgrade(Folder(first), first, second, true);
+              var installedFinal = await Upgrade(installedSecond, second, final, false);
+              Use(installedFinal);
+              Invoke("Rollback", ReleaseVersion.Parse(final));
+              CheckState(second);
+              Console.WriteLine("PASS: verified Windows component updates test.1 to test.2 to final, previous launcher restored, profile state preserved.");
+          }
+          finally { Stop(); }
+          '@
+          dotnet run --project (Join-Path $probe 'Probe.csproj') -c Release -- $root
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged update and rollback test failed' }
