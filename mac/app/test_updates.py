@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import io
 import json
@@ -24,7 +25,7 @@ def asset_release(tag, paths):
         assets.append({"name": path.name, "digest": "sha256:" + updates.prototype.digest(path),
                        "size": path.stat().st_size,
                        "browser_download_url": f"{updates.WEB}/releases/download/{tag}/{path.name}"})
-    return {"draft": False, "immutable": True, "tag_name": tag,
+    return {"draft": False, "prerelease": "-test." in tag, "immutable": True, "tag_name": tag,
             "html_url": f"{updates.WEB}/releases/tag/{tag}", "assets": assets}
 
 
@@ -69,6 +70,37 @@ class UpdatesTests(unittest.TestCase):
         with patch.object(updates, "api", return_value=records[:1]), patch.object(updates, "verified_build") as build:
             self.assertIsNone(updates.find_release("mac-v0.1.0"))
             build.assert_not_called()
+
+    def test_test_build_order_and_filtering(self):
+        files = list(self.source.iterdir())
+        records = [asset_release(tag, files) for tag in
+                   ("mac-v0.1.8-test.2", "mac-v0.1.8-test.10", "mac-v0.1.8-test.01", "v99.0.0-test.2")]
+        records += [asset_release("mac-v9.0.0-test.1", files) | {"prerelease": False},
+                    asset_release("mac-v9.0.0", files) | {"prerelease": True},
+                    asset_release("mac-v9.0.0-test.1", files) | {"immutable": False}]
+        def feed(path):
+            return records[0] if path.startswith("/releases/tags/") else records
+        with patch.object(updates, "api", side_effect=feed), patch.object(updates, "verified_build", return_value=True):
+            self.assertIsNone(updates.find_release("mac-v0.1.8-test.1"))
+            self.assertEqual(updates.find_release("mac-v0.1.8-test.1", allow_tests=True)[0], "mac-v0.1.8-test.10")
+            self.assertIsNone(updates.find_release("mac-v0.1.8", allow_tests=True))
+            self.assertIsNone(updates.find_release("mac-v0.1.8-test.1", "mac-v0.1.8-test.2"))
+            records.append(asset_release("mac-v0.1.8", files))
+            self.assertEqual(updates.find_release("mac-v0.1.8-test.10")[0], "mac-v0.1.8")
+            self.assertEqual(updates.find_release("mac-v0.1.8-test.10", allow_tests=True)[0], "mac-v0.1.8")
+
+    def test_update_check_respects_exclusive_game_lock(self):
+        @contextlib.contextmanager
+        def occupied(_):
+            raise ValueError("A game session holds this workspace")
+            yield
+        argv = ["updates", "--root", str(self.root), "--app", str(self.app), "--tag", "mac-v0.1.0", "check"]
+        with patch.object(sys, "argv", argv), patch.object(updates.prototype, "exclusive", occupied), \
+                patch.object(updates, "find_release") as check, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as failure:
+                updates.main()
+            self.assertEqual(failure.exception.code, 1)
+            check.assert_not_called()
 
     def test_reject_mutable_and_foreign_origin(self):
         release = asset_release("mac-v0.1.1", list(self.source.iterdir()))
@@ -186,77 +218,63 @@ class BuiltAppTests(unittest.TestCase):
         temp = Path(os.environ["REBORN_TEST_BUILT_APPS"])
         with tempfile.TemporaryDirectory(prefix="Проверка обновления ") as work:
             root = Path(work).resolve()
-            start, next_dir = temp / "mac-0a-3", temp / "mac-0a-3-next"
+            start = temp / "mac-0a-3-next"
             updates.extract_zip(start / updates.APP_ASSET, root, {updates.APP_NAME})
             current = root / updates.APP_NAME
             updates.active_support(root).mkdir()
             updates.extract_zip(start / updates.RUNTIME_ASSET, updates.active_support(root),
                                 {updates.RUNTIME_NAME, updates.RUNTIME_NAME + ".sha256"})
-            data = root / "player-records"
-            data.mkdir()
-            for name in ("gwent.db", "match.json", "settings.plist"):
-                (data / name).write_text(name)
-            profile_state = root / "gwent-ai/.runtime"
-            (profile_state / "server-data").mkdir(parents=True)
-            profile_files = ["profile.json", "profiles.json", "server-data/gwent.db"]
-            for name in profile_files:
-                (profile_state / name).write_bytes(name.encode())
-            installed_wine = root / "gwent-ai/.local/wine-dxmt-0.81"
-            installed_wine.mkdir(parents=True)
-            server = installed_wine / "wineserver-before-update"
-            server.write_bytes(b"existing Wine runtime")
-            old_module = current / "Contents/Resources/mac/app/updates.py"
-            # Load the updater shipped in the actual 0.1.7 bundle before
-            # executing the production digest, install and rollback paths.
-            subprocess.run([sys.executable, "-B", "-c", """
-from pathlib import Path
-import json
-import sys
-from unittest.mock import patch
-old_module, root, current, release_path = map(Path, sys.argv[1:])
-sys.path.insert(0, str(old_module.parent))
-import updates
-tag = "mac-v0.1.8"
-release = json.loads(release_path.read_text())
-assets = updates.release_assets(release)
-assert assets is not None
-def open_asset(url):
-    return (release_path.parent / url.rsplit("/", 1)[-1]).open("rb")
-def github_api(path):
-    if path == "/releases?per_page=100":
-        return [release]
-    if path == "/releases/tags/" + tag:
-        return release
-    raise AssertionError("Unexpected GitHub endpoint: " + path)
-with patch.object(updates, "api", side_effect=github_api), \
-     patch.object(updates, "verified_build", return_value=True), \
-     patch.object(updates, "open_https", side_effect=open_asset) as fetch:
-    assert updates.find_release("mac-v0.1.7")[0] == tag
-    updates.install(root, current, "mac-v0.1.7", tag)
-    assert fetch.call_count == 2  # unchanged runtime was not downloaded
-""", str(old_module), str(root), str(current), str(self.metadata(next_dir))], check=True)
-            executable = current / "Contents/MacOS/GWENT Reborn"
-            self.assertEqual(subprocess.check_output([executable, "--reborn-ci-version"],
-                                                     text=True).strip(), "macOS · 0.1.8")
-            self.assertEqual(server.read_bytes(), b"existing Wine runtime")
-            for name in profile_files:
-                self.assertEqual((profile_state / name).read_bytes(), name.encode())
-            updates.Transaction(root).undo()
-            for name in profile_files:
-                self.assertEqual((profile_state / name).read_bytes(), name.encode())
-            self.assertEqual(updates.read_bundle(current)["CFBundleShortVersionString"], "0.1.7")
-            self.assertEqual(server.read_bytes(), b"existing Wine runtime")
-            for name in ("gwent.db", "match.json", "settings.plist"):
-                self.assertEqual((data / name).read_text(), name)
+            data = {
+                "gwent-ai/.runtime/profile.json": b"active profile",
+                "gwent-ai/.runtime/profiles.json": b"known profiles",
+                "gwent-ai/.runtime/server-data/gwent.db": b"profiles, collections, decks",
+                "gwent-ai/data/human-games/profiles/42/match.json": b"match history",
+                "gwent-ai/.local/wine-dxmt-0.81/before": b"existing Wine runtime",
+            }
+            for name, value in data.items():
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(value)
 
-    def metadata(self, directory):
-        paths = [directory / name for name in (updates.MANIFEST, updates.APP_ASSET, updates.RUNTIME_ASSET)]
-        path = directory / "fixture-release.json"
-        path.write_text(json.dumps(asset_release("mac-v0.1.8", paths)))
-        return path
+            def assert_tag(tag):
+                self.assertEqual(updates.read_bundle(current)["RebornReleaseTag"], tag)
+                executable = current / "Contents/MacOS/GWENT Reborn"
+                self.assertEqual(subprocess.check_output([executable, "--reborn-ci-version"],
+                                                         text=True).strip(), "macOS · " + tag[5:])
+                for name, value in data.items():
+                    self.assertEqual((root / name).read_bytes(), value)
+
+            def install_fixture(before, tag, directory, allow_tests):
+                paths = [directory / name for name in (updates.MANIFEST, updates.APP_ASSET, updates.RUNTIME_ASSET)]
+                release = asset_release(tag, paths)
+
+                def github_api(path):
+                    if path == f"/releases/tags/{tag}":
+                        return release
+                    raise AssertionError("Unexpected GitHub endpoint: " + path)
+
+                def open_asset(url):
+                    return (directory / url.rsplit("/", 1)[-1]).open("rb")
+
+                with patch.object(updates, "api", side_effect=github_api), \
+                        patch.object(updates, "verified_build", return_value=True), \
+                        patch.object(updates, "open_https", side_effect=open_asset) as fetch:
+                    updates.install(root, current, before, tag, allow_tests)
+                    self.assertEqual(fetch.call_count, 2)
+                assert_tag(tag)
+
+            first, second, final = "mac-v0.1.8-test.1", "mac-v0.1.8-test.2", "mac-v0.1.8"
+            assert_tag(first)
+            install_fixture(first, second, temp / "mac-test-update", True)
+            updates.Transaction(root).undo()
+            assert_tag(first)
+            install_fixture(first, second, temp / "mac-test-update", True)
+            install_fixture(second, final, temp / "mac-final-update", False)
+            updates.Transaction(root).undo()
+            assert_tag(second)
 
     def test_single_install_directory(self):
-        package = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/GWENT-Reborn-macOS-0.1.8.zip"
+        package = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/GWENT-Reborn-macOS-0.1.8-test.1.zip"
         with tempfile.TemporaryDirectory(prefix="Установка из Finder ") as work:
             root = Path(work)
             updates.extract_zip(package, root, {"GWENT Reborn"})
@@ -265,11 +283,13 @@ with patch.object(updates, "api", side_effect=github_api), \
             self.assertEqual({entry.name for entry in install.iterdir()},
                              {updates.APP_NAME, updates.APP_ASSET, updates.RUNTIME_ASSET, updates.MANIFEST, "SHA256SUMS"})
             app = install / updates.APP_NAME
-            self.assertEqual(updates.read_bundle(app)["CFBundleShortVersionString"], "0.1.8")
+            info = updates.read_bundle(app)
+            self.assertEqual(info["CFBundleShortVersionString"], "0.1.8")
+            self.assertEqual(info["RebornReleaseTag"], "mac-v0.1.8-test.1")
             executable = app / "Contents/MacOS/GWENT Reborn"
             subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
             self.assertEqual(subprocess.check_output([executable, "--reborn-ci-version"],
-                                                     text=True).strip(), "macOS · 0.1.8")
+                                                     text=True).strip(), "macOS · 0.1.8-test.1")
             subprocess.run(["/usr/bin/shasum", "-a", "256", "-c", "SHA256SUMS"],
                            cwd=install, check=True)
 

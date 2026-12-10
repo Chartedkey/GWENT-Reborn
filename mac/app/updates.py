@@ -36,14 +36,17 @@ APP_ASSET = "GWENT-Reborn-macOS-arm64-app.zip"
 RUNTIME_ASSET = "GWENT-Reborn-macOS-runtime-arm64.zip"
 WORKFLOW = "reborn-mac-0a-3.yml"
 MAX_ASSET = 512 * 1024**2
-TAG = re.compile(r"mac-v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
+TAG = re.compile(r"mac-v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-test\.([1-9][0-9]{0,8}))?")
 SHA = re.compile("[0-9a-f]{64}")
 RUNTIME_NAME = "runtime.tar.xz"
 
 
 def version(tag):
     match = TAG.fullmatch(tag) if isinstance(tag, str) else None
-    return tuple(map(int, match.groups())) if match else None
+    if match is None:
+        return None
+    major, minor, patch, test = match.groups()
+    return int(major), int(minor), int(patch), test is None, int(test or 0)
 
 
 class ReleaseRedirects(urllib.request.HTTPRedirectHandler):
@@ -69,9 +72,11 @@ def api(suffix):
         return json.loads(stream.read(4 * 1024**2))
 
 
-def release_assets(release):
+def release_assets(release, allow_tests=False):
     tag = release.get("tag_name")
-    if (version(tag) is None or release.get("draft") is not False or
+    target = version(tag)
+    if (target is None or release.get("draft") is not False or
+            release.get("prerelease") is not (not target[3]) or (not target[3] and not allow_tests) or
             release.get("immutable") is not True or release.get("html_url") != f"{WEB}/releases/tag/{tag}"):
         return None
     files = {}
@@ -98,20 +103,29 @@ def verified_build(tag):
                for run in runs.get("workflow_runs", []))
 
 
-def find_release(current, requested=None):
-    if version(current) is None:
+def find_release(current, requested=None, allow_tests=False):
+    installed = version(current)
+    if installed is None:
         raise ValueError("Неизвестная версия установленного приложения.")
     if requested is not None and version(requested) is None:
-        raise ValueError("Требуется тег mac-vX.Y.Z.")
-    items = ([api("/releases/tags/" + requested)] if requested else api("/releases?per_page=100"))
+        raise ValueError("Неверный тег macOS.")
+    if requested:
+        items = [api("/releases/tags/" + requested)]
+    else:
+        items = []
+        for page in range(1, 11):
+            batch = api(f"/releases?per_page=30&page={page}")
+            items.extend(batch)
+            if len(batch) < 30:
+                break
     candidates = []
     for item in items:
         tag = item.get("tag_name")
         target = version(tag)
-        assets = release_assets(item) if target is not None and target > version(current) else None
+        assets = release_assets(item, allow_tests) if target is not None and target > installed else None
         if assets and (requested is None or tag == requested):
             candidates.append((target, tag, assets))
-    for _, tag, assets in sorted(candidates, reverse=True):
+    for _, tag, assets in sorted(candidates, key=lambda row: row[0], reverse=True):
         if verified_build(tag):
             return tag, assets
     return None
@@ -162,7 +176,8 @@ def check_app(app, current, tag):
     if (app.name != APP_NAME or info.get("CFBundleIdentifier") != BUNDLE_ID or
             info.get("CFBundleExecutable") != "GWENT Reborn" or
             info.get("LSMinimumSystemVersion") != "15.0" or
-            info.get("CFBundleShortVersionString") != tag[5:] or
+            info.get("CFBundleShortVersionString") != tag[5:].split("-test.", 1)[0] or
+            info.get("RebornReleaseTag", "mac-v" + str(info.get("CFBundleShortVersionString"))) != tag or
             old.get("CFBundleIdentifier") != BUNDLE_ID):
         raise ValueError("Обновление содержит приложение для другой платформы.")
     binary = app / "Contents/MacOS/GWENT Reborn"
@@ -355,10 +370,10 @@ def mutations(root, staged, tx, stage):
     return verify
 
 
-def install(root, current, installed_tag, requested):
+def install(root, current, installed_tag, requested, allow_tests=False):
     tx = Transaction(root)
     tx.recover()
-    release = find_release(installed_tag, requested)
+    release = find_release(installed_tag, requested, allow_tests)
     if release is None:
         raise ValueError("Подтверждённое обновление недоступно.")
     tag, assets = release
@@ -440,21 +455,22 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--tag", required=True)
+    parser.add_argument("--test-builds", action="store_true")
     parser.add_argument("command", choices=["init", "check", "install", "rollback", "export"])
     parser.add_argument("value", nargs="?")
     args = parser.parse_args()
     root = args.root.resolve()
     try:
-        if args.command == "check":
-            release = find_release(args.tag)
-            print("REBORN_UPDATE=" + (release[0] if release else ""), flush=True)
-            return
         with prototype.exclusive(root):
+            if args.command == "check":
+                release = find_release(args.tag, allow_tests=args.test_builds)
+                print("REBORN_UPDATE=" + (release[0] if release else ""), flush=True)
+                return
             launch_options.recover(root)
             if args.command == "init":
                 seed_support(root, MAC)
             elif args.command == "install":
-                install(root, args.app.resolve(), args.tag, args.value)
+                install(root, args.app.resolve(), args.tag, args.value, args.test_builds)
             elif args.command == "rollback":
                 transaction = Transaction(root)
                 transaction.recover()

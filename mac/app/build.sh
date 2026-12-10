@@ -7,7 +7,8 @@ python_root="$2"
 output="$(mkdir -p "$3" && cd "$3" && pwd -P)"
 version="$4"
 session_assets="$5"
-[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+[[ "$version" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-test\.[1-9][0-9]{0,8})?$ ]]
+base_version="${version%%-test.*}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 app="$work/GWENT Reborn.app"
@@ -38,8 +39,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>GWENT Reborn</string>
 <key>CFBundleIdentifier</key><string>com.chartedkey.gwent-reborn</string>
 <key>CFBundleName</key><string>GWENT Reborn</string>
-<key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>$base_version</string>
+<key>CFBundleVersion</key><string>$base_version</string>
+<key>RebornReleaseTag</key><string>mac-v$version</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>

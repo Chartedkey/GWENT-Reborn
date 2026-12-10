@@ -4,6 +4,11 @@ import UniformTypeIdentifiers
 
 private func versionLabel(_ version: String) -> String { "macOS · " + version }
 
+private func releaseTag(_ bundle: Bundle) -> String {
+    bundle.object(forInfoDictionaryKey: "RebornReleaseTag") as? String ??
+        "mac-v" + (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+}
+
 private struct GameOptions {
     static let workerModes = [1, 2, 4, 6, 0]
     static let speeds = ["stock", "lightning", "fast", "balanced", "deliberate", "maximum"]
@@ -92,7 +97,7 @@ private struct LocalProfiles: Decodable {
 
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 550, height: 470),
+        contentRect: NSRect(x: 0, y: 0, width: 550, height: 498),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     private let status = NSTextField(wrappingLabelWithString: "Проверка установленного окружения…")
     private let progress = NSProgressIndicator()
@@ -101,6 +106,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var profiles = button("Локальные профили…", #selector(manageProfiles))
     private lazy var export = button("Экспорт журналов…", #selector(exportLogs))
     private lazy var update = button("Обновить…", #selector(installUpdate))
+    private lazy var testBuilds = NSButton(checkboxWithTitle: "Получать тестовые сборки", target: self,
+                                          action: #selector(testBuildsChanged))
     private lazy var rollback = button("Откатить…", #selector(undoUpdate))
     private let language = NSPopUpButton(frame: .zero, pullsDown: false)
     private let difficulty = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -116,7 +123,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let python = Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3")
     private let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.8"
+    private let installedTag = releaseTag(.main)
+    private var checkingUpdates = false
     private var child: Process?
     private var availableUpdate: String?
     private var updateStatus = ""
@@ -141,8 +149,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.finish(code == 0 ? (self.ready ? "Окружение готово." : "Выберите локальный ZIP GWENT Open Beta 0.9.24.3.432.") :
                             self.errorText(output, fallback: "Не удалось открыть установленное окружение."))
             if code == 0 {
-                self.checkUpdates()
-                if !self.ready { self.findArchive() }
+                if self.ready { self.checkUpdates() }
+                else { self.findArchive() }
             }
         }
     }
@@ -177,7 +185,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func layout() {
         let heading = NSTextField(labelWithString: "GWENT Reborn")
         heading.font = NSFont.systemFont(ofSize: 24, weight: .semibold)
-        let subtitle = NSTextField(labelWithString: versionLabel(version))
+        let subtitle = NSTextField(labelWithString: versionLabel(String(installedTag.dropFirst(5))))
         subtitle.textColor = .secondaryLabelColor
         language.addItems(withTitles: ["Русский", "English"])
         difficulty.addItems(withTitles: ["Easy", "Normal", "Hard", "Impossible"])
@@ -228,9 +236,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             option("Ширина до, px", windowWidth)
         ])
         geometry.spacing = 18
+        testBuilds.state = defaults.bool(forKey: "receiveTestBuilds") ? .on : .off
         let actions = NSStackView(views: [choose, play, profiles])
         let secondary = NSStackView(views: [export, update, rollback])
-        let body = NSStackView(views: [heading, subtitle, options, timing, geometry, status, progress, actions, secondary])
+        let body = NSStackView(views: [heading, subtitle, options, timing, geometry, status, progress, actions, secondary, testBuilds])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 13
@@ -264,13 +273,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func refresh() {
-        choose.isEnabled = !busy && !ready
-        play.isEnabled = !busy && ready
-        profiles.isEnabled = !busy && ready
+        choose.isEnabled = !busy && !checkingUpdates && !ready
+        play.isEnabled = !busy && !checkingUpdates && ready
+        testBuilds.isEnabled = !busy && !checkingUpdates
+        profiles.isEnabled = !busy && !checkingUpdates && ready
         export.isEnabled = !busy
-        update.isEnabled = !busy && availableUpdate != nil
+        update.isEnabled = !busy && !checkingUpdates && availableUpdate != nil
         update.title = availableUpdate.map { "Обновить до " + String($0.dropFirst(5)) + "…" } ?? "Обновить…"
-        rollback.isEnabled = !busy && FileManager.default.fileExists(atPath: root.appendingPathComponent("update.rollback.json").path)
+        rollback.isEnabled = !busy && !checkingUpdates && FileManager.default.fileExists(atPath: root.appendingPathComponent("update.rollback.json").path)
         [language, difficulty, workers, graphics, speed, pace, display].forEach { $0.isEnabled = !busy }
         refreshGeometryControls()
         if busy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
@@ -328,8 +338,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updater(_ command: String, _ value: String? = nil) -> [String] {
-        ["--root", root.path, "--app", Bundle.main.bundleURL.path, "--tag", "mac-v" + version, command] +
-            (value.map { [$0] } ?? [])
+        ["--root", root.path, "--app", Bundle.main.bundleURL.path, "--tag", installedTag] +
+            (UserDefaults.standard.bool(forKey: "receiveTestBuilds") ? ["--test-builds"] : []) +
+            [command] + (value.map { [$0] } ?? [])
     }
 
     private func invoke(_ script: String, _ args: [String], showProgress: Bool,
@@ -392,7 +403,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.ready = code == 0 && self.hasPrepared
             self.finish(self.ready ? "Окружение готово. Нажмите «Играть»." :
                 self.errorText(output, fallback: "Не удалось подготовить игру."))
-            if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
+            if self.ready { self.checkUpdates() }
+            else if output.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
         }
     }
 
@@ -426,6 +438,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func runGame() {
+        guard !busy && !checkingUpdates else { return }
         window.makeFirstResponder(nil)
         rememberOptions()
         let mode = GameOptions.displays[display.indexOfSelectedItem]
@@ -548,8 +561,19 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    @objc private func testBuildsChanged() {
+        UserDefaults.standard.set(testBuilds.state == .on, forKey: "receiveTestBuilds")
+        availableUpdate = nil
+        updateStatus = ""
+        checkUpdates()
+    }
+
     private func checkUpdates() {
+        guard !busy && !checkingUpdates else { return }
+        checkingUpdates = true
+        refresh()
         invoke("app/updates.py", updater("check"), showProgress: false) { code, output in
+            self.checkingUpdates = false
             if code == 0, let line = output.split(separator: "\n").first(where: { $0.hasPrefix("REBORN_UPDATE=") }) {
                 let tag = String(line.dropFirst("REBORN_UPDATE=".count))
                 self.availableUpdate = tag.isEmpty ? nil : tag
@@ -572,7 +596,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func installUpdate() {
-        guard let tag = availableUpdate, !busy else { return }
+        guard let tag = availableUpdate, !busy, !checkingUpdates else { return }
         confirm("Установить " + String(tag.dropFirst(5)) + "?", text: "Обновление будет загружено из GitHub Releases. Профиль и история останутся в папке данных.") {
             self.updateAction("install", tag)
         }
@@ -585,7 +609,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateAction(_ name: String, _ tag: String?) {
-        guard !busy else { return }
+        guard !busy && !checkingUpdates else { return }
         start("Подготовка обновления…")
         invoke("app/updates.py", updater(name, tag), showProgress: true) { code, output in
             guard code == 0 else {
@@ -626,8 +650,11 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     before.set("2560", forKey: "desktop")
     before.set("manual", forKey: "windowSize")
     before.set("1600", forKey: "windowWidth")
+    guard !before.bool(forKey: "receiveTestBuilds") else { exit(1) }
+    before.set(true, forKey: "receiveTestBuilds")
     let after = UserDefaults(suiteName: suite)!
-    guard GameOptions.workerIndex(after) == 4,
+    guard after.bool(forKey: "receiveTestBuilds"),
+          GameOptions.workerIndex(after) == 4,
           GameOptions.index("speed", in: GameOptions.speeds, defaults: after) == 3,
           GameOptions.index("pace", in: GameOptions.paces, defaults: after) == 1,
           GameOptions.index("display", in: GameOptions.displays, defaults: after) == 1,
@@ -651,8 +678,7 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     // Foundation and the bundle are exercised without an interactive WindowServer.
     print(Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String ?? "")
 } else if CommandLine.arguments.contains("--reborn-ci-version") {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    print(versionLabel(version))
+    print(versionLabel(String(releaseTag(.main).dropFirst(5))))
 } else {
     let owner = Launcher()
     NSApplication.shared.delegate = owner
