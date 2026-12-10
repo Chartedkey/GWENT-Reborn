@@ -43,3 +43,35 @@ jobs:
           PY
           gh release upload deps-macos-v1 "$name"
           echo "VERIFIED_DEPENDENCY $name $sha $(stat -c '%s' "$name")"
+  stage:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [common, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download original files and verify before uploading
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEPENDENCY_GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          tag="deps-$DEPENDENCY_GROUP-v1"
+          gh release view "$tag" --json isDraft --jq .isDraft | grep -Fxq true
+          metadata="$RUNNER_TEMP/metadata.tsv"
+          jq -r --arg tag "$tag" '.[] | select(.tag==$tag) | [.file,.url,.sha256,.size_bytes] | @tsv' dependencies/stage-plan.json > "$metadata"
+          cd "$RUNNER_TEMP"
+          while IFS=$'\t' read -r name url sha size; do
+            [[ "$name" =~ ^[a-zA-Z0-9._+-]+$ && "$sha" =~ ^[0-9a-f]{64}$ && "$size" =~ ^[0-9]+$ ]]
+            curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$name"
+            printf '%s  %s\n' "$sha" "$name" | sha256sum --strict -c
+            test "$(stat -c '%s' "$name")" = "$size"
+            gh release upload "$tag" "$name"
+            rm -- "$name"
+            echo "VERIFIED_DEPENDENCY $name $sha $size"
+          done < "$metadata"
