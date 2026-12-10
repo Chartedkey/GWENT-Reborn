@@ -1,0 +1,130 @@
+name: Stage tested Windows Storage B.2 releases
+on:
+  push:
+    branches: [ops/publish-windows-storage-b2]
+    paths: ['.github/workflows/publish-windows-storage-b2.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: windows-storage-b2-release
+jobs:
+  assets:
+    if: github.repository == 'Chartedkey/GWENT-Reborn'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 2751d6e9730cdfe990c20b02452ec3688b0e2c8b
+      RUN_ID: '48597414640'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 2751d6e9730cdfe990c20b02452ec3688b0e2c8b
+          persist-credentials: false
+      - name: Fetch and verify the approved CI artifacts
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .conclusion == "success" and .path == ".github/workflows/reborn-windows-storage-b2.yml"' >/dev/null
+          fetch() {
+            local id=$1 expected=$2 zip=$3
+            gh api "repos/$GH_REPO/actions/artifacts/$id" | jq -e --arg run "$RUN_ID" --arg sha "$SOURCE_SHA" --arg hash "sha256:$expected"               '(.expired | not) and (.workflow_run.id | tostring) == $run and .workflow_run.head_sha == $sha and .digest == $hash' >/dev/null
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$zip"
+            printf '%s  %s\n' "$expected" "$zip" | sha256sum --check
+          }
+          fetch 16427659620 6df1a3d6c69f28e5e8d5552a9a4a6e018684951142a0991cd4bdb1c5f89aae2d base-artifact.zip
+          fetch 16430255250 a635d86ebe67116c19253ccc4449bb55452a4241d079f11a4a39c1a0bbb00151 candidate-artifact.zip
+          mkdir base candidate seed
+          unzip -q base-artifact.zip 'GWENT-Reborn-Storage-B2-Windows-x64.zip*' -d base
+          unzip -q candidate-artifact.zip -d candidate
+          (cd base; sha256sum --check GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256)
+          printf '%s\n' 'e39846fe4e7745faab83ad585f7b045e3b57f8845cb5511ee4929a1a4dffbd22  base/GWENT-Reborn-Storage-B2-Windows-x64.zip' | sha256sum --check
+          (cd candidate; tr -d '\r' < UPDATE-SHA256SUMS | sha256sum --check)
+          printf '%s\n' \
+            'af6cfb38ab3afe150a4a1c062117dbf960762e07f5b7e3d4375e57cde0fcae93  candidate/GWENT-Reborn-Storage-Windows-x64.zip' \
+            '34357324d89b6296fe1009bf242b5aef66d2a1af4ff5221c688382f61a0f5ef3  candidate/REBORN-STORAGE-UPDATE.json' | sha256sum --check
+          unzip -q base/GWENT-Reborn-Storage-B2-Windows-x64.zip -d seed
+          core="$PWD/seed/GWENT Reborn/Core/Windows/0.3.3-test.3"
+          test "$(tr -d '\r\n' < "$core/REBORN-VERSION")" = 0.3.3-test.3
+          test "$(tr -d '\r\n' < "$core/REBORN-STORAGE-LAYOUT")" = 2
+          python3 windows/tools/BuildUpdate.py "$core" base --version 0.3.3-test.3
+          mv base/REBORN-UPDATE.json base/REBORN-STORAGE-UPDATE.json
+          (cd "$core"; zip -q -r "$GITHUB_WORKSPACE/base/GWENT-Reborn-Storage-Windows-x64.zip" .)
+          (cd base; sha256sum component-*.zip REBORN-STORAGE-UPDATE.json GWENT-Reborn-Storage-Windows-x64.zip > UPDATE-SHA256SUMS)
+      - name: Verify version identities, component delta and protected paths
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+
+          def verify(directory, version):
+              root = Path(directory)
+              manifest = json.loads((root / "REBORN-STORAGE-UPDATE.json").read_text())
+              assert manifest["schema"] == 1 and manifest["version"] == version
+              sums = dict(line.split("  ", 1)[::-1] for line in manifest["sums"].splitlines())
+              assert len(sums) == sum(map(len, manifest["components"].values()))
+              expected = {item["path"]: item["sha256"]
+                          for asset, files in manifest["components"].items() for item in files}
+              assert sums == expected
+              with ZipFile(root / "GWENT-Reborn-Storage-Windows-x64.zip") as full:
+                  assert full.read("REBORN-VERSION").decode().strip() == version
+                  assert full.read("REBORN-STORAGE-LAYOUT").decode().strip() == "2"
+                  assert full.read("SHA256SUMS").decode() == manifest["sums"]
+                  assert {x.filename for x in full.infolist() if not x.is_dir()} == sums.keys() | {"SHA256SUMS"}
+              for asset, files in manifest["components"].items():
+                  with ZipFile(root / asset) as component:
+                      assert len(component.namelist()) == len(files)
+                      assert set(component.namelist()) == {item["path"] for item in files}
+                      for item in files:
+                          name = item["path"]
+                          path = PurePosixPath(name)
+                          assert not path.is_absolute() and ".." not in path.parts
+                          assert path.parts[0] not in {"Original", "Dependencies", "Profiles", "Settings", "Game", "Core"}
+                          assert hashlib.sha256(component.read(name)).hexdigest() == item["sha256"]
+              return manifest
+
+          old = verify("base", "0.3.3-test.3")
+          new = verify("candidate", "0.3.3-test.4")
+          changed = [name for name, files in new["components"].items() if old["components"].get(name) != files]
+          assert changed == ["component-launcher.zip"], changed
+          for name in ("base", "candidate"):
+              assert not (Path(name) / "GWENT-Reborn-Windows-x64.zip").exists()
+          print("PASS: launcher-only delta; runtime and original/dependency/profile/settings paths unchanged")
+          PY
+      - name: Stage and verify both immutable-release drafts
+        run: |
+          set -euo pipefail
+          stage() {
+            local tag=$1 dir=$2 notes=$3 id
+            id=$(gh api --paginate "repos/$GH_REPO/releases?per_page=50" | jq -sr --arg tag "$tag" '[.[][] | select(.tag_name == $tag) | .id] | if length == 1 then .[0] elif length == 0 then empty else error("duplicate release") end')
+            if [[ -z "$id" ]]; then
+              gh release create "$tag" --draft --prerelease --latest=false --target "$SOURCE_SHA" \
+                --title "GWENT Reborn Windows ${tag#v}" --notes "$notes"
+              id=$(gh release view "$tag" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+            fi
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$tag" --arg sha "$SOURCE_SHA" '.draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+            for file in "$dir"/*; do
+              local name=${file##*/} expected actual
+              expected="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+              actual=$(gh api "repos/$GH_REPO/releases/$id/assets" | jq -r --arg name "$name" '.[] | select(.name == $name and .state == "uploaded") | .digest')
+              if [[ -z "$actual" ]]; then
+                gh release upload "$tag" "$file"
+                actual=$(gh api "repos/$GH_REPO/releases/$id/assets" | jq -r --arg name "$name" '.[] | select(.name == $name and .state == "uploaded") | .digest')
+              fi
+              test "$actual" = "$expected"
+              printf '%s %s %s\n' "$tag" "$name" "$actual"
+            done
+            test "$(gh api "repos/$GH_REPO/releases/$id/assets" --jq 'length')" = "$(find "$dir" -maxdepth 1 -type f | wc -l)"
+          }
+          stage v0.3.3-test.3 base "Windows Storage B.2. Распакуйте установочный ZIP GWENT-Reborn-Storage-B2-Windows-x64.zip и откройте GWENT Reborn.exe. Импорт прежних профилей выполняется только по подтверждению. Для перехода на test.4 включите «Получать тестовые сборки». Сборка: https://github.com/$GH_REPO/actions/runs/$RUN_ID"
+          stage v0.3.3-test.4 candidate "Компонентное обновление Windows Storage B.2 для test.3. Установите через действующий лаунчер. Сборка: https://github.com/$GH_REPO/actions/runs/$RUN_ID"
+      - name: Check the immutable release policy when a policy credential is available
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          if [[ -n "$POLICY_TOKEN" ]] && GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"; then
+            echo "GitHub verified the current immutable releases policy."
+          else
+            echo "The immutable releases settings endpoint requires repository Administration read access."
+          fi
