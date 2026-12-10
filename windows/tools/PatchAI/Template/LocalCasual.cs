@@ -295,10 +295,10 @@ internal static class LocalCasual
 
     private static FieldInfo Field(Type type, string name)
     {
-        for (var current = type; current != null; current = current.BaseType)
+        for (var current = type; current is not null; current = current.BaseType)
         {
             var member = current.GetField(name, Members);
-            if (member != null)
+            if (member is not null)
                 return member;
         }
         throw new MissingFieldException(type.FullName, name);
@@ -306,10 +306,10 @@ internal static class LocalCasual
 
     private static PropertyInfo Property(Type type, string name)
     {
-        for (var current = type; current != null; current = current.BaseType)
+        for (var current = type; current is not null; current = current.BaseType)
         {
             var member = current.GetProperty(name, Members);
-            if (member != null)
+            if (member is not null)
                 return member;
         }
         throw new MissingMemberException(type.FullName, name);
@@ -317,7 +317,7 @@ internal static class LocalCasual
 
     private static MethodInfo Method(Type type, string name, int parameters)
     {
-        for (var current = type; current != null; current = current.BaseType)
+        for (var current = type; current is not null; current = current.BaseType)
         {
             foreach (var method in current.GetMethods(Members))
                 if (method.Name == name && (parameters < 0 || method.GetParameters().Length == parameters))
