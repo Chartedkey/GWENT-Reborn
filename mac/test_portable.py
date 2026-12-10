@@ -54,3 +54,27 @@ class PortableTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             storage.persist(source, target, digest, 7)
         self.assertEqual(target.read_bytes(), b"tamper!")
+
+    def test_move_reuses_the_bundled_python(self):
+        old = self.storage.root
+        home = self.storage.path("GWENT Reborn.app/Contents/Resources/python/bin")
+        home.mkdir(parents=True)
+        (home / "python3.12").write_text("bundled interpreter fixture")
+        venv = self.storage.path("Runtime/macOS/gwent-ai/.venv")
+        binary = venv / "bin"
+        binary.mkdir(parents=True)
+        (binary / "python").symlink_to(home / "python3.12")
+        (binary / "python3").symlink_to("python")
+        (binary / "python3.12").symlink_to("python")
+        (venv / "pyvenv.cfg").write_text(f"home = {home}\ninclude-system-site-packages = false\n")
+        moved = old / "movable"
+        moved.mkdir()
+        for part in ("Runtime", "GWENT Reborn.app"):
+            (old / part).rename(moved / part)
+        displaced = portable.Storage(moved)
+        displaced.rebind_python()
+        new_bin = displaced.path("Runtime/macOS/gwent-ai/.venv/bin")
+        self.assertEqual((new_bin / "python3").resolve(),
+                         displaced.path("GWENT Reborn.app/Contents/Resources/python/bin/python3.12"))
+        self.assertTrue((new_bin.parent / "pyvenv.cfg").read_text().startswith(
+            f"home = {moved}/GWENT Reborn.app/Contents/Resources/python/bin\n"))

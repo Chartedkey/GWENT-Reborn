@@ -81,3 +81,17 @@ class MigrationTests(unittest.TestCase):
         self.assertTrue(self.source.is_dir())
         self.assertIsNone(migration.journal(self.storage))
         self.assertEqual(self.storage.path("Profiles/ServerData/gwent.db").read_bytes(), b"existing progress")
+
+    def test_import_preserves_committed_wal(self):
+        with closing(sqlite3.connect(self.db)) as original:
+            self.assertEqual(original.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            original.execute("PRAGMA wal_autocheckpoint=0")
+            original.execute("INSERT INTO decks VALUES (29,'after checkpoint')")
+            original.commit()
+            self.assertTrue(self.db.with_name("gwent.db-wal").is_file())
+            captured = self.source.parent / "readable fixture"
+            import shutil
+            shutil.copytree(self.source, captured)
+        migration.migrate(self.storage, captured, self.defaults)
+        with closing(sqlite3.connect(self.storage.path("Profiles/ServerData/gwent.db"))) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM decks").fetchone(), (2,))

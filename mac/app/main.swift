@@ -193,7 +193,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.layout()
                 self.ready = self.hasPrepared
                 self.finish(self.ready ? "Окружение готово." : "Импортируйте архивы зависимостей и выберите ZIP GWENT.")
-                self.showLegacyChoice()
+                if self.migrationAvailable && self.settings.string(forKey: "legacyDecision") == nil {
+                    self.showLegacyChoice()
+                } else {
+                    self.checkForUpdates(silent: true)
+                }
             }
         }
     }
@@ -612,17 +616,22 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         catch { status.stringValue = "Не удалось сохранить настройки обновления." }
     }
 
-    @objc private func checkUpdates() {
+    @objc private func checkUpdates() { checkForUpdates(silent: false) }
+
+    private func checkForUpdates(silent: Bool) {
         guard !busy else { return }
-        start("Проверка обновлений…")
-        invoke("app/portable_updates.py", updateArgs("check"), showProgress: true) { code, output in
+        if !silent { start("Проверка обновлений…") }
+        invoke("app/portable_updates.py", updateArgs("check"), showProgress: !silent) { code, output in
+            if silent && self.busy { return }
             guard code == 0,
                   let line = output.split(separator: "\n").first(where: { $0.hasPrefix("REBORN_UPDATE=") }) else {
-                self.finish(self.errorText(output, fallback: "Проверка обновлений не удалась."))
+                if !silent { self.finish(self.errorText(output, fallback: "Проверка обновлений не удалась.")) }
                 return
             }
             let tag = String(line.dropFirst("REBORN_UPDATE=".count))
-            self.finish(tag.isEmpty ? "Обновлений для этой установки нет." : "Найдена версия " + tag)
+            if !tag.isEmpty || !silent {
+                self.finish(tag.isEmpty ? "Обновлений для этой установки нет." : "Найдена версия " + tag)
+            }
             if !tag.isEmpty {
                 self.confirm("Установить " + tag + "?", text: "Обновление будет загружено из GitHub Releases.") {
                     self.changeVersion("install", [tag])
@@ -673,6 +682,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.settings.set("separate", forKey: "legacyDecision")
                 do { try self.settings.save() }
                 catch { self.status.stringValue = "Не удалось сохранить выбор." }
+                self.checkForUpdates(silent: true)
             } else if response == .alertSecondButtonReturn { self.confirmMigration() }
         }
     }

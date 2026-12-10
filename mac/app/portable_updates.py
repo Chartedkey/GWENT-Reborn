@@ -218,17 +218,22 @@ def main():
     args = parser.parse_args()
     storage = portable.Storage(args.root)
     try:
+        versions = Versions(storage)
+        if args.command == "check":
+            current = upstream.read_bundle(versions.app)["RebornReleaseTag"]
+            if current != args.tag or versions.read().get("pending"):
+                print("REBORN_RESTART")
+                return
+            result = find_release(current, args.test_builds)
+            print("REBORN_UPDATE=" + (result[0] if result else ""))
+            return
         with storage.exclusive():
-            versions = Versions(storage)
             versions.recover()
             current = upstream.read_bundle(versions.app)["RebornReleaseTag"]
             if current != args.tag:
                 print("REBORN_RESTART")
                 return
-            if args.command == "check":
-                result = find_release(current, args.test_builds)
-                print("REBORN_UPDATE=" + (result[0] if result else ""))
-            elif args.command == "install":
+            if args.command == "install":
                 release = find_release(current, args.test_builds, args.release)
                 if release is None:
                     raise ValueError("Подтверждённое обновление недоступно.")
