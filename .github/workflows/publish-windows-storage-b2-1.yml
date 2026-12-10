@@ -1,0 +1,114 @@
+name: Publish tested Windows Storage B.2.1
+on:
+  push:
+    branches: [ops/publish-windows-storage-b2-1]
+    paths: ['.github/workflows/publish-windows-storage-b2-1.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: windows-storage-b2-1-release
+jobs:
+  publish:
+    if: github.repository == 'Chartedkey/GWENT-Reborn'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 'b6b8fdbfb9feb3b80698bb7af7fa08b87ec43b1f'
+      RUN_ID: '48606088018'
+      ARTIFACT_ID: '16434186182'
+      ARTIFACT_DIGEST: 'ba5b26816b4cc30d2489b1eea3fefc1855de7b9de3a4a0e982160c9506c794b1'
+      INSTALLER_SHA: 'e00a71be2f24bbfe23b2f9b2cbecd608ca19fe0c6be2cda61907bcac37c36557'
+      FULL_UPDATE_SHA: '0de2787632eedc975931aee0a757d27095c527bce27cc5ed4245cda3b1ae83c2'
+      MANIFEST_SHA: '73dff9b2637051f1965d95b1ab1da08565b10e9ca95af9204223d32fa8f1c5a8'
+      TAG: v0.3.3-test.5
+    steps:
+      - name: Fetch and verify the successful Windows CI artifact
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$SOURCE_SHA" '
+            .head_sha == $sha and .conclusion == "success" and
+            .head_branch == "feat/windows-storage-b2-1" and .path == ".github/workflows/reborn-windows-storage-b2.yml"' >/dev/null
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" | jq -e '
+            [.jobs[].steps[] | select(.name == "Verify test.4 to test.5 with the pruned MelonLoader archive" or
+              .name == "Verify packaged Local Casual and profile behavior" or
+              .name == "Validate signed Unity patch and offline runtime") | .conclusion]
+            | length == 3 and all(. == "success")' >/dev/null
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg run "$RUN_ID" --arg digest "sha256:$ARTIFACT_DIGEST" '
+              .name == "GWENT-Reborn-Storage-B2-Windows-test.5" and (.expired | not) and
+              (.workflow_run.id | tostring) == $run and .digest == $digest' >/dev/null
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > tested.zip
+          printf '%s  tested.zip\n' "$ARTIFACT_DIGEST" | sha256sum --check
+          unzip -q tested.zip -d stage
+          (
+            cd stage
+            tr -d '\r' < GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256 | sha256sum --check
+            printf '%s  GWENT-Reborn-Storage-B2-Windows-x64.zip\n' "$INSTALLER_SHA" | sha256sum --check
+          )
+          (
+            cd stage/update
+            tr -d '\r' < UPDATE-SHA256SUMS | sha256sum --check
+            printf '%s  GWENT-Reborn-Storage-Windows-x64.zip\n%s  REBORN-STORAGE-UPDATE.json\n' "$FULL_UPDATE_SHA" "$MANIFEST_SHA" |
+              sha256sum --check
+          )
+          curl --fail --silent --show-error --location \
+            "https://github.com/$GH_REPO/releases/download/v0.3.3-test.4/REBORN-STORAGE-UPDATE.json" > baseline.json
+          printf '%s  baseline.json\n' '34357324d89b6296fe1009bf242b5aef66d2a1af4ff5221c688382f61a0f5ef3' | sha256sum --check
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          old = json.loads(Path("baseline.json").read_text())
+          manifest = json.loads(Path("stage/update/REBORN-STORAGE-UPDATE.json").read_text())
+          assert old["version"] == "0.3.3-test.4"
+          assert manifest["version"] == "0.3.3-test.5"
+          assert set(old["components"]) == set(manifest["components"])
+          assert [name for name, files in manifest["components"].items()
+                  if files != old["components"][name]] == ["component-launcher.zip"]
+          with ZipFile("stage/update/GWENT-Reborn-Storage-Windows-x64.zip") as full:
+              assert full.read("REBORN-VERSION").decode().strip() == manifest["version"]
+              assert full.read("REBORN-STORAGE-LAYOUT").decode().strip() == "2"
+              assert full.read("SHA256SUMS").decode() == manifest["sums"]
+          PY
+      - name: Stage assets and verify the immutable release policy
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          gh release create "$TAG" --target "$SOURCE_SHA" --draft --prerelease --latest=false \
+            --title "GWENT Reborn Windows 0.3.3-test.5" \
+            --notes "Исправлена проверка подготовленного Windows-клиента после штатного удаления четырёх модулей MelonLoader 0.5.7. Присутствующие модули по-прежнему проверяются по SHA-256. Установите через штатное обновление test.4. Проверенная сборка: https://github.com/$GH_REPO/actions/runs/$RUN_ID"
+          id=$(gh release view "$TAG" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg sha "$SOURCE_SHA" --arg tag "$TAG" '
+            .draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+          files=(stage/GWENT-Reborn-Storage-B2-Windows-x64.zip stage/GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256
+            stage/update/REBORN-STORAGE-UPDATE.json stage/update/GWENT-Reborn-Storage-Windows-x64.zip
+            stage/update/UPDATE-SHA256SUMS stage/update/component-*.zip)
+          gh release upload "$TAG" "${files[@]}"
+          gh api "repos/$GH_REPO/releases/$id/assets" > uploaded.json
+          test "$(jq length uploaded.json)" = "${#files[@]}"
+          for file in "${files[@]}"; do
+            expected="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            jq -e --arg name "${file##*/}" --arg sha "$expected" '
+              any(.[]; .name == $name and .state == "uploaded" and .digest == $sha)' uploaded.json >/dev/null
+          done
+      - name: Publish and verify the public release
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          set -euo pipefail
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -e --arg tag "$TAG" --arg repo "$GH_REPO" '
+            .immutable and (.draft | not) and .prerelease and .tag_name == $tag and
+            all(.assets[]; .state == "uploaded" and
+              .browser_download_url == ("https://github.com/" + $repo + "/releases/download/" + $tag + "/" + .name)) and
+            all(.assets[]; .name != "GWENT-Reborn-Windows-x64.zip" and .name != "REBORN-UPDATE.json")' >/dev/null
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SOURCE_SHA"
+          curl --fail --silent --show-error --location \
+            "https://github.com/$GH_REPO/releases/download/$TAG/REBORN-STORAGE-UPDATE.json" > manifest.json
+          printf '%s  manifest.json\n' "$MANIFEST_SHA" | sha256sum --check
