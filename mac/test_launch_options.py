@@ -1,10 +1,23 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import launch_options as options
+
+
+GAME_START = '''
+def run():
+        game = start(
+            "game",
+            [wine, str(CLIENT / "Gwent.exe"), *session.display_args(args)],
+            env,
+            CLIENT,
+        )
+run()
+'''
 
 
 class LaunchOptionsTests(unittest.TestCase):
@@ -16,6 +29,24 @@ class LaunchOptionsTests(unittest.TestCase):
             self.assertEqual(fast, stock)
             self.assertEqual(stock.get("GWENT_REBORN_CLOCK_MS"), str(base) if base else None)
             self.assertFalse(any("MULLIGAN" in key or "TURN" in key for key in stock))
+
+    def test_game_display_uses_unmodified_unity_command(self):
+        client = Path("/fixture/game")
+        inherited = {"REBORN_MAC_WINDOW_HELPER": "RebornWindow.exe", "REBORN_WINDOW_WIDTH": "1280"}
+        for renderer in ("dxmt", "dxvk"):
+            with self.subTest(renderer=renderer):
+                # If the game-owned path consults either legacy mechanism,
+                # this fixture will pass an unexpected switch or helper.
+                session = type("Session", (), {"display_args": lambda _, args: ["-screen-fullscreen", "1"]})()
+                env = options.overrides("balanced", "fast", "game", 1280, 720, "work areas", 3840, 1600)
+                self.assertEqual(env, {"GWENT_REBORN_CLOCK_MS": "3333", "GWENT_REBORN_PRACTICE_PACE": "fast"})
+                start = Mock()
+                with patch.dict(os.environ, inherited):
+                    exec(options.configure_game(GAME_START, "game"), {
+                        "wine": renderer + "-wine", "CLIENT": client, "session": session, "args": None,
+                        "env": env, "start": start, "os": os,
+                    })
+                start.assert_called_once_with("game", [renderer + "-wine", str(client / "Gwent.exe")], env, client)
 
     def test_session_patch_and_recovery_only_touch_expected_copies(self):
         with tempfile.TemporaryDirectory() as work:

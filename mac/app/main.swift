@@ -13,15 +13,6 @@ private struct GameOptions {
     static let workerModes = [1, 2, 4, 6, 0]
     static let speeds = ["stock", "lightning", "fast", "balanced", "deliberate", "maximum"]
     static let paces = ["original", "fast"]
-    static let displays = ["windowed", "maximized", "fullscreen"]
-    static let desktops = ["0", "1920", "2560", "3840"]
-    static let windowSizes = ["auto", "manual"]
-
-    static func manualWidth(_ text: String) -> Int? {
-        guard let width = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              (320...7680).contains(width) else { return nil }
-        return width
-    }
 
     static func index(_ key: String, in choices: [String], defaults: UserDefaults) -> Int {
         choices.firstIndex(of: defaults.string(forKey: key) ?? "") ?? 0
@@ -77,12 +68,6 @@ private struct GameOptions {
             workArea(frame: $0.frame, visible: $0.visibleFrame, primaryTop: primary.frame.maxY)
         }.joined(separator: ";")
     }
-
-    static func launchSize(visible: NSSize, scale: CGFloat) -> (Int, Int) {
-        // Wine RetinaMode uses backing pixels. Leave room for window chrome.
-        (max(1, min(1280, Int(visible.width * scale))),
-         max(1, min(720, Int(max(1, visible.height - 36) * scale))))
-    }
 }
 
 private struct LocalProfile: Decodable {
@@ -97,7 +82,7 @@ private struct LocalProfiles: Decodable {
 
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 550, height: 498),
+        contentRect: NSRect(x: 0, y: 0, width: 550, height: 440),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     private let status = NSTextField(wrappingLabelWithString: "Проверка установленного окружения…")
     private let progress = NSProgressIndicator()
@@ -115,10 +100,6 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let graphics = NSPopUpButton(frame: .zero, pullsDown: false)
     private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
     private let pace = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let display = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let desktop = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let windowSize = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let windowWidth = NSTextField(string: "1280")
     private let mac = Bundle.main.resourceURL!.appendingPathComponent("mac")
     private let python = Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3")
     private let root = FileManager.default.homeDirectoryForCurrentUser
@@ -193,27 +174,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         speed.addItems(withTitles: ["Штатная", "Молниеносная · 1 с", "Быстрая · 3 с",
                                   "Сбалансированная · 5 с", "Вдумчивая · 10 с", "Максимум · 20–30 с"])
         pace.addItems(withTitles: ["Оригинальный", "Ускоренный"])
-        display.addItems(withTitles: ["Оконный", "Максимизированный", "Полноэкранный"])
         graphics.addItems(withTitles: ["DXVK", "DXMT"])
-        desktop.addItems(withTitles: ["Авто", "1920 × 1080", "2560 × 1440", "3840 × 2160"])
-        desktop.toolTip = "Логический размер для расчёта окна. Режим дисплея macOS сохраняется."
-        windowSize.addItems(withTitles: ["Авто", "Вручную"])
-        windowWidth.toolTip = "Максимальная ширина игровой области от 320 до 7680 px. Высота подбирается в формате 16:9."
-        windowWidth.widthAnchor.constraint(equalToConstant: 94).isActive = true
-        windowWidth.target = self
-        windowWidth.action = #selector(rememberOptions)
-        (windowWidth.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
         let defaults = UserDefaults.standard
         language.selectItem(at: defaults.string(forKey: "language") == "en" ? 1 : 0)
         difficulty.selectItem(at: max(0, min(3, defaults.object(forKey: "tier") as? Int ?? 2)))
         workers.selectItem(at: GameOptions.workerIndex(defaults))
         speed.selectItem(at: GameOptions.index("speed", in: GameOptions.speeds, defaults: defaults))
         pace.selectItem(at: GameOptions.index("pace", in: GameOptions.paces, defaults: defaults))
-        display.selectItem(at: GameOptions.index("display", in: GameOptions.displays, defaults: defaults))
-        desktop.selectItem(at: GameOptions.index("desktop", in: GameOptions.desktops, defaults: defaults))
-        windowSize.selectItem(at: GameOptions.index("windowSize", in: GameOptions.windowSizes, defaults: defaults))
-        windowWidth.stringValue = String(GameOptions.manualWidth(defaults.string(forKey: "windowWidth") ?? "") ?? 1280)
-        for picker in [language, difficulty, workers, graphics, speed, pace, display, desktop, windowSize] {
+        for picker in [language, difficulty, workers, graphics, speed, pace] {
             picker.target = self
             picker.action = #selector(rememberOptions)
         }
@@ -228,18 +196,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ])
         options.spacing = 18
         let timing = NSStackView(views: [
-            option("Скорость поиска", speed), option("Темп Practice", pace), option("Окно игры", display)
+            option("Скорость поиска", speed), option("Темп Practice", pace)
         ])
         timing.spacing = 18
-        let geometry = NSStackView(views: [
-            option("Логическое разрешение", desktop), option("Размер окна", windowSize),
-            option("Ширина до, px", windowWidth)
-        ])
-        geometry.spacing = 18
         testBuilds.state = defaults.bool(forKey: "receiveTestBuilds") ? .on : .off
         let actions = NSStackView(views: [choose, play, profiles])
         let secondary = NSStackView(views: [export, update, rollback])
-        let body = NSStackView(views: [heading, subtitle, options, timing, geometry, status, progress, actions, secondary, testBuilds])
+        let body = NSStackView(views: [heading, subtitle, options, timing, status, progress, actions, secondary, testBuilds])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 13
@@ -281,17 +244,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         update.isEnabled = !busy && !checkingUpdates && availableUpdate != nil
         update.title = availableUpdate.map { "Обновить до " + String($0.dropFirst(5)) + "…" } ?? "Обновить…"
         rollback.isEnabled = !busy && !checkingUpdates && FileManager.default.fileExists(atPath: root.appendingPathComponent("update.rollback.json").path)
-        [language, difficulty, workers, graphics, speed, pace, display].forEach { $0.isEnabled = !busy }
-        refreshGeometryControls()
+        [language, difficulty, workers, graphics, speed, pace].forEach { $0.isEnabled = !busy }
         if busy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
-    }
-
-    private func refreshGeometryControls() {
-        let mode = GameOptions.displays[display.indexOfSelectedItem]
-        let manual = windowSize.indexOfSelectedItem == 1
-        windowSize.isEnabled = !busy && mode != "fullscreen"
-        desktop.isEnabled = !busy && (mode == "maximized" || (mode == "windowed" && manual))
-        windowWidth.isEnabled = !busy && mode != "fullscreen" && manual
     }
 
     private func finish(_ message: String) {
@@ -428,48 +382,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         defaults.set(language.indexOfSelectedItem == 0 ? "ru" : "en", forKey: "language")
         defaults.set(GameOptions.speeds[speed.indexOfSelectedItem], forKey: "speed")
         defaults.set(GameOptions.paces[pace.indexOfSelectedItem], forKey: "pace")
-        defaults.set(GameOptions.displays[display.indexOfSelectedItem], forKey: "display")
-        defaults.set(GameOptions.desktops[desktop.indexOfSelectedItem], forKey: "desktop")
-        defaults.set(GameOptions.windowSizes[windowSize.indexOfSelectedItem], forKey: "windowSize")
-        if let width = GameOptions.manualWidth(windowWidth.stringValue) {
-            defaults.set(String(width), forKey: "windowWidth")
-        }
-        refreshGeometryControls()
     }
 
     @objc private func runGame() {
         guard !busy && !checkingUpdates else { return }
         window.makeFirstResponder(nil)
         rememberOptions()
-        let mode = GameOptions.displays[display.indexOfSelectedItem]
-        var manualWidth = 0
-        if mode != "fullscreen" && windowSize.indexOfSelectedItem == 1 {
-            guard let width = GameOptions.manualWidth(windowWidth.stringValue) else {
-                finish("Введите ширину игрового окна от 320 до 7680 px.")
-                return
-            }
-            manualWidth = width
-        }
         let tier = difficulty.indexOfSelectedItem
         let count = GameOptions.workerCount(GameOptions.workerModes[workers.indexOfSelectedItem])
         let russian = language.indexOfSelectedItem == 0
         let renderer = graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk"
         let defaults = UserDefaults.standard
-        // Keep the existing Unity startup dimensions for every mode.
-        let screen = NSScreen.screens.first ?? window.screen
-        let (width, height) = screen.map {
-            GameOptions.launchSize(visible: $0.visibleFrame.size, scale: $0.backingScaleFactor)
-        } ?? (1280, 720)
         start("Проверка окружения и запуск игры…")
-        var args = ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
+        let args = ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
                     "--renderer", renderer, "--speed", GameOptions.speeds[speed.indexOfSelectedItem],
-                    "--pace", GameOptions.paces[pace.indexOfSelectedItem],
-                    "--display", mode, "--width", String(width), "--height", String(height)]
-        if mode == "maximized" || manualWidth > 0 {
-            args += ["--work-areas", GameOptions.currentWorkAreas(),
-                     "--desktop-width", GameOptions.desktops[desktop.indexOfSelectedItem],
-                     "--window-client-width", String(manualWidth)]
-        }
+                    "--pace", GameOptions.paces[pace.indexOfSelectedItem], "--display", "game"]
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true) { code, output in
             if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
                 self.graphics.selectItem(at: 0)
@@ -646,10 +573,6 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     before.set(1, forKey: "workers") // A game was launched after rolling back to 0.1.4.
     before.set("balanced", forKey: "speed")
     before.set("fast", forKey: "pace")
-    before.set("maximized", forKey: "display")
-    before.set("2560", forKey: "desktop")
-    before.set("manual", forKey: "windowSize")
-    before.set("1600", forKey: "windowWidth")
     guard !before.bool(forKey: "receiveTestBuilds") else { exit(1) }
     before.set(true, forKey: "receiveTestBuilds")
     let after = UserDefaults(suiteName: suite)!
@@ -657,15 +580,9 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
           GameOptions.workerIndex(after) == 4,
           GameOptions.index("speed", in: GameOptions.speeds, defaults: after) == 3,
           GameOptions.index("pace", in: GameOptions.paces, defaults: after) == 1,
-          GameOptions.index("display", in: GameOptions.displays, defaults: after) == 1,
-          GameOptions.index("desktop", in: GameOptions.desktops, defaults: after) == 2,
-          GameOptions.index("windowSize", in: GameOptions.windowSizes, defaults: after) == 1,
-          GameOptions.manualWidth(after.string(forKey: "windowWidth") ?? "") == 1600,
-          GameOptions.manualWidth("319") == nil,
           GameOptions.automaticWorkers(cores: 4, bytes: 16 << 30) == 2,
           GameOptions.automaticWorkers(cores: 8, bytes: 24 << 30) == 6,
-          GameOptions.automaticWorkers(cores: 8, bytes: 8 << 30) == 1,
-          GameOptions.launchSize(visible: NSSize(width: 600, height: 340), scale: 2) == (1200, 608)
+          GameOptions.automaticWorkers(cores: 8, bytes: 8 << 30) == 1
     else { exit(1) }
     let above = NSRect(x: -1600, y: 900, width: 1600, height: 900)
     guard GameOptions.workArea(frame: above, visible: NSRect(x: -1520, y: 970, width: 1520, height: 806),
@@ -673,7 +590,7 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
           GameOptions.workArea(frame: above, visible: NSRect(x: -1600, y: 900, width: 1510, height: 900),
                                primaryTop: 900) == "-1600,-900,0,0,0,0,90,0"
     else { exit(1) }
-    print("PASS: macOS preferences, automatic workers, Retina sizing and native work area")
+    print("PASS: macOS preferences, automatic workers and native work area")
 } else if CommandLine.arguments.contains("--reborn-ci-smoke") {
     // Foundation and the bundle are exercised without an interactive WindowServer.
     print(Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String ?? "")

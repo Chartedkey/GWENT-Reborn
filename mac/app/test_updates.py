@@ -230,6 +230,9 @@ class BuiltAppTests(unittest.TestCase):
                 "gwent-ai/.runtime/server-data/gwent.db": b"profiles, collections, decks",
                 "gwent-ai/data/human-games/profiles/42/match.json": b"match history",
                 "gwent-ai/.local/wine-dxmt-0.81/before": b"existing Wine runtime",
+                "gwent-ai/.runtime/wine/user.reg": b"DXVK Unity Screenmanager preferences",
+                "gwent-ai/.runtime/wine-dxmt/user.reg": b"DXMT Unity Screenmanager preferences",
+                "client/Gwent_Data/resources.assets": b"existing client assets",
             }
             for name, value in data.items():
                 target = root / name
@@ -263,7 +266,7 @@ class BuiltAppTests(unittest.TestCase):
                     self.assertEqual(fetch.call_count, 2)
                 assert_tag(tag)
 
-            first, second, final = "mac-v0.1.8-test.1", "mac-v0.1.8-test.2", "mac-v0.1.8"
+            first, second, final = "mac-v0.1.8-test.2", "mac-v0.1.8-test.3", "mac-v0.1.8"
             assert_tag(first)
             install_fixture(first, second, temp / "mac-0a-3-next", True)
             updates.Transaction(root).undo()
@@ -274,7 +277,7 @@ class BuiltAppTests(unittest.TestCase):
             assert_tag(second)
 
     def test_single_install_directory(self):
-        package = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/GWENT-Reborn-macOS-0.1.8-test.2.zip"
+        package = Path(os.environ["REBORN_TEST_BUILT_APPS"]) / "mac-0a-3-next/GWENT-Reborn-macOS-0.1.8-test.3.zip"
         with tempfile.TemporaryDirectory(prefix="Установка из Finder ") as work:
             root = Path(work)
             updates.extract_zip(package, root, {"GWENT Reborn"})
@@ -285,11 +288,11 @@ class BuiltAppTests(unittest.TestCase):
             app = install / updates.APP_NAME
             info = updates.read_bundle(app)
             self.assertEqual(info["CFBundleShortVersionString"], "0.1.8")
-            self.assertEqual(info["RebornReleaseTag"], "mac-v0.1.8-test.2")
+            self.assertEqual(info["RebornReleaseTag"], "mac-v0.1.8-test.3")
             executable = app / "Contents/MacOS/GWENT Reborn"
             subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
             self.assertEqual(subprocess.check_output([executable, "--reborn-ci-version"],
-                                                     text=True).strip(), "macOS · 0.1.8-test.2")
+                                                     text=True).strip(), "macOS · 0.1.8-test.3")
             subprocess.run(["/usr/bin/shasum", "-a", "256", "-c", "SHA256SUMS"],
                            cwd=install, check=True)
 
