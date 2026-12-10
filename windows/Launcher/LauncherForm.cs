@@ -11,7 +11,7 @@ internal sealed class LauncherForm : Form
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
-    private readonly string root;
+
     private readonly ClientStore store;
     private readonly OfflineRuntime offline;
     private readonly ComboBox difficulty = Picker("Easy", "Normal", "Hard", "Impossible");
@@ -40,12 +40,13 @@ internal sealed class LauncherForm : Form
     private bool loading;
     private Preferences preferences;
 
-    public LauncherForm(string? testRoot = null)
+    public LauncherForm(PortableStorage storage, bool legacyExists = false)
     {
-        root = testRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "GWENT-Reborn");
-        store = new ClientStore(Path.Combine(root, "installation"));
-        offline = new OfflineRuntime(Path.Combine(root, "offline-session"));
+        this.storage = storage;
+        this.legacyExists = legacyExists;
+        store = new ClientStore(storage.PathFor("Original"), storage);
+        offline = new OfflineRuntime(storage.Root, storage);
+        packageVerified = true;
         preferences = LoadPreferences();
         Text = $"GWENT: Reborn {Installed}";
         ClientSize = new(610, 610);
@@ -74,24 +75,6 @@ internal sealed class LauncherForm : Form
         Build();
         readiness.Tick += (_, _) => RefreshPlay();
         readiness.Start();
-        Shown += async (_, _) =>
-        {
-            if (testRoot is not null) return;
-            try
-            {
-                await Task.Run(() => LauncherActivation.VerifyOnFirstRun(AppContext.BaseDirectory));
-                packageVerified = true;
-                RefreshPlay();
-                if (preferences.CheckOnStartup && !Environment.GetCommandLineArgs().Contains("--gui-self-test"))
-                    _ = CheckUpdates(background: true);
-            }
-            catch (Exception error)
-            {
-                Log(error);
-                status.Text = T("Не удалось проверить комплект. Скачайте проверенную сборку или откройте журналы.",
-                    "Package verification failed. Get a verified copy or open the logs.");
-            }
-        };
         FormClosing += (_, e) =>
         {
             if (!busy) return;
@@ -104,19 +87,23 @@ internal sealed class LauncherForm : Form
     }
 
     private string T(string ru, string en) => preferences.Russian ? ru : en;
-    private string PreferencesPath => Path.Combine(root, "preferences.json");
+    private readonly PortableStorage storage;
+    private readonly bool legacyExists;
+    private string PreferencesPath => storage.PathFor("Settings/Launcher.json");
 
     internal static void VerifySettings(string screenshot)
     {
         var directory = Directory.CreateTempSubdirectory("reborn-settings-");
-        var path = Path.Combine(directory.FullName, "preferences.json");
+        var storage = new PortableStorage(directory.FullName);
+        storage.Initialize();
+        var path = storage.PathFor("Settings/Launcher.json");
         try
         {
             File.WriteAllText(path, """
                 {"Russian":true,"Difficulty":2,"Deck":2,"Windowed":false,"Channel":0,
                  "CheckOnStartup":false,"AutoDownload":true,"Workers":4,"Speed":2}
                 """);
-            using (var legacy = new LauncherForm(directory.FullName))
+            using (var legacy = new LauncherForm(storage))
             {
                 if (legacy.difficulty.SelectedIndex != 2 || legacy.workers.SelectedItem is not "4" ||
                     legacy.speed.SelectedIndex != (int)SearchSpeed.Fast ||
@@ -129,16 +116,13 @@ internal sealed class LauncherForm : Form
                 legacy.pace.SelectedIndex = (int)PracticePace.Fast;
                 legacy.preferences = legacy.preferences with { ReceiveTestBuilds = true };
                 legacy.WritePreferences();
-                legacy.busy = true;
-                legacy.CheckUpdates().GetAwaiter().GetResult();
-                if (legacy.checkingUpdates) throw new InvalidDataException("A busy launcher checked GitHub.");
-                legacy.busy = false;
+
             }
             using var saved = JsonDocument.Parse(File.ReadAllText(path));
             if (saved.RootElement.TryGetProperty("Channel", out _))
                 throw new InvalidDataException("The legacy update channel is still persisted.");
 
-            using (var reloaded = new LauncherForm(directory.FullName))
+            using (var reloaded = new LauncherForm(storage))
             {
                 if (reloaded.difficulty.SelectedIndex != 2 || reloaded.workers.SelectedItem is not "Авто" ||
                     reloaded.speed.SelectedIndex != (int)SearchSpeed.Balanced ||
@@ -158,7 +142,7 @@ internal sealed class LauncherForm : Form
             }
 
             File.WriteAllText(path, """{"Difficulty":99,"Deck":-1,"Workers":3,"Speed":99,"Pace":99}""");
-            using var invalid = new LauncherForm(directory.FullName);
+            using var invalid = new LauncherForm(storage);
             if (invalid.preferences is not { Difficulty: 3, Deck: 0, Workers: SearchWorkers.Default,
                 Speed: SearchSpeed.Stock, Pace: PracticePace.Original })
                 throw new InvalidDataException("Invalid stored options were not normalized before use.");
@@ -180,6 +164,12 @@ internal sealed class LauncherForm : Form
         table.Controls.Add(new Label { Text = "GWENT: Reborn", AutoSize = true,
             Font = new(Font.FontFamily, 27, FontStyle.Bold), ForeColor = Color.FromArgb(237, 199, 116) });
         table.Controls.Add(new Label { Text = T("Сервер остановлен. Доступна подготовка клиента.", "Server stopped. Client preparation is available."), AutoSize = true });
+        if (legacyExists)
+            table.Controls.Add(new Label { AutoSize = true, MaximumSize = new(535, 0), Text = T(
+                "Обнаружена прежняя установка. Эта сборка использует отдельные профили и настройки.",
+                "An earlier installation was found. This build uses separate profiles and settings.") });
+        table.Controls.Add(new Label { AutoSize = true, Text = T("Тестовая установка · Storage B.1",
+            "Test installation · Storage B.1") });
         table.Controls.Add(status);
         table.Controls.Add(preparation);
         play = AddButton("Играть", "Play", Play);
@@ -204,11 +194,7 @@ internal sealed class LauncherForm : Form
         pace.Items.AddRange([T("Оригинальный", "Original"), T("Ускоренный", "Fast")]);
         table.Controls.Add(aiSettings);
         AddButton("Импортировать архив клиента", "Import client archive", Import);
-        AddButton("Подготовить окружение", "Prepare environment", () =>
-        {
-            var progress = NewProgress();
-            Perform(() => Prepare(progress));
-        });
+        AddButton("Подготовить окружение", "Prepare environment", StartPreparation);
         AddButton("Проверить целостность", "Verify integrity", () => Perform(() =>
         {
             var packageFiles = PackageIntegrity.Verify(AppContext.BaseDirectory);
@@ -218,18 +204,10 @@ internal sealed class LauncherForm : Form
                 $"Program files: {packageFiles}. Client files: {clientFiles}.");
         }));
         AddButton("Диагностика локального TLS", "Local TLS diagnostics", Diagnose);
-        AddButton("Открыть папку журналов", "Open logs", () =>
-        {
-            var logs = Path.Combine(root,"offline-session","runtime","ai",".runtime","logs");
-            var directory = Directory.Exists(logs) ? logs : root;
-            Directory.CreateDirectory(directory);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true });
-        });
-        AddButton("Восстановить компоненты", "Repair components", () =>
-        {
-            var progress = NewProgress();
-            Perform(() => Prepare(progress));
-        });
+        AddButton("Открыть папку игры", "Open game folder", () => OpenFolder(storage.Root));
+        AddButton("Открыть папку журналов", "Open logs", () => OpenFolder(storage.PathFor("Logs")));
+        AddButton("Импортировать зависимости", "Import dependencies", ChooseDependencies);
+        AddButton("Восстановить компоненты", "Repair components", StartPreparation);
         AddButton("Восстановить предыдущую копию", "Restore previous copy", () => Perform(() =>
         {
             store.Restore();
@@ -248,61 +226,7 @@ internal sealed class LauncherForm : Form
         windowed.Text = T("Оконный режим", "Windowed mode");
         table.Controls.Add(windowed);
         table.Controls.Add(language);
-        AddButton("Удалить рабочую копию и ярлык", "Remove working copy and shortcut", Remove);
-        var updates = AddButton("Обновления", "Updates", () => { });
-        var updateMenu = new ContextMenuStrip();
-        updateMenu.Items.Add(T("Проверить обновления", "Check for updates"), null, async (_, _) => await CheckUpdates());
-        updateMenu.Items.Add(T("Откатить компоненты игры", "Roll back game components"), null, (_, _) =>
-        {
-            if (MessageBox.Show(this, T("Восстановить компоненты для прежнего EXE?",
-                "Restore the game components for the previous EXE?"), Text, MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question) != DialogResult.Yes) return;
-            Perform(() => offline.RestorePreviousRuntime()
-                ? T("Компоненты восстановлены. Закройте лаунчер и запустите прежний EXE.",
-                    "Components restored. Close this launcher and run the previous EXE.")
-                : T("Резервная копия компонентов отсутствует.", "No component backup is available."));
-        });
-        AddUpdateToggle(T("Проверять при запуске", "Check at startup"), preferences.CheckOnStartup,
-            value => preferences with { CheckOnStartup = value });
-        AddUpdateToggle(T("Скачивать автоматически", "Download automatically"), preferences.AutoDownload,
-            value => preferences with { AutoDownload = value });
-        AddUpdateToggle(T("Получать тестовые сборки", "Receive test builds"), preferences.ReceiveTestBuilds,
-            value => preferences with { ReceiveTestBuilds = value });
-        updateMenu.Items.Add(T("История версий", "Version history"), null, (_, _) =>
-        {
-            var history = LauncherActivation.Read();
-            var installed = history is null ? Installed.ToString() : string.Join(Environment.NewLine,
-                new[] { history.Active }.Concat(history.Previous).Select(entry =>
-                    $"{entry.Version}   {entry.Activated.ToLocalTime():g}"));
-            MessageBox.Show(this, installed, Text);
-        });
-        updateMenu.Items.Add(T("Откатить лаунчер", "Roll back launcher"), null, (_, _) =>
-        {
-            if (busy || MessageBox.Show(this, T("Запустить предыдущую версию?", "Start the previous version?"),
-                Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-            try
-            {
-                using var operation = offline.AcquireUpdateLock();
-                offline.RestorePreviousRuntimeForUpdate();
-                LauncherActivation.Rollback(Installed);
-                Close();
-            }
-            catch (Exception error)
-            {
-                Log(error);
-                status.Text = T("Откат не выполнен. Подробности в журнале.", "Rollback failed. See the log.");
-            }
-        });
-
-        void AddUpdateToggle(string label, bool initial, Func<bool,Preferences> change)
-        {
-            var option = new ToolStripMenuItem(label) { Checked = initial, CheckOnClick = true };
-            option.Click += (_, _) => { preferences = change(option.Checked); WritePreferences(); };
-            updateMenu.Items.Add(option);
-        }
-        updates.ContextMenuStrip = updateMenu;
-        updates.Click += (_, _) => updateMenu.Show(updates, new Point(0, updates.Height));
-        updates.Disposed += (_, _) => updateMenu.Dispose();
+        AddButton("Удалить рабочую копию", "Remove working copy", Remove);
         AddButton("Выход", "Exit", Close);
 
         difficulty.SelectedIndexChanged -= SavePreferences;
@@ -342,82 +266,6 @@ internal sealed class LauncherForm : Form
             "preparation" => T("Сначала подготовьте игровое окружение.", "Prepare the game environment first."),
             _ => T("Готово к локальному запуску.", "Ready for local play.")
         };
-    }
-
-    private bool checkingUpdates;
-
-    private async Task CheckUpdates(bool background = false)
-    {
-        if (busy || checkingUpdates) return;
-        checkingUpdates = true;
-        busy = true;
-        table.Enabled = false;
-        IDisposable? operation = null;
-        try
-        {
-            operation = offline.AcquireUpdateLock();
-            if (!background) status.Text = T("Проверка обновлений на GitHub…", "Checking GitHub for updates…");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var release = await ReleaseUpdates.CheckAsync(Installed, preferences.ReceiveTestBuilds, timeout.Token);
-            if (IsDisposed) return;
-            if (release is null)
-            {
-                if (!background) status.Text = T("Новых проверенных версий нет.", "No newer verified release.");
-                return;
-            }
-
-            var prompt = T($"Установлена {Installed}. Доступна {release.Version}.",
-                $"Installed {Installed}. Available {release.Version}.");
-            prompt += $"\n{release.Published?.ToLocalTime():g}";
-            prompt += T($"\nПолный пакет до {release.Size / 1048576d:F1} МБ. Компонентное обновление может быть меньше.",
-                $"\nFull package up to {release.Size / 1048576d:F1} MB. Component updates can be smaller.");
-            if (!preferences.AutoDownload && MessageBox.Show(this, prompt + "\n\n" + release.Notes +
-                T("\n\nСкачать и установить?", "\n\nDownload and install?"), Text, MessageBoxButtons.YesNo,
-                MessageBoxIcon.Information) != DialogResult.Yes) return;
-            preparation.Visible = true;
-            preparation.Style = ProgressBarStyle.Continuous;
-            var progress = new Progress<ReleaseUpdates.Progress>(update =>
-            {
-                if (!busy) return;
-                if (update.Total == 0)
-                    status.Text = T("Проверка и распаковка…", "Verifying and extracting…");
-                else
-                {
-                    status.Text = T($"Загрузка компонента {update.Received / 1048576d:F1} / {update.Total / 1048576d:F1} МБ",
-                        $"Downloading component {update.Received / 1048576d:F1} / {update.Total / 1048576d:F1} MB");
-                    preparation.Value = (int)Math.Clamp(update.Received * 100 / update.Total, 0, 100);
-                }
-            });
-            using var download = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            var path = await Task.Run(() => ReleaseUpdates.DownloadAsync(release, Path.Combine(root, "versions"),
-                download.Token, AppContext.BaseDirectory, progress));
-            if (preferences.AutoDownload && MessageBox.Show(this, prompt + "\n\n" + release.Notes +
-                T("\n\nПакет проверен. Установить?", "\n\nVerified package ready. Install?"), Text,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
-            status.Text = T("Проверка нового EXE и перезапуск…", "Verifying the new EXE and restarting…");
-            using var activation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-            await LauncherActivation.InstallAsync(path, release.Version, Installed, activation.Token);
-            closeAfterSession = true;
-        }
-        catch (Exception error)
-        {
-            Log(error);
-            if (!background || preparation.Visible)
-                status.Text = T("Обновление не применено. Подробности в журнале.", "Update not applied. See the log.");
-        }
-        finally
-        {
-            checkingUpdates = false;
-            operation?.Dispose();
-            busy = false;
-            if (!IsDisposed)
-            {
-                preparation.Visible = false;
-                table.Enabled = true;
-                if (closeAfterSession) Close();
-                else RefreshPlay();
-            }
-        }
     }
 
     private void ShowLocalization()
@@ -513,40 +361,80 @@ internal sealed class LauncherForm : Form
         return button;
     }
 
+    private static void OpenFolder(string directory) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true });
+
+    private void ChooseDependencies()
+    {
+        if (busy) return;
+        var choice = MessageBox.Show(this, T("Да — выбрать папку, Нет — выбрать файл.",
+            "Yes opens a folder picker. No opens a file picker."), Text, MessageBoxButtons.YesNoCancel);
+        string source;
+        if (choice == DialogResult.Yes)
+        {
+            using var picker = new FolderBrowserDialog();
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            source = picker.SelectedPath;
+        }
+        else if (choice == DialogResult.No)
+        {
+            using var picker = new OpenFileDialog { CheckFileExists = true };
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            source = picker.FileName;
+        }
+        else return;
+
+        activeSession = new CancellationTokenSource();
+        var token = activeSession.Token;
+        Perform(() =>
+        {
+            PackageIntegrity.Verify(AppContext.BaseDirectory);
+            var importer = new DependencyArchives(storage,
+                Path.Combine(AppContext.BaseDirectory, PortableStorage.RegistryName));
+            var count = importer.Import(source, token);
+            return T($"Проверено и сохранено файлов: {count}.", $"Verified files saved: {count}.");
+        });
+    }
+
     private void Import()
     {
+        if (busy) return;
         using var picker = new OpenFileDialog { Filter = "ZIP (*.zip)|*.zip", CheckFileExists = true };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
         var path = picker.FileName;
         var progress = NewProgress();
+        activeSession = new CancellationTokenSource();
+        var token = activeSession.Token;
         Perform(() =>
         {
-            progress.Report(new(PreparationStage.Package));
-            PackageIntegrity.Verify(AppContext.BaseDirectory);
-            packageVerified = true;
-            if (Directory.Exists(store.Current) && offline.LaunchBlocker() is null)
+            using (offline.AcquireUpdateLock())
             {
-                try { store.Verify(); }
-                catch (Exception error) when (error is IOException or InvalidDataException) { store.Import(path, progress); }
+                progress.Report(new(PreparationStage.Package));
+                PackageIntegrity.Verify(AppContext.BaseDirectory);
+                packageVerified = true;
+                store.Import(path, progress, token);
             }
-            else store.Import(path, progress);
-            try { Shortcut.Create(); }
-            catch (Exception error)
-            {
-                Log(error);
-                return Prepare(progress) + " " + T("Ярлык не создан.", "Shortcut creation failed.");
-            }
-            return Prepare(progress);
+            return Prepare(progress, token);
         });
     }
 
-    private string Prepare(IProgress<PreparationProgress> progress)
+    private void StartPreparation()
+    {
+        if (busy) return;
+        var progress = NewProgress();
+        activeSession = new CancellationTokenSource();
+        var token = activeSession.Token;
+        Perform(() => Prepare(progress, token));
+    }
+
+    private string Prepare(IProgress<PreparationProgress> progress, CancellationToken token = default)
     {
         progress.Report(new(PreparationStage.Package));
         PackageIntegrity.Verify(AppContext.BaseDirectory);
         packageVerified = true;
         store.Verify();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(8));
         offline.PrepareAsync(store.Current, AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
             timeout.Token, progress, ResolveSearchWorkers(), preferences.Speed).GetAwaiter().GetResult();
         return T("Игровое окружение подготовлено.", "Game environment prepared.");
@@ -582,13 +470,13 @@ internal sealed class LauncherForm : Form
         try { status.Text = await Task.Run(action); }
         catch (OperationCanceledException) when (activeSession?.IsCancellationRequested == true)
         {
-            status.Text = T("Игровой сеанс остановлен.", "Game session stopped.");
+            status.Text = T("Операция остановлена.", "Operation stopped.");
         }
         catch (Exception error)
         {
             Log(error);
             status.Text = T("Операция завершилась ошибкой. См. журнал.", "Operation failed. See the local log.");
-            var details = activeSession is null || !preferences.Russian ? error.Message :
+            var details = error is InvalidDataException || activeSession is null || !preferences.Russian ? error.Message :
                 error.Message.StartsWith("Занят") || error.Message.StartsWith("Не запустился") ||
                 error.Message.StartsWith("Локальный сервер") || error.Message.StartsWith("Игровое")
                     ? error.Message : error is FileNotFoundException missing
@@ -686,7 +574,7 @@ internal sealed class LauncherForm : Form
 
     private void ShowHistory()
     {
-        var path = Path.Combine(root, "userdata", "human-games");
+        var path = storage.PathFor("Profiles/History/Legacy");
         var legacy = Directory.Exists(path) ? Directory.GetFiles(path, "*.json") : [];
         var games = legacy.Concat(offline.ProfileMatchReports()).Select(Path.GetFileNameWithoutExtension)
             .OrderDescending(StringComparer.Ordinal).Take(20).ToArray();
@@ -696,14 +584,12 @@ internal sealed class LauncherForm : Form
 
     private void Remove()
     {
-        if (MessageBox.Show(this, T("Удалить рабочую копию и резерв клиента? История и настройки сохранятся.",
-                "Remove the working copy and client backup? Match history and preferences will be preserved."),
+        if (MessageBox.Show(this, T("Удалить рабочую копию? Архив, профили, история и настройки сохранятся.",
+                "Remove the working copy? The archive, profiles, history and preferences will be preserved."),
             Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         Perform(() =>
         {
             offline.Remove();
-            store.RemoveClient();
-            Shortcut.Remove();
             return T("Рабочая копия удалена.", "Working copy removed.");
         });
     }
@@ -742,7 +628,6 @@ internal sealed class LauncherForm : Form
     {
         try
         {
-            Directory.CreateDirectory(root);
             var pending = PreferencesPath + ".tmp";
             File.WriteAllText(pending, JsonSerializer.Serialize(preferences));
             File.Move(pending, PreferencesPath, true);
@@ -761,8 +646,7 @@ internal sealed class LauncherForm : Form
     {
         try
         {
-            Directory.CreateDirectory(root);
-            File.AppendAllText(Path.Combine(root, "launcher.log"), $"{DateTimeOffset.UtcNow:O} {error}{Environment.NewLine}");
+            File.AppendAllText(storage.PathFor("Logs/launcher.log"), $"{DateTimeOffset.UtcNow:O} {error}{Environment.NewLine}");
         }
         catch (Exception logError) when (logError is IOException or UnauthorizedAccessException) { }
     }

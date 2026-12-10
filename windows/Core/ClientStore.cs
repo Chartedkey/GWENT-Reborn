@@ -4,22 +4,57 @@ using System.Text.Json;
 
 namespace Reborn;
 
-public sealed class ClientStore(string root)
+public sealed class ClientStore(string root, PortableStorage? storage = null)
 {
     public const string ArchiveHash = "145cb314466fae0c8db0347875d2468f20d8281c3cee0fcdbe32758aee1235ff";
     public const string GameHash = "bacc0d9774640213f698ae0400023041f8df5aba753ea595fa3b449206198231";
-    public string Current => Path.Combine(root, "client");
-    private string Backup => Path.Combine(root, "client-backup");
-    private string Retired => Path.Combine(root, "client-retired");
+    public string Current => storage?.PathFor("Original/Client") ?? Path.Combine(root, "client");
+    private string Backup => storage?.PathFor("Backups/Imports/Client") ?? Path.Combine(root, "client-backup");
+    private string Retired => storage?.PathFor("Backups/Imports/Retired") ?? Path.Combine(root, "client-retired");
+    private string Staging => storage?.PathFor("Cache/Staging") ?? root;
     private const string Receipt = ".reborn-import.json";
 
-    public void Import(string archivePath, IProgress<PreparationProgress>? progress = null) =>
-        Import(archivePath, ArchiveHash, GameHash, progress);
+    public void Import(string archivePath, IProgress<PreparationProgress>? progress = null,
+        CancellationToken token = default)
+    {
+        if (storage is not null)
+        {
+            progress?.Report(new(PreparationStage.Archive));
+            var entry = new DependencyArchives.Entry("client", "GWENT-0.9.24.3.432.zip", 2428834206, ArchiveHash);
+            var target = storage.PathFor("Original/Archives/" + entry.File);
+            using (storage.Lock("original-archive"))
+            using (var source = DependencyArchives.OpenSource(archivePath))
+            {
+                if (source.Length != entry.Size) throw new InvalidDataException("Unexpected original archive size.");
+                if (File.Exists(target) && UnityPatch.Digest(target) == ArchiveHash)
+                    DependencyArchives.CopyVerified(source, Stream.Null, ArchiveHash, token);
+                else
+                {
+                    storage.RequireSpace(entry.Size);
+                    var staged = storage.PathFor($"Cache/Staging/original-{Guid.NewGuid():N}.part");
+                    try
+                    {
+                        using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        {
+                            DependencyArchives.CopyVerified(source, output, ArchiveHash, token);
+                            output.Flush(flushToDisk: true);
+                        }
+                        if (UnityPatch.Digest(staged) != ArchiveHash)
+                            throw new InvalidDataException("Staged original archive changed.");
+                        File.Move(staged, target, overwrite: true);
+                    }
+                    finally { File.Delete(staged); }
+                }
+            }
+            archivePath = target;
+        }
+        Import(archivePath, ArchiveHash, GameHash, progress, token);
+    }
 
     internal static string Hash(Stream stream) => Convert.ToHexStringLower(SHA256.HashData(stream));
 
     internal void Import(string archivePath, string archiveHash, string gameHash,
-        IProgress<PreparationProgress>? progress = null)
+        IProgress<PreparationProgress>? progress = null, CancellationToken token = default)
     {
         Directory.CreateDirectory(root);
         using var operation = Lock();
@@ -30,18 +65,20 @@ public sealed class ClientStore(string root)
             throw new InvalidDataException("Archive SHA-256 mismatch.");
         archiveFile.Position = 0;
         using var archive = new ZipArchive(archiveFile);
-        var stage = Path.Combine(root, "stage-" + Guid.NewGuid().ToString("N"));
+        var stage = Path.Combine(Staging, "stage-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         var manifest = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             progress?.Report(new(PreparationStage.Import, 0));
             var total = archive.Entries.Sum(entry => entry.Length);
+            storage?.RequireSpace(total);
             long copied = 0;
             var last = 0;
             var buffer = new byte[1024 * 1024];
             foreach (var entry in archive.Entries)
             {
+                token.ThrowIfCancellationRequested();
                 var name = entry.FullName.TrimEnd('/');
                 var path = SafePath(stage, name);
                 if (name.Equals(Receipt, StringComparison.OrdinalIgnoreCase) ||
@@ -56,6 +93,7 @@ public sealed class ClientStore(string root)
                     int read;
                     while ((read = input.Read(buffer)) != 0)
                     {
+                        token.ThrowIfCancellationRequested();
                         output.Write(buffer, 0, read);
                         copied += read;
                         var percent = total == 0 ? 100 : (int)(copied * 100 / total);
@@ -115,7 +153,7 @@ public sealed class ClientStore(string root)
         using var operation = Lock();
         Recover();
         CheckDirectory(Backup);
-        var replaced = Path.Combine(root, "stage-" + Guid.NewGuid().ToString("N"));
+        var replaced = Path.Combine(Staging, "stage-" + Guid.NewGuid().ToString("N"));
         Directory.Move(Current, replaced);
         try { Directory.Move(Backup, Current); }
         catch { Directory.Move(replaced, Current); throw; }
@@ -133,7 +171,7 @@ public sealed class ClientStore(string root)
             _ = Enumerate(path).Count();
             Directory.Delete(path, true);
         }
-        foreach (var stage in Directory.EnumerateDirectories(root, "stage-*"))
+        foreach (var stage in Directory.EnumerateDirectories(Staging, "stage-*"))
         {
             _ = Enumerate(stage).Count();
             Directory.Delete(stage, true);
@@ -142,6 +180,7 @@ public sealed class ClientStore(string root)
 
     private FileStream Lock()
     {
+        if (storage is not null) return storage.Lock("client-import");
         Directory.CreateDirectory(root);
         CheckDirectory(root);
         return new FileStream(Path.Combine(root, ".import.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);

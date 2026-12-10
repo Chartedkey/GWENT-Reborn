@@ -1,4 +1,4 @@
-param([string]$Destination = (Join-Path $PSScriptRoot '../artifacts'))
+param([string]$Destination = (Join-Path $PSScriptRoot '../artifacts'), [switch]$StorageB1)
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 $cache = Join-Path ([System.IO.Path]::GetTempPath()) ('reborn-' + [guid]::NewGuid())
@@ -7,7 +7,15 @@ try {
   $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
   $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
   $env:NUGET_PACKAGES = $cache
-  $bundle = Join-Path $Destination 'GWENT-Reborn-Windows-x64'
+  $version = ([xml](Get-Content Launcher/Launcher.csproj -Raw)).Project.PropertyGroup.Version
+  if ($StorageB1) {
+    $outer = Join-Path $Destination 'storage-b1'
+    if (Test-Path $outer) { throw 'Choose an empty output directory.' }
+    $portable = Join-Path $outer 'GWENT Reborn'
+    $bundle = Join-Path $portable "Core/Windows/$version"
+  } else {
+    $bundle = Join-Path $Destination 'GWENT-Reborn-Windows-x64'
+  }
   if (Test-Path $bundle) { throw 'Choose an empty output directory.' }
   New-Item -ItemType Directory -Force $bundle | Out-Null
   dotnet publish Launcher/Launcher.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -p:DebugType=None -o $bundle
@@ -26,6 +34,17 @@ try {
   Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
   Copy-Item tools/AuditLocalization.py, ../tools/local_profiles.py $tools
+  if ($StorageB1) {
+    Copy-Item security/dependency-registry.json $bundle
+    $module = Join-Path $tools 'local_profiles.py'
+    $text = Get-Content -LiteralPath $module -Raw
+    foreach ($pair in @(@('"server-data"', '"ServerData"'), @('"profiles"', '"ByProfile"'))) {
+      if (!$text.Contains($pair[0])) { throw "Profile path anchor changed: $($pair[0])" }
+    }
+    # Keep the JSON catalog key profiles. Only its history directory is renamed.
+    $text = $text.Replace('runtime / "server-data"', 'runtime / "ServerData"').Replace(' / "profiles" / str(uid)', ' / "ByProfile" / str(uid)')
+    Set-Content -LiteralPath $module -Value $text -Encoding utf8 -NoNewline
+  }
   Copy-Item tools/ProbeRuntime.py, tools/RunRuntime.py (Join-Path $bundle 'runtime')
   $licenses = New-Item -ItemType Directory -Path (Join-Path $bundle 'licenses')
   Get-ChildItem -LiteralPath $cache -Recurse -File |
@@ -37,7 +56,6 @@ try {
   Get-ChildItem -LiteralPath $cache -Recurse -Filter *.nupkg | Sort-Object Name |
     ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $($_.Name)" } |
     Set-Content -Encoding ascii (Join-Path $bundle 'BUILD-PACKAGES.sha256')
-  $version = ([xml](Get-Content Launcher/Launcher.csproj -Raw)).Project.PropertyGroup.Version
   Set-Content -LiteralPath (Join-Path $bundle 'REBORN-VERSION') -Encoding ascii -Value $version
   Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName |
     ForEach-Object {
@@ -45,9 +63,32 @@ try {
       "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $relative"
     } |
     Set-Content -Encoding ascii (Join-Path $bundle 'SHA256SUMS')
-  $zip = Join-Path $Destination 'GWENT-Reborn-Windows-x64.zip'
-  [IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip)
-  "$((Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant())  GWENT-Reborn-Windows-x64.zip" |
+  if ($StorageB1) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (!$vs) { throw 'MSVC x64 tools not found.' }
+    $vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvars64.bat'
+    $entry = Join-Path $portable 'GWENT Reborn.exe'
+    $header = Join-Path $cache 'portable-version.h'
+    Set-Content -Encoding ascii -LiteralPath $header -Value ('#define REBORN_VERSION "' + $version + '"')
+    $source = (Resolve-Path tools/PortableEntry.c).Path
+    $compile = Join-Path $cache 'portable-entry.cmd'
+    @"
+@echo off
+call "$vcvars"
+if errorlevel 1 exit /b 1
+cl /nologo /std:c17 /W4 /O2 /MT /utf-8 /FI:"$header" /Fo:"$cache\PortableEntry.obj" "$source" /Fe:"$entry" /link /SUBSYSTEM:WINDOWS user32.lib
+exit /b %errorlevel%
+"@ | Set-Content -LiteralPath $compile -Encoding ascii
+    & cmd.exe /d /c $compile
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
+    $zip = Join-Path $Destination 'GWENT-Reborn-Storage-B1-Windows-x64.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($outer, $zip)
+  } else {
+    $zip = Join-Path $Destination 'GWENT-Reborn-Windows-x64.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip)
+  }
+  "$((Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($zip))" |
     Set-Content -Encoding ascii "$zip.sha256"
 }
 finally {

@@ -10,7 +10,7 @@ public sealed record CardTextOptions(bool Names = true, bool Descriptions = true
     internal bool Enabled => Names || Descriptions || Terms;
 }
 
-internal sealed class CardLocalization(string session, string expectedDigest)
+internal sealed class CardLocalization(string session, string expectedDigest, string? client = null)
 {
     internal const string RelativePath = "Gwent_Data/StreamingAssets/data_definitions";
     internal const string OriginalDigest = "52a7a46a7bb076a420008be9b2b95647d59e40239059c56e4549654f13f83e1e";
@@ -19,7 +19,7 @@ internal sealed class CardLocalization(string session, string expectedDigest)
     private string Original => Path.Combine(session, ".card-text.original");
     private string RecoveryDigest => Original + ".sha256";
     private string Staged => Path.Combine(session, ".card-text.stage");
-    private string Definitions => ClientStore.SafePath(Path.Combine(session, "client"), RelativePath);
+    private string Definitions => ClientStore.SafePath(client ?? Path.Combine(session, "client"), RelativePath);
 
     internal void Recover()
     {

@@ -4,16 +4,19 @@ using System.Text;
 
 namespace Reborn;
 
-public sealed class OfflineRuntime(string userRoot)
+public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = null)
 {
     private static readonly string[] Tiers = ["easy", "normal", "hard", "impossible"];
     private static readonly string[] Deals = ["roster", "mirror", "surprise"];
-    private string Runtime => Path.Combine(userRoot, "runtime");
-    private string Client => Path.Combine(userRoot, "client");
-    private string Matches => Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "human-games");
-    private string Ready => Path.Combine(userRoot, "prepared.json");
+    private string Runtime => storage?.PathFor("Runtime/Windows") ?? Path.Combine(userRoot, "runtime");
+    private string Client => storage?.PathFor("Game/Client") ?? Path.Combine(userRoot, "client");
+    private string Matches => storage?.PathFor("Profiles/History") ?? Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "human-games");
+    private string Ready => storage?.PathFor("Integrity/Prepared/Windows.json") ?? Path.Combine(userRoot, "prepared.json");
     private string AiState => Path.Combine(Runtime, "ai", ".runtime");
     private string SessionState => Path.Combine(AiState, "windows.json");
+    private string ProfileRoot => storage?.PathFor("Profiles") ?? AiState;
+    private CardLocalization Localization => new(
+        storage?.PathFor("Backups/Transactions") ?? userRoot, CardLocalization.OriginalDigest, Client);
     private static readonly string[] ProfileFiles = ["profile.json", "profiles.json"];
 
     public sealed record LocalProfile(long Id, string Username)
@@ -33,7 +36,7 @@ public sealed class OfflineRuntime(string userRoot)
     public int VerifyCardLocalization()
     {
         using var operation = Lock();
-        new CardLocalization(userRoot, CardLocalization.OriginalDigest).Recover();
+        Localization.Recover();
         return CardLocalization.Verify(Path.Combine(Client, CardLocalization.RelativePath));
     }
 
@@ -69,9 +72,9 @@ public sealed class OfflineRuntime(string userRoot)
         using var operation = Lock();
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
-        var localization = new CardLocalization(userRoot, CardLocalization.OriginalDigest);
+        var localization = Localization;
         localization.Recover();
-        RuntimeUpgrade.Apply(userRoot, Ready, package);
+        CheckPreparedPackage(package);
         foreach (var name in new[] {"python/python.exe", "RunRuntime.py", "ai/dist/GwentAI.dll",
             "ai/dist/host-core/GwentHost.Core.dll", "ai/dist/session_net.dll"})
             if (!File.Exists(ClientStore.SafePath(Runtime, name)))
@@ -112,7 +115,7 @@ public sealed class OfflineRuntime(string userRoot)
 
     public string[] ProfileMatchReports()
     {
-        var path = ClientStore.SafePath(AiState, "profile.json");
+        var path = ClientStore.SafePath(ProfileRoot, "profile.json");
         if (!File.Exists(path)) return [];
         try
         {
@@ -121,7 +124,7 @@ public sealed class OfflineRuntime(string userRoot)
                 !document.RootElement.TryGetProperty("id", out var value) || value.ValueKind != JsonValueKind.Number ||
                 !value.TryGetInt64(out var id) || id <= 0)
                 return [];
-            var folder = ClientStore.SafePath(Matches, $"profiles/{id}");
+            var folder = ClientStore.SafePath(Matches, storage is null ? $"profiles/{id}" : $"ByProfile/{id}");
             return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.json") : [];
         }
         catch (JsonException) { return []; }
@@ -134,7 +137,7 @@ public sealed class OfflineRuntime(string userRoot)
             throw new InvalidOperationException("The game environment must be prepared first.");
         var script = ProfileModule(package);
         string[] args = select is long id
-            ? [AiState, "--select", id.ToString(System.Globalization.CultureInfo.InvariantCulture)] : [AiState];
+            ? [ProfileRoot, "--select", id.ToString(System.Globalization.CultureInfo.InvariantCulture)] : [ProfileRoot];
         var info = StartInfo(Path.Combine(package, "runtime"), script, args, 0, 0, Matches);
         using var process = Process.Start(info) ?? throw new IOException("Unable to load local profiles.");
         var stdout = process.StandardOutput.ReadToEndAsync();
@@ -159,10 +162,10 @@ public sealed class OfflineRuntime(string userRoot)
         using var operation = Lock();
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
-        RuntimeUpgrade.Apply(userRoot, Ready, package);
+        CheckPreparedPackage(package);
         const string session = "runtime/ai/scripts/windows_session.py";
         if (!PreparedIntegrity.Read(Ready).Files.TryGetValue(session, out var expected) ||
-            UnityPatch.Digest(ClientStore.SafePath(userRoot, session)) != expected)
+            UnityPatch.Digest(storage?.SessionFile(session) ?? ClientStore.SafePath(userRoot, session)) != expected)
             throw new InvalidDataException("The prepared profile runtime script has changed.");
         await RunAsync(SessionArguments(windowed: false), 0, 0, token,
             profileModule: ProfileModule(package), createProfile: username);
@@ -183,10 +186,16 @@ public sealed class OfflineRuntime(string userRoot)
     {
         var smokeArguments = SessionArguments(windowed: false, searchWorkers, smoke: true);
         using var operation = Lock();
+        if (storage is { } portable)
+        {
+            await PreparePortableAsync(portable, imported, package, difficulty, deal, smokeArguments,
+                token, progress, speed);
+            return;
+        }
         if (File.Exists(Ready))
         {
-            new CardLocalization(userRoot, CardLocalization.OriginalDigest).Recover();
-            RuntimeUpgrade.Apply(userRoot, Ready, package);
+            Localization.Recover();
+            CheckPreparedPackage(package);
             await RepairUnity(imported,token);
             RuntimeUpgrade.Repair(userRoot, Ready, package, imported);
             progress?.Report(new(PreparationStage.Smoke));
@@ -237,18 +246,116 @@ public sealed class OfflineRuntime(string userRoot)
         if (incomplete is not null) Directory.Delete(incomplete,recursive: true);
     }
 
-    private async Task RepairUnity(string imported, CancellationToken token)
+    private void CheckPreparedPackage(string package)
+    {
+        if (storage is null)
+        {
+            RuntimeUpgrade.Apply(userRoot, Ready, package);
+            return;
+        }
+        if (PreparedIntegrity.Read(Ready).Package != UnityPatch.Digest(Path.Combine(package, "SHA256SUMS")))
+            throw new InvalidDataException("The prepared environment belongs to a different portable package.");
+        PreparedIntegrity.VerifyFiles(userRoot, PreparedIntegrity.Read(Ready), storage);
+    }
+
+    private async Task PreparePortableAsync(PortableStorage portable, string imported, string package,
+        int difficulty, int deal, string[] smoke, CancellationToken token,
+        IProgress<PreparationProgress>? progress, SearchSpeed speed)
+    {
+        token.ThrowIfCancellationRequested();
+        PackageIntegrity.Verify(package);
+        Localization.Recover();
+        var localPatch = new DependencyArchives(portable, Path.Combine(package, PortableStorage.RegistryName)).UnityPlayer();
+        if (File.Exists(Ready))
+        {
+            if (PreparedIntegrity.Read(Ready).Package != UnityPatch.Digest(Path.Combine(package, "SHA256SUMS")))
+                throw new InvalidDataException("The prepared environment belongs to a different portable package.");
+            await RepairUnity(imported, token, localPatch);
+            RuntimeUpgrade.Repair(userRoot, Ready, package, imported, portable);
+            progress?.Report(new(PreparationStage.Smoke));
+            await RunAsync(smoke, difficulty, deal, token, speed);
+            return;
+        }
+        var packagedRuntime = Path.Combine(package, "runtime");
+        var required = ClientStore.Enumerate(imported).Concat(ClientStore.Enumerate(packagedRuntime))
+            .Sum(path => new FileInfo(path).Length);
+        portable.RequireSpace(required);
+        PreservePortableClientData(portable);
+        RemovePortableWork();
+        try
+        {
+            CopyTree(imported, Client, token, PreparationStage.ClientFiles, progress);
+            CopyTree(packagedRuntime, Runtime, token, PreparationStage.RuntimeFiles, progress);
+            progress?.Report(new(PreparationStage.Unity));
+            await UnityPatch.PatchOnlineAsync(Client, token, localPatch);
+            progress?.Report(new(PreparationStage.Setup));
+            await RunAsync(["setup", "--client", Client], difficulty, deal, token);
+            var prior = portable.PathFor("Backups/ClientUserData");
+            if (Directory.Exists(prior))
+                CopyTree(prior, Path.Combine(Client, "UserData"), token, PreparationStage.ClientFiles, null,
+                    overwrite: true, excludeCards: true);
+            progress?.Report(new(PreparationStage.Smoke));
+            await RunAsync(smoke, difficulty, deal, token, speed);
+            progress?.Report(new(PreparationStage.Manifest));
+            RuntimeUpgrade.DisableReporters(userRoot, portable);
+            PreparedIntegrity.Record(userRoot, Ready, Path.Combine(package, "SHA256SUMS"), portable);
+        }
+        catch
+        {
+            File.Delete(Ready);
+            throw;
+        }
+    }
+
+    private void RemovePortableWork()
+    {
+        foreach (var directory in new[] {Client, Runtime})
+        {
+            if (!Directory.Exists(directory)) continue;
+            _ = ClientStore.Enumerate(directory).Count();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private void PreservePortableClientData(PortableStorage portable)
+    {
+        var live = portable.PathFor("Game/Client/UserData");
+        var backup = portable.PathFor("Backups/ClientUserData");
+        var prior = portable.PathFor("Backups/ClientUserData.previous");
+        if (!Directory.Exists(backup) && Directory.Exists(prior)) Directory.Move(prior, backup);
+        if (!Directory.Exists(live) || (!File.Exists(Ready) && Directory.Exists(backup))) return;
+        var pending = portable.PathFor($"Cache/Staging/user-data-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(pending);
+            CopyTree(live, pending, CancellationToken.None, PreparationStage.Manifest, null, excludeCards: true);
+            if (Directory.Exists(prior))
+            {
+                _ = ClientStore.Enumerate(prior).Count();
+                Directory.Delete(prior, recursive: true);
+            }
+            if (Directory.Exists(backup)) Directory.Move(backup, prior);
+            Directory.Move(pending, backup);
+        }
+        finally
+        {
+            if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
+        }
+    }
+
+    private async Task RepairUnity(string imported, CancellationToken token, string? localPatch = null)
     {
         var path = Path.Combine(Client,"UnityPlayer.dll");
         if (File.Exists(path) && UnityPatch.Digest(path) == UnityPatch.Patched) return;
-        var temporary = Path.Combine(userRoot,".unity-repair-" + Guid.NewGuid().ToString("N"));
+        var name = ".unity-repair-" + Guid.NewGuid().ToString("N");
+        var temporary = storage?.PathFor("Cache/Staging/" + name) ?? Path.Combine(userRoot, name);
         Directory.CreateDirectory(temporary);
         try
         {
             var original = ClientStore.SafePath(imported,"UnityPlayer.dll");
             var staging = Path.Combine(temporary,"UnityPlayer.dll");
             File.Copy(original,staging);
-            await UnityPatch.PatchOnlineAsync(temporary,token);
+            await UnityPatch.PatchOnlineAsync(temporary, token, localPatch);
             File.Move(staging,path,overwrite: true);
         }
         finally { Directory.Delete(temporary,recursive: true); }
@@ -267,18 +374,26 @@ public sealed class OfflineRuntime(string userRoot)
     private bool RestorePreviousRuntimeUnderLock()
     {
         if (!Directory.Exists(userRoot)) return false;
-        new CardLocalization(userRoot, CardLocalization.OriginalDigest).Recover();
+        Localization.Recover();
         return RuntimeUpgrade.RestorePrevious(userRoot, Ready);
     }
 
     public void Remove()
     {
         using var operation = Lock();
-        RemoveFiles();
+        if (storage is { } portable)
+        {
+            Localization.Recover();
+            PreservePortableClientData(portable);
+            File.Delete(Ready);
+            RemovePortableWork();
+        }
+        else RemoveFiles();
     }
 
     private FileStream Lock()
     {
+        if (storage is not null) return storage.Lock("session");
         Directory.CreateDirectory(Path.GetDirectoryName(userRoot)!);
         return new FileStream(userRoot + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
@@ -415,6 +530,16 @@ public sealed class OfflineRuntime(string userRoot)
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
         info.Environment.Remove("REBORN_CREATE_PROFILE");
         info.Environment.Remove("REBORN_PROFILE_MODULE");
+        if (storage is { } portable)
+        {
+            var temp = portable.PathFor("Cache/Sessions");
+            info.Environment["TEMP"] = temp;
+            info.Environment["TMP"] = temp;
+            info.Environment["REBORN_PROFILES"] = ProfileRoot;
+            info.Environment["REBORN_LOGS"] = portable.PathFor("Logs/Windows");
+            info.Environment["REBORN_AI_SETTINGS"] = portable.PathFor("Settings/AI/Windows/env");
+            info.Environment["REBORN_SESSION_CACHE"] = temp;
+        }
         if (profileModule is not null) info.Environment["REBORN_PROFILE_MODULE"] = profileModule;
         if (createProfile is not null) info.Environment["REBORN_CREATE_PROFILE"] = createProfile;
         using var process = Process.Start(info) ?? throw new IOException("Unable to start the local runtime.");
@@ -430,7 +555,8 @@ public sealed class OfflineRuntime(string userRoot)
                 await process.WaitForExitAsync(CancellationToken.None);
             }
             var log = new StringBuilder().AppendLine(await stdout).AppendLine(await stderr).ToString();
-            File.AppendAllText(Path.Combine(Path.GetDirectoryName(userRoot)!, "runtime.log"), log);
+            File.AppendAllText(storage?.PathFor("Logs/runtime.log") ??
+                Path.Combine(Path.GetDirectoryName(userRoot)!, "runtime.log"), log);
         }
         if (process.ExitCode != 0)
         {
@@ -459,7 +585,7 @@ public sealed class OfflineRuntime(string userRoot)
     }
 
     private static void CopyTree(string source, string target, CancellationToken token,
-        PreparationStage stage, IProgress<PreparationProgress>? progress)
+        PreparationStage stage, IProgress<PreparationProgress>? progress, bool overwrite = false, bool excludeCards = false)
     {
         progress?.Report(new(stage));
         var files = ClientStore.Enumerate(source).ToArray();
@@ -467,9 +593,11 @@ public sealed class OfflineRuntime(string userRoot)
         {
             token.ThrowIfCancellationRequested();
             var file = files[index];
-            var destination = Path.Combine(target, Path.GetRelativePath(source, file));
+            var relative = Path.GetRelativePath(source, file).Replace('\\', '/');
+            if (excludeCards && relative.StartsWith("GwentAI/cards/", StringComparison.OrdinalIgnoreCase)) continue;
+            var destination = ClientStore.SafePath(target, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(file, destination);
+            File.Copy(file, destination, overwrite);
             var percent = (index + 1) * 100 / files.Length;
             if (percent != index * 100 / files.Length)
                 progress?.Report(new(stage, percent));

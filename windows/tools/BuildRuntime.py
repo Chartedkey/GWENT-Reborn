@@ -135,6 +135,17 @@ def assemble(root, cache):
             '"127.0.0.1 localhost " + " ".join(paths.gog_hosts())')
     replace(paths, 'VENV_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"',
             'VENV_PYTHON = ROOT.parent / "python" / "python.exe"')
+    replace(paths, 'import json', 'import json\nimport os')
+    replace(paths, 'SERVER_DATA = RUNTIME / "server-data"',
+            'SERVER_DATA = (Path(os.environ["REBORN_PROFILES"]) / "ServerData"\n'
+            '               if "REBORN_PROFILES" in os.environ else RUNTIME / "server-data")')
+    replace(session, '    return paths.RUNTIME / "settings" / "env"',
+            '    return Path(os.environ["REBORN_AI_SETTINGS"]) if "REBORN_AI_SETTINGS" in os.environ else paths.RUNTIME / "settings" / "env"')
+    replace(session, 'dir=paths.RUNTIME)', 'dir=os.environ.get("REBORN_SESSION_CACHE", paths.RUNTIME))')
+    replace(session, 'ls.LOG_DIR = paths.RUNTIME / ("logs-smoke" if args.smoke else "logs")',
+            'ls.LOG_DIR = Path(os.environ.get("REBORN_LOGS", paths.RUNTIME)) / ("logs-smoke" if args.smoke else "logs")')
+    replace(session, 'nginx_root = paths.RUNTIME / ("nginx-smoke" if args.smoke else "nginx")',
+            'nginx_root = Path(os.environ.get("REBORN_SESSION_CACHE", paths.RUNTIME)) / ("nginx-smoke" if args.smoke else "nginx")')
     replace(play, '    if not paths.VENV_PYTHON.is_file():\n'
             '        subprocess.run([sys.executable, "-m", "venv", str(ROOT / ".venv")], check=True)\n'
             '    try:\n'
@@ -174,7 +185,7 @@ def assemble(root, cache):
     replace(session, '        profile = ls.session_profile(paths.RUNTIME, args.username)', '''
         import runpy
         profiles = runpy.run_path(os.environ["REBORN_PROFILE_MODULE"])
-        profile = profiles["session_profile"](paths.RUNTIME, ls.request, ls.default_username,
+        profile = profiles["session_profile"](Path(os.environ.get("REBORN_PROFILES", paths.RUNTIME)), ls.request, ls.default_username,
                                                os.environ.get("REBORN_CREATE_PROFILE"))
         if "REBORN_CREATE_PROFILE" in os.environ:
             return'''.lstrip("\n"))

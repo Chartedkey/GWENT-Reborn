@@ -96,6 +96,71 @@ try
     Expect<InvalidDataException>(() => store.Import(first.Path, first.Hash, "wrong"));
     foreach (var bad in new[] { traversal, absolute, device })
         Expect<InvalidDataException>(() => Add(bad));
+    var portableLayout = new PortableStorage(Path.Combine(root, "Гвинт test", "GWENT Reborn"));
+    portableLayout.Initialize();
+    var identity = portableLayout.PathFor("Integrity/Installation.json");
+    var identityHash = Digest(identity);
+    portableLayout.Initialize();
+    Require(Digest(identity) == identityHash && Directory.Exists(portableLayout.PathFor("Profiles/ServerData")) &&
+        Directory.Exists(portableLayout.PathFor("Game")), "portableLayout layout and stable identity");
+    var portableLayoutClient = new ClientStore(portableLayout.PathFor("Original"), portableLayout);
+    portableLayoutClient.Import(first.Path, first.Hash, first.Game);
+    Require(portableLayoutClient.Verify() == 2 && Digest(first.Path) == first.Hash &&
+        portableLayoutClient.Current == portableLayout.PathFor("Original/Client"), "verified client copied within the portableLayout tree");
+    using (var portableCancellation = new CancellationTokenSource())
+    {
+        portableCancellation.Cancel();
+        Expect<OperationCanceledException>(() => portableLayoutClient.Import(second.Path, second.Hash, second.Game,
+            token: portableCancellation.Token));
+        Require(File.ReadAllText(Path.Combine(portableLayoutClient.Current, "Gwent.exe")) == "original",
+            "portableCancellation import leaves the existing copy usable");
+    }
+    Expect<IOException>(() => portableLayout.RequireSpace(long.MaxValue));
+
+    var dependency = Path.Combine(root, "test.whl");
+    File.WriteAllText(dependency, "original");
+    var entry = new DependencyArchives.Entry("fixture", "test.whl", new FileInfo(dependency).Length, Digest(dependency));
+    var registry = Path.Combine(root, "registry.json");
+    File.WriteAllText(registry, System.Text.Json.JsonSerializer.Serialize(new
+    {
+        schema = 1,
+        components = new[] { new { id = entry.Id, file = entry.File, size_bytes = entry.Size,
+            sha256 = entry.Digest, group = "windows" } }
+    }));
+    var archives = new DependencyArchives(portableLayout, registry);
+    Require(archives.Import(dependency, CancellationToken.None) == 1, "local dependency file import");
+    var dependencyFolder = Path.Combine(root, "offline-dependencies");
+    Directory.CreateDirectory(dependencyFolder);
+    File.Copy(dependency, Path.Combine(dependencyFolder, entry.File));
+    Require(archives.Import(dependencyFolder, CancellationToken.None) == 1, "local dependency folder import");
+    File.WriteAllText(dependency, "modified");
+    Expect<InvalidDataException>(() => archives.Import(dependency, CancellationToken.None));
+    Require(Digest(archives.Destination(entry)) == entry.Digest, "bad input cannot replace the verified copy");
+    File.WriteAllText(dependency, "wrong size");
+    Expect<InvalidDataException>(() => archives.Import(dependency, CancellationToken.None));
+    Require(!Directory.EnumerateFiles(portableLayout.PathFor("Cache/Staging")).Any(),
+        "failed import leaves no staged file");
+
+    var portableLayoutRuntime = new OfflineRuntime(portableLayout.Root, portableLayout);
+    var runtimeCode = portableLayout.PathFor("Runtime/Windows/ai/dist/GwentAI.dll");
+    Directory.CreateDirectory(Path.GetDirectoryName(runtimeCode)!);
+    File.WriteAllText(runtimeCode, "runtime");
+    var working = portableLayout.PathFor("Game/Client/UserData");
+    Directory.CreateDirectory(working);
+    File.WriteAllText(Path.Combine(working, "settings.txt"), "settings");
+    var database = portableLayout.PathFor("Profiles/ServerData/gwent.db");
+    File.WriteAllText(database, "profile data fixture");
+    var receiptPath = portableLayout.PathFor("Integrity/Prepared/Windows.json");
+    PreparedIntegrity.Record(portableLayout.Root, receiptPath, registry, portableLayout);
+    PreparedIntegrity.Verify(portableLayout.Root, receiptPath, registry, portableLayout);
+    File.WriteAllText(runtimeCode, "damaged");
+    Expect<InvalidDataException>(() => PreparedIntegrity.Verify(portableLayout.Root, receiptPath, registry, portableLayout));
+    portableLayoutRuntime.Remove();
+    Require(File.ReadAllText(database) == "profile data fixture" &&
+        File.ReadAllText(portableLayout.PathFor("Backups/ClientUserData/settings.txt")) == "settings" &&
+        !Directory.Exists(portableLayout.PathFor("Game/Client")) && portableLayoutClient.Verify() == 2,
+        "work removal preserves original, base and client user data");
+
     var progress = new ProgressRecorder();
     store.Import(first.Path, first.Hash, first.Game, progress);
     Require(progress.Updates[0].Stage == PreparationStage.Archive &&

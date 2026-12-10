@@ -1,0 +1,85 @@
+name: Windows Storage B.1
+on:
+  push:
+    branches: [feat/windows-storage-b1]
+    paths: ['windows/**', '.github/workflows/reborn-windows-storage-b1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Test importer, rollback, removal and loopback TLS
+        run: dotnet run --project Tests/Tests.csproj -c Release
+      - name: Test pinned nginx against trusted and unexpected local backends
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'reborn-nginx'
+          dotnet run --project Tests/Tests.csproj -c Release -- --nginx-fixtures $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'TLS fixture generation failed.' }
+          python tools/TestNginx.py $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'nginx TLS test failed.' }
+      - name: Build and verify the portable ZIP on Windows
+        id: portable
+        run: |
+          ./tools/Publish.ps1 -StorageB1
+          $core = ./tools/TestStorageB1.ps1
+          "core=$core" >> $env:GITHUB_OUTPUT
+      - name: Verify packaged Local Casual and profile behavior
+        env:
+          REBORN_TEST_CORE: ${{ steps.portable.outputs.core }}
+        run: |
+          $core = $env:REBORN_TEST_CORE
+          dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Casual regression failed.' }
+          $env:REBORN_TEST_AI = Join-Path $core 'runtime/ai'
+          $env:PYTHONPATH = Join-Path $core 'tools'
+          & "$core/runtime/python/python.exe" -B tools/TestStorageProfiles.py "$core"
+          if ($LASTEXITCODE -ne 0) { throw 'Portable profiles regression failed.' }
+      - name: Validate signed Unity patch and offline runtime
+        env:
+          REBORN_TEST_CORE: ${{ steps.portable.outputs.core }}
+        run: |
+          $pins = Get-Content security/runtime-lock.json -Raw | ConvertFrom-Json
+          $patch = Join-Path $env:RUNNER_TEMP 'UnityPlayerP.dll'
+          Invoke-WebRequest $pins.unityPatch.url -OutFile $patch
+          if ((Get-FileHash $patch).Hash -ne $pins.unityPatch.sha256) { throw 'Unity patch digest mismatch.' }
+          $signature = Get-AuthenticodeSignature $patch
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Unity Technologies') {
+            throw "Unity Authenticode validation failed: $($signature.Status)"
+          }
+          $before = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
+          $serviceNames = @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)
+          $address = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
+            Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.IPAddress -notmatch '^169\.254\.' } |
+            Select-Object -First 1 -ExpandProperty IPAddress
+          if (!$address) { throw 'No IPv4 address for the local TCP ownership probe.' }
+          & "$env:REBORN_TEST_CORE/runtime/python/python.exe" -B "$env:REBORN_TEST_CORE/runtime/ProbeRuntime.py" $address
+          if ($LASTEXITCODE -ne 0) { throw 'Portable runtime smoke failed.' }
+          $after = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
+          if (Compare-Object $before $after) { throw 'Root store changed during the runtime probe.' }
+          if (Compare-Object $serviceNames @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)) {
+            throw 'Service list changed during the runtime probe.'
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: GWENT-Reborn-Storage-B1-Windows-x64
+          if-no-files-found: error
+          path: |
+            windows/artifacts/GWENT-Reborn-Storage-B1-Windows-x64.zip
+            windows/artifacts/GWENT-Reborn-Storage-B1-Windows-x64.zip.sha256
+            windows/artifacts/Storage-B1-directory-tree.txt
+            windows/artifacts/Storage-B1-settings.png

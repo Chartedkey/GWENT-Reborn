@@ -4,9 +4,9 @@ namespace Reborn;
 
 internal static class PreparedIntegrity
 {
-    internal static void Record(string root, string receipt, string packageManifest)
+    internal static void Record(string root, string receipt, string packageManifest, PortableStorage? storage = null)
     {
-        var hashes = Files(root).ToDictionary(file => file, file => UnityPatch.Digest(ClientStore.SafePath(root, file)),
+        var hashes = Files(root, storage).ToDictionary(file => file, file => UnityPatch.Digest(Located(root, file, storage)),
             StringComparer.OrdinalIgnoreCase);
         Write(receipt, new Receipt(UnityPatch.Digest(packageManifest), hashes, "0.3.1"));
     }
@@ -22,20 +22,20 @@ internal static class PreparedIntegrity
         JsonSerializer.Deserialize<Receipt>(File.ReadAllText(receipt))
         ?? throw new InvalidDataException("Prepared-session manifest is invalid.");
 
-    internal static void Verify(string root, string receipt, string packageManifest)
+    internal static void Verify(string root, string receipt, string packageManifest, PortableStorage? storage = null)
     {
         var expected = Read(receipt);
         if (expected.Package != UnityPatch.Digest(packageManifest))
             throw new InvalidDataException("Prepared environment belongs to a different package.");
-        VerifyFiles(root, expected);
+        VerifyFiles(root, expected, storage);
     }
 
-    internal static void VerifyFiles(string root, Receipt expected)
+    internal static void VerifyFiles(string root, Receipt expected, PortableStorage? storage = null)
     {
         foreach (var (name, hash) in expected.Files)
         {
             if (IsMutable(name)) continue;
-            var path = ClientStore.SafePath(root, name);
+            var path = Located(root, name, storage);
             if (!File.Exists(path) || UnityPatch.Digest(path) != hash)
                 throw new InvalidDataException($"Prepared file changed: {name}");
         }
@@ -46,14 +46,23 @@ internal static class PreparedIntegrity
         name.Contains("/__pycache__/", StringComparison.OrdinalIgnoreCase) ||
         name.Contains("/server-data/", StringComparison.OrdinalIgnoreCase);
 
-    private static IEnumerable<string> Files(string root) => ClientStore.Enumerate(root)
-        .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+    private static string Located(string root, string name, PortableStorage? storage) =>
+        storage?.SessionFile(name) ?? ClientStore.SafePath(root, name);
+
+    private static IEnumerable<string> Files(string root, PortableStorage? storage) =>
+        (storage is null ? RelativeFiles(root, "") :
+            RelativeFiles(storage.PathFor("Game/Client"), "client/")
+                .Concat(RelativeFiles(storage.PathFor("Runtime/Windows"), "runtime/")))
         .Where(path => path.StartsWith("client/", StringComparison.OrdinalIgnoreCase)
             ? IsClientFile(path)
             : path.StartsWith("runtime/", StringComparison.OrdinalIgnoreCase) &&
               (!path.StartsWith("runtime/ai/.runtime/", StringComparison.OrdinalIgnoreCase) ||
                path.StartsWith("runtime/ai/.runtime/certs/", StringComparison.OrdinalIgnoreCase) ||
                path.Equals("runtime/ai/.runtime/windows.json", StringComparison.OrdinalIgnoreCase)));
+
+    private static IEnumerable<string> RelativeFiles(string directory, string prefix) =>
+        ClientStore.Enumerate(directory)
+            .Select(path => prefix + Path.GetRelativePath(directory, path).Replace('\\', '/'));
 
     private static bool IsClientFile(string name) =>
         !name.EndsWith(".log", StringComparison.OrdinalIgnoreCase) &&

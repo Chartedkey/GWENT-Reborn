@@ -20,13 +20,14 @@ internal static class RuntimeUpgrade
     private const string Pending = ".upgrade-pending";
     private const string Previous = ".upgrade-previous";
 
-    internal static void DisableReporters(string root)
+    internal static void DisableReporters(string root, PortableStorage? storage = null)
     {
         foreach (var name in CrashReporters)
         {
-            var reporter = ClientStore.SafePath(root, name);
+            var reporter = storage?.SessionFile(name) ?? ClientStore.SafePath(root, name);
             if (!File.Exists(reporter)) continue;
-            var saved = ClientStore.SafePath(root, "disabled-reporters/" + Path.GetFileName(reporter));
+            var saved = storage?.PathFor("Backups/DisabledReporters/" + Path.GetFileName(reporter)) ??
+                ClientStore.SafePath(root, "disabled-reporters/" + Path.GetFileName(reporter));
             Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
             File.Move(reporter, saved);
         }
@@ -108,7 +109,7 @@ internal static class RuntimeUpgrade
         }
     }
 
-    internal static void Repair(string root, string receipt, string package, string imported)
+    internal static void Repair(string root, string receipt, string package, string imported, PortableStorage? storage = null)
     {
         PackageIntegrity.Verify(package);
         var existing = PreparedIntegrity.Read(receipt);
@@ -132,18 +133,18 @@ internal static class RuntimeUpgrade
         foreach (var (name, digest) in files.ToArray())
         {
             if (!name.StartsWith("client/", StringComparison.OrdinalIgnoreCase)) continue;
-            var target = ClientStore.SafePath(root, name);
+            var target = storage?.SessionFile(name) ?? ClientStore.SafePath(root, name);
             if (File.Exists(target) && UnityPatch.Digest(target) == digest) continue;
             var original = ClientStore.SafePath(imported, name["client/".Length..]);
             if (File.Exists(original) && UnityPatch.Digest(original) == digest)
                 RestoreFile(name, original, digest);
         }
         PreparedIntegrity.Write(receipt, existing with { Files = files });
-        PreparedIntegrity.VerifyFiles(root, existing with { Files = files });
+        PreparedIntegrity.VerifyFiles(root, existing with { Files = files }, storage);
 
         void RestoreFile(string name, string source, string digest)
         {
-            var destination = ClientStore.SafePath(root, name);
+            var destination = storage?.SessionFile(name) ?? ClientStore.SafePath(root, name);
             if (!File.Exists(destination) || UnityPatch.Digest(destination) != digest)
                 Copy(source, destination);
             files[name] = digest;

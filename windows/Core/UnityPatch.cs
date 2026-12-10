@@ -10,13 +10,19 @@ public static class UnityPatch
     private const string Source = "https://security-patches.unity.com/bc0977e0-21a9-4f6e-9414-4f44b242110a/winplayers/9a4698ca96b3035c16bd3f2ec27880782d21d0bd/UnityPlayerP.dll";
     private const int MaximumSize = 64 * 1024 * 1024;
 
-    public static async Task PatchOnlineAsync(string client, CancellationToken token)
+    public static async Task PatchOnlineAsync(string client, CancellationToken token, string? localPatch = null)
     {
         var path = Path.Combine(client, "UnityPlayer.dll");
         if (Digest(path) == Patched)
             return;
         if (Digest(path) != Original)
             throw new InvalidDataException("This Unity player is not the exact supported original.");
+        if (localPatch is not null)
+        {
+            await using var local = DependencyArchives.OpenSource(localPatch);
+            await ApplyAsync(path, local, Original, Patched, token);
+            return;
+        }
         using var handler = new HttpClientHandler
         {
             AllowAutoRedirect = false,
