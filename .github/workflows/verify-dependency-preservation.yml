@@ -1,0 +1,45 @@
+name: Verify dependency storage policy
+on:
+  push:
+    branches: [verify/dependency-preservation]
+    paths: [.github/workflows/verify-dependency-preservation.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require immutable releases
+        env:
+          GH_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api --silent "repos/$GH_REPO/immutable-releases"
+      - name: Preserve the verified Mac 0A-2 compiler output
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          name=GWENT-Reborn-Mac-0A-2-actions.zip
+          sha=fbdf525bd8474dd88a8a498bdec71b9eed03c86a5ffd46779a5fb667d5d94a1f
+          gh release view deps-macos-v1 --json isDraft --jq .isDraft | grep -Fxq true
+          gh api "repos/$GH_REPO/actions/artifacts/16198166092" --jq .digest | grep -Fxq "sha256:$sha"
+          gh api "repos/$GH_REPO/actions/artifacts/16198166092/zip" > "$name"
+          sha256sum --strict -c <(printf '%s  %s\n' "$sha" "$name")
+          python3 - "$name" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              names = archive.namelist()
+              assert len(names) == len(set(names))
+              assert "mac/support/runtime.tar.xz" in names
+              for name in names:
+                  parts = name.lower().replace("\\", "/").split("/")
+                  assert parts[0] == "mac"
+                  assert not set(parts) & {"..", "gwent.exe", "gwent_data", "client", "profile.json", "gwent.db"}
+          PY
+          gh release upload deps-macos-v1 "$name"
+          echo "VERIFIED_DEPENDENCY $name $sha $(stat -c '%s' "$name")"
