@@ -61,6 +61,8 @@ jobs:
           if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Unity Technologies') {
             throw "Unity Authenticode validation failed: $($signature.Status)"
           }
+          dotnet run --project Tests/Tests.csproj -c Release -- --portable-unity-import "$patch" "$env:REBORN_TEST_CORE/dependency-registry.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Official Unity archive import verification failed.' }
           $before = @(Get-ChildItem Cert:/CurrentUser/Root | Select-Object -ExpandProperty Thumbprint | Sort-Object)
           $serviceNames = @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)
           $address = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |

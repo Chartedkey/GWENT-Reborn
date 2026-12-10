@@ -10,6 +10,32 @@ if (args is ["--project-original-text", var source, var localizedTarget])
     return;
 }
 
+if (args is ["--portable-unity-import", var unityArchive, var registryFile])
+{
+    var fixture = Directory.CreateTempSubdirectory("reborn-storage-b1-");
+    try
+    {
+        var storage = new PortableStorage(Path.Combine(fixture.FullName, "Гвинт"));
+        storage.Initialize();
+        var importer = new DependencyArchives(storage, registryFile);
+        Require(importer.Import(unityArchive, CancellationToken.None) == 1, "verified official Unity import");
+        var saved = importer.UnityPlayer() ?? throw new InvalidDataException("Missing imported Unity player.");
+        var copy = Path.Combine(fixture.FullName, Path.GetFileName(unityArchive));
+        File.Copy(unityArchive, copy);
+        using (var stream = File.Open(copy, FileMode.Open))
+        {
+            var firstByte = stream.ReadByte();
+            stream.Position = 0;
+            stream.WriteByte((byte)(firstByte ^ 1));
+        }
+        Expect<InvalidDataException>(() => importer.Import(copy, CancellationToken.None));
+        Require(Digest(saved) == UnityPatch.Patched, "wrong SHA-256 cannot replace the verified Unity player");
+        Console.WriteLine("PASS: original Unity patch imported through the portable registry; tampered copy rejected.");
+    }
+    finally { fixture.Delete(recursive: true); }
+    return;
+}
+
 if (args is ["--nginx-fixtures", var destination])
 {
     Directory.CreateDirectory(destination);

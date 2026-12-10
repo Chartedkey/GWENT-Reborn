@@ -15,6 +15,13 @@ text = text.replace('self.runtime / "server-data"', 'self.runtime / "ServerData"
 text = text.replace('self.root / "human-games"', 'self.root / "Profiles" / "History"')
 text = text.replace('        legacy, prior, new =', '''        self.assertEqual(directory, base / "ByProfile" / "42")
         legacy, prior, new =''')
+text = text.replace('            collection = request(apath + "/cards")["items"]',
+                    '            currencies = request(apath + "/currencies")["items"]\n'
+                    '            self.assertTrue(currencies)\n'
+                    '            collection = request(apath + "/cards")["items"]')
+text = text.replace('            self.assertEqual(len(profiles.users(self.runtime)), 2)',
+                    '            self.assertEqual(request(apath + "/currencies")["items"], currencies)\n'
+                    '            self.assertEqual(len(profiles.users(self.runtime)), 2)')
 sys.path.insert(0, str(package / "tools"))
 with tempfile.TemporaryDirectory(prefix="reborn-portable-tests-") as directory:
     fixture = Path(directory) / "portable_profiles.py"

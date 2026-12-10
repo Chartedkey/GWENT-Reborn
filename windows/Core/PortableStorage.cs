@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace Reborn;
@@ -100,8 +102,26 @@ public sealed class PortableStorage
 
     internal void RequireSpace(long bytes)
     {
-        var volume = new DriveInfo(Path.GetPathRoot(Root)!);
-        if (volume.AvailableFreeSpace < bytes)
+        ulong free;
+        if (OperatingSystem.IsWindows())
+        {
+            if (!GetDiskFreeSpaceEx(Root, out free, out _, out _))
+                throw new IOException("Unable to read free space in the portable folder.",
+                    new Win32Exception(Marshal.GetLastWin32Error()));
+        }
+        else
+        {
+            var volume = DriveInfo.GetDrives()
+                .Where(drive => Root.StartsWith(Path.TrimEndingDirectorySeparator(drive.Name) + "/", StringComparison.Ordinal)
+                    || Root == drive.Name || drive.Name == "/")
+                .MaxBy(drive => drive.Name.Length)!;
+            free = (ulong)volume.AvailableFreeSpace;
+        }
+        if (free < (ulong)bytes)
             throw new IOException("There is not enough free space in the portable folder.");
     }
+
+    [DllImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetDiskFreeSpaceEx(string directory, out ulong available,
+        out ulong total, out ulong totalFree);
 }
