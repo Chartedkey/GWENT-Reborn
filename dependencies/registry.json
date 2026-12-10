@@ -19,7 +19,7 @@
       "group": "windows",
       "license": "PSF-2.0; Microsoft runtime and bundled notices",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "dotnet-runtime-win",
@@ -34,7 +34,7 @@
       "group": "windows",
       "license": "MIT; Microsoft third-party notices",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "gwent-ai",
@@ -49,7 +49,9 @@
       "group": "common",
       "license": "PolyForm Noncommercial 1.0.0; Somnia MIT; bundled notices",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py; macOS mac/prototype.py; Gwent AI scripts/setup.sh; mac/build-ai-session.sh; mac/build-support.sh",
-      "status": "verified_local"
+      "status": "published_verified",
+      "notice": "Required Notice: Copyright brittain9 (https://github.com/brittain9)",
+      "note": "Upstream ZIP contains its notice, licenses, Somnia server, source, AI hosts and GalaxyCommunication shim. Original client is imported separately."
     },
     {
       "id": "nginx-win",
@@ -64,7 +66,7 @@
       "group": "windows",
       "license": "BSD-2-Clause; see archive for OpenSSL, PCRE and zlib",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py; windows/tools/TestNginx.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "melonloader",
@@ -79,7 +81,7 @@
       "group": "common",
       "license": "Apache-2.0; bundled Harmony and other notices",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py; macOS mac/prototype.py; Gwent AI scripts/setup.sh",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-archspec",
@@ -94,7 +96,7 @@
       "group": "windows",
       "license": "Apache-2.0 OR MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-astc_encoder_py",
@@ -109,7 +111,7 @@
       "group": "windows",
       "license": "MIT; bundled ARM codec Apache-2.0",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-attrs",
@@ -124,7 +126,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-brotli",
@@ -139,7 +141,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-etcpak",
@@ -154,7 +156,7 @@
       "group": "windows",
       "license": "MIT; bundled notices",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-fmod_toolkit",
@@ -164,7 +166,7 @@
       "size_bytes": 795709,
       "sha256": "a56432c291d0cfbf9e88dcb94e144bc9f244672590871398f8e1891d5d6f3c2e",
       "source_url": "https://files.pythonhosted.org/packages/d2/3d/0bc89ec60114514bae299c589ebece9b46361e6f6b64d521f905a029b855/fmod_toolkit-0.1.3-cp38-abi3.abi3t-win_amd64.whl",
-      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-windows-v1/fmod_toolkit-0.1.3-cp38-abi3.abi3t-win_amd64.whl",
+      "target_url": null,
       "mirror_url": null,
       "group": "windows",
       "license": "MIT wrapper; proprietary FMOD runtime",
@@ -185,7 +187,7 @@
       "group": "windows",
       "license": "BSD-3-Clause",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-lz4",
@@ -200,7 +202,7 @@
       "group": "windows",
       "license": "BSD-3-Clause; bundled LZ4 BSD-2-Clause",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-pillow",
@@ -215,7 +217,7 @@
       "group": "windows",
       "license": "MIT-CMU; bundled notices",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-pyfmodex",
@@ -230,7 +232,7 @@
       "group": "windows",
       "license": "MIT wrapper",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-texture2ddecoder",
@@ -245,7 +247,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-typetreegeneratorapi",
@@ -255,7 +257,7 @@
       "size_bytes": 7859632,
       "sha256": "e96003e973c8d52d221b4ae50f377bcaf7538f2098e437d5383a1b7f13fa72ba",
       "source_url": "https://files.pythonhosted.org/packages/ed/bc/f911995cae93fa8fd882a677f6bc304965db6f066bbabdee6e761762d512/typetreegeneratorapi-0.0.10-cp36-abi3-win_amd64.whl",
-      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-windows-v1/typetreegeneratorapi-0.0.10-cp36-abi3-win_amd64.whl",
+      "target_url": null,
       "mirror_url": null,
       "group": "windows",
       "license": "MIT wrapper; bundled binary notices require review",
@@ -276,7 +278,7 @@
       "group": "windows",
       "license": "MIT; bundled notices",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-websockets",
@@ -291,7 +293,7 @@
       "group": "windows",
       "license": "BSD-3-Clause",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "python-win-tpk_ar",
@@ -306,7 +308,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-harmonyx",
@@ -321,7 +323,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-mono.cecil",
@@ -336,7 +338,7 @@
       "group": "common",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py; mac/build-ai-session.sh; tools/ai-harness",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-monomod.backports",
@@ -351,7 +353,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-monomod.core",
@@ -366,7 +368,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-monomod.ilhelpers",
@@ -381,7 +383,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-monomod.runtimedetour",
@@ -396,7 +398,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-monomod.utils",
@@ -411,7 +413,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-system.security.permissions",
@@ -426,7 +428,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nuget-system.windows.extensions",
@@ -441,7 +443,7 @@
       "group": "windows",
       "license": "MIT",
       "used_by": "Windows windows/security/runtime-lock.json; windows/tools/BuildRuntime.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "unity-fixed-player",
@@ -488,7 +490,7 @@
       "group": "macos",
       "license": "LGPL-2.1-or-later; bundled notices",
       "used_by": "mac/graphics.py",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "mac-wine",
@@ -498,12 +500,13 @@
       "size_bytes": 166321980,
       "sha256": "2a6bcf2a3bf13cddf825599b6bc1e3659cbf71e1282c6d77141a92f6ac8d4c68",
       "source_url": "https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_8.tar.xz",
-      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-macos-v1/WS12WineSikarugir10.0_8.tar.xz",
+      "target_url": null,
       "mirror_url": null,
       "group": "macos",
       "license": "LGPL-2.1-or-later; bundled libraries with separate notices",
       "used_by": "mac/graphics.py",
-      "status": "verified_local"
+      "status": "corresponding_source_pending",
+      "note": "Exact binary was downloaded and verified. Confirm the exact patched corresponding source and bundled notices before rehosting."
     },
     {
       "id": "mac-template",
@@ -513,12 +516,14 @@
       "size_bytes": 96202912,
       "sha256": "547ae98121ca80ce1c259eff44c4365d62c915ac47d5453e9480ef1f3f51eb9f",
       "source_url": "https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.26.tar.xz",
-      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-macos-v1/Template-1.0.26.tar.xz",
+      "target_url": null,
       "mirror_url": null,
       "group": "macos",
       "license": "Apple Game Porting Toolkit noncommercial terms; mixed open-source components and closed Sikarugir Launcher",
       "used_by": "mac/graphics.py",
-      "status": "redistribution_unconfirmed"
+      "status": "redistribution_unconfirmed",
+      "note": "Restored by the user. SHA-256 verified from original bytes. Sikarugir distinguishes its closed Launcher from LGPL components. Apple GPTK has separate noncommercial terms. Full-archive redistribution rights remain unconfirmed.",
+      "license_url": "https://github.com/Sikarugir-App/Sikarugir#components-that-dont-fall-under-lgpl-21-license"
     },
     {
       "id": "mac-dxvk-wine",
@@ -528,12 +533,13 @@
       "size_bytes": 185303032,
       "sha256": "b50dc50ec7f41d58b115a6b685d4d1315ba3c797bd3aa0f49213f2703cb82388",
       "source_url": "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz",
-      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-macos-v1/wine-stable-11.0_1-macos-x64.tar.xz",
+      "target_url": null,
       "mirror_url": null,
       "group": "macos",
       "license": "LGPL-2.1-or-later; MoltenVK Apache-2.0; bundled notices",
       "used_by": "mac/ci_dxmt_runtime.py; scripts/setup.sh",
-      "status": "verified_local"
+      "status": "corresponding_source_pending",
+      "note": "Exact binary was downloaded and verified. Confirm the exact patched corresponding source and bundled notices before rehosting. Release bundles Wine Gecko 2.47.4 and Wine Mono 10.4.1 along with MoltenVK. The release names GStreamer 1.28.1 as a host requirement."
     },
     {
       "id": "mac-dxvk",
@@ -548,7 +554,7 @@
       "group": "macos",
       "license": "Zlib; bundled notices",
       "used_by": "mac/ci_dxmt_runtime.py; scripts/setup.sh",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "uv-mac",
@@ -563,7 +569,7 @@
       "group": "macos",
       "license": "Apache-2.0 OR MIT",
       "used_by": "mac/run.command; upstream setup; mac CI",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "mono-source",
@@ -578,7 +584,7 @@
       "group": "macos",
       "license": "MIT; COPYING.LIB and third-party notices",
       "used_by": "mac/build-support.sh; upstream build-mono.sh",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "nginx-source",
@@ -593,7 +599,7 @@
       "group": "macos",
       "license": "BSD-2-Clause",
       "used_by": "mac/build-support.sh; upstream build-nginx.sh",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "openssl-source",
@@ -608,7 +614,7 @@
       "group": "macos",
       "license": "Apache-2.0",
       "used_by": "macOS upstream build-nginx.sh",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "pcre2-source",
@@ -623,7 +629,7 @@
       "group": "macos",
       "license": "BSD-3-Clause with PCRE2 exceptions",
       "used_by": "macOS upstream build-nginx.sh",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "websockets-mac",
@@ -638,7 +644,7 @@
       "group": "macos",
       "license": "BSD-3-Clause",
       "used_by": "macOS upstream server/requirements.txt; hash from PyPI, not pinned in launcher",
-      "status": "verified_local"
+      "status": "published_verified"
     },
     {
       "id": "original-client",
@@ -660,7 +666,7 @@
       "name": "GWENT Reborn Mac 0A-2 support artifact",
       "version": "artifact 16198166092",
       "file": "GWENT-Reborn-Mac-0A-2-actions.zip",
-      "size_bytes": null,
+      "size_bytes": 83160193,
       "sha256": "fbdf525bd8474dd88a8a498bdec71b9eed03c86a5ffd46779a5fb667d5d94a1f",
       "source_url": "https://api.github.com/repos/Chartedkey/GWENT-Reborn/actions/artifacts/16198166092/zip",
       "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-macos-v1/GWENT-Reborn-Mac-0A-2-actions.zip",
@@ -668,7 +674,7 @@
       "group": "macos",
       "license": "Project and upstream notices; sources above",
       "used_by": "macOS launcher CI; already shipped as inner runtime in game release",
-      "status": "fetch_failed"
+      "status": "published_verified"
     },
     {
       "id": "github-platform",
@@ -806,12 +812,12 @@
       "size_bytes": 17667661,
       "sha256": "22625deaf5757e7c266cf1a096c9151a06b598b1e14632a2ec9993d58ec5fe84",
       "source_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260211/cpython-3.12.12%2B20260211-aarch64-apple-darwin-install_only_stripped.tar.gz",
-      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-macos-v1/cpython-3.12.12+20260211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-macos-v1/cpython-3.12.12%2B20260211-aarch64-apple-darwin-install_only_stripped.tar.gz",
       "mirror_url": null,
       "group": "macos",
       "license": "PSF-2.0; python-build-standalone notices",
       "used_by": "macOS build and managed Python selection in uv 0.10.9",
-      "status": "verified_local",
+      "status": "published_verified",
       "note": "Packaged app pins this version. Prototype and upstream runtime choose Python 3.12 dynamically."
     },
     {
@@ -819,31 +825,32 @@
       "name": ".NET SDK",
       "version": "10.0.404",
       "file": "dotnet-sdk-10.0.404-win-x64.zip",
-      "size_bytes": null,
-      "sha256": null,
+      "size_bytes": 303618098,
+      "sha256": "f94f02eb8451605a893164bbd9c14e7f00ac8914c370c322822e6ac91b106bcc",
       "source_url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.404/dotnet-sdk-10.0.404-win-x64.zip",
-      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-windows-v1/dotnet-sdk-10.0.404-win-x64.zip",
+      "target_url": null,
       "mirror_url": null,
       "group": "windows",
-      "license": "MIT SDK source; review LICENSE and bundled Microsoft tool notices",
+      "license": "Microsoft Software License Terms for Microsoft .NET Library; open-source portions separate",
       "used_by": "windows/global.json / macOS CI setup-dotnet",
       "status": "redistribution_unconfirmed",
-      "upstream_sha512": "330ddd2665b43cd2e428216a0d8ea1ac7bb19b5434fdc530e62010dc3b52823a620bf95489d628e1ed6f5122401793ee4887cca4a019122361a1231497f632ee"
+      "upstream_sha512": "330ddd2665b43cd2e428216a0d8ea1ac7bb19b5434fdc530e62010dc3b52823a620bf95489d628e1ed6f5122401793ee4887cca4a019122361a1231497f632ee",
+      "note": "Official SDK SHA-512 verified. Windows archive carries Microsoft terms at the root. Whole-archive redistribution still under review."
     },
     {
       "id": "dotnet-sdk-macos",
       "name": ".NET SDK",
       "version": "10.0.404",
       "file": "dotnet-sdk-10.0.404-osx-arm64.tar.gz",
-      "size_bytes": null,
-      "sha256": null,
+      "size_bytes": 233588093,
+      "sha256": "acf7ebe726a030fa3d2bd03b06196971bd9ef123c579b9345d380bc0ef0d4e44",
       "source_url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.404/dotnet-sdk-10.0.404-osx-arm64.tar.gz",
       "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-macos-v1/dotnet-sdk-10.0.404-osx-arm64.tar.gz",
       "mirror_url": null,
       "group": "macos",
-      "license": "MIT SDK source; review LICENSE and bundled Microsoft tool notices",
+      "license": "MIT; ThirdPartyNotices.txt included",
       "used_by": "windows/global.json / macOS CI setup-dotnet",
-      "status": "redistribution_unconfirmed",
+      "status": "published_verified",
       "upstream_sha512": "1c9a13f625d0c08f08ef5a53597bababe3d2473527e98db2199210940c69dd5fc599a39a4d7c30ebf297ca2334a81b2f64b9bf05ff99585de9af4a5d85215e96"
     },
     {
@@ -859,7 +866,7 @@
       "group": "windows",
       "license": "MIT; bundled Microsoft notices",
       "used_by": "Windows self-contained WinForms publication; .NET 10.0.404 restore",
-      "status": "redistribution_unconfirmed",
+      "status": "published_verified",
       "note": "Confirm exact NuGet versions and digests against Windows restore assets and signed feed metadata."
     },
     {
@@ -875,7 +882,7 @@
       "group": "windows",
       "license": "MIT; bundled Microsoft notices",
       "used_by": "Windows self-contained WinForms publication; .NET 10.0.404 restore",
-      "status": "redistribution_unconfirmed",
+      "status": "published_verified",
       "note": "Confirm exact NuGet versions and digests against Windows restore assets and signed feed metadata."
     },
     {
@@ -891,7 +898,7 @@
       "group": "windows",
       "license": "MIT; bundled Microsoft notices",
       "used_by": "Windows self-contained WinForms publication; .NET 10.0.404 restore",
-      "status": "redistribution_unconfirmed",
+      "status": "published_verified",
       "note": "Confirm exact NuGet versions and digests against Windows restore assets and signed feed metadata."
     },
     {
@@ -907,7 +914,7 @@
       "group": "windows",
       "license": "MIT; bundled Microsoft notices",
       "used_by": "Windows self-contained WinForms publication; .NET 10.0.404 restore",
-      "status": "redistribution_unconfirmed",
+      "status": "published_verified",
       "note": "Confirm exact NuGet versions and digests against Windows restore assets and signed feed metadata."
     },
     {
@@ -923,7 +930,7 @@
       "group": "common",
       "license": "MIT; bundled Node module notices",
       "used_by": ".github/workflows actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
-      "status": "verified_local",
+      "status": "published_verified",
       "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
     },
     {
@@ -939,24 +946,14 @@
       "group": "common",
       "license": "MIT; bundled Node module notices",
       "used_by": ".github/workflows actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-      "status": "verified_local",
-      "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
-    },
-    {
-      "id": "action-checkout-v4",
-      "name": "GitHub Action checkout",
-      "version": "11d5960a326750d5838078e36cf38b85af677262",
-      "file": "action-checkout-11d5960a326750d5838078e36cf38b85af677262.tar.gz",
-      "size_bytes": 434773,
-      "sha256": "0f48a50cf2edeea3d6e270f8dae645529128ca8b2954993891a2fb8f7b16145a",
-      "source_url": "https://codeload.github.com/actions/checkout/tar.gz/11d5960a326750d5838078e36cf38b85af677262",
-      "target_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/action-checkout-11d5960a326750d5838078e36cf38b85af677262.tar.gz",
-      "mirror_url": null,
-      "group": "common",
-      "license": "MIT; bundled Node module notices",
-      "used_by": ".github/workflows actions/checkout@v4",
-      "status": "verified_local",
-      "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
+      "status": "published_verified",
+      "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency.",
+      "aliases": [
+        {
+          "id": "action-checkout-v4",
+          "used_by": ".github/workflows actions/checkout@v4"
+        }
+      ]
     },
     {
       "id": "action-setup-dotnet-0f4a354dd5547a28c70b7853dbd95d5b67886e73",
@@ -971,7 +968,7 @@
       "group": "common",
       "license": "MIT; bundled Node module notices",
       "used_by": ".github/workflows actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73",
-      "status": "verified_local",
+      "status": "published_verified",
       "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
     },
     {
@@ -987,7 +984,7 @@
       "group": "common",
       "license": "MIT; bundled Node module notices",
       "used_by": ".github/workflows actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1",
-      "status": "verified_local",
+      "status": "published_verified",
       "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
     },
     {
@@ -1003,7 +1000,7 @@
       "group": "common",
       "license": "MIT; bundled Node module notices",
       "used_by": ".github/workflows actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f",
-      "status": "verified_local",
+      "status": "published_verified",
       "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
     },
     {
@@ -1019,7 +1016,7 @@
       "group": "common",
       "license": "MIT; bundled Node module notices",
       "used_by": ".github/workflows actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-      "status": "verified_local",
+      "status": "published_verified",
       "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
     },
     {
@@ -1035,7 +1032,7 @@
       "group": "common",
       "license": "MIT; bundled Node module notices",
       "used_by": ".github/workflows actions/upload-artifact@v4",
-      "status": "verified_local",
+      "status": "published_verified",
       "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
     },
     {
@@ -1051,7 +1048,7 @@
       "group": "common",
       "license": "MIT; bundled Node module notices",
       "used_by": ".github/workflows actions/setup-python@v5",
-      "status": "verified_local",
+      "status": "published_verified",
       "note": "Source snapshot fetched by resolved commit. Hosted Actions execution is a separate dependency."
     },
     {
@@ -1067,7 +1064,156 @@
       "group": "macos",
       "license": "LGPL-2.1-or-later",
       "used_by": "Corresponding source for v0.81 release; includes submodule references",
-      "status": "verified_local"
+      "status": "published_verified",
+      "note": "Tag snapshot; external/nvapi d08488fcc82eef313b0464db37d2955709691e94 and include/native/directx 9df86f2341616ef1888ae59919feaa6d4fad693d are separate source dependencies."
+    },
+    {
+      "id": "wine-gecko",
+      "name": "Wine Gecko",
+      "version": "2.47.4",
+      "file": null,
+      "size_bytes": null,
+      "sha256": null,
+      "source_url": "https://wiki.winehq.org/Gecko",
+      "target_url": null,
+      "mirror_url": null,
+      "group": null,
+      "license": "Mixed Mozilla notices",
+      "used_by": "Gcenx Wine 11.0_1",
+      "status": "bundled",
+      "note": "Already contained in the Wine archive."
+    },
+    {
+      "id": "wine-mono",
+      "name": "Wine Mono",
+      "version": "10.4.1",
+      "file": null,
+      "size_bytes": null,
+      "sha256": null,
+      "source_url": "https://github.com/wine-mono/wine-mono",
+      "target_url": null,
+      "mirror_url": null,
+      "group": null,
+      "license": "Mixed upstream notices",
+      "used_by": "Gcenx Wine 11.0_1",
+      "status": "bundled",
+      "note": "Distinct from Mono 6.14.1 used for AI workers."
+    },
+    {
+      "id": "moltenvk",
+      "name": "MoltenVK",
+      "version": "in Gcenx Wine 11.0_1",
+      "file": null,
+      "size_bytes": null,
+      "sha256": null,
+      "source_url": "https://github.com/KhronosGroup/MoltenVK",
+      "target_url": null,
+      "mirror_url": null,
+      "group": null,
+      "license": "Apache-2.0",
+      "used_by": "DXVK Wine",
+      "status": "bundled",
+      "note": "Exact inner version and corresponding Wine build reference still require inventory."
+    },
+    {
+      "id": "gstreamer",
+      "name": "GStreamer frameworks",
+      "version": "Template 1.0.26 / upstream 1.28.1 advisory",
+      "file": null,
+      "size_bytes": null,
+      "sha256": null,
+      "source_url": "https://gstreamer.freedesktop.org/data/pkg/osx/1.28.1/gstreamer-1.0-1.28.1-universal.pkg",
+      "target_url": null,
+      "mirror_url": null,
+      "group": null,
+      "license": "LGPL and plugin-specific terms",
+      "used_by": "macOS mac/graphics.py; upstream Gcenx DXVK Wine host requirement",
+      "status": "bundled",
+      "note": "DXMT extracts only selected libraries from Template and pins their combined digest; upstream Gcenx host package is not substituted."
+    },
+    {
+      "id": "dxmt-nvapi",
+      "name": "NVIDIA NVAPI headers",
+      "version": "d08488fcc82eef313b0464db37d2955709691e94",
+      "file": null,
+      "size_bytes": null,
+      "sha256": null,
+      "source_url": "https://github.com/NVIDIA/nvapi/tree/d08488fcc82eef313b0464db37d2955709691e94",
+      "target_url": null,
+      "mirror_url": null,
+      "group": null,
+      "license": "NVIDIA terms",
+      "used_by": "DXMT source submodule",
+      "status": "not_mirrored",
+      "note": "Exact source reference only; inspect redistribution terms and confirm whether required for selected binary target."
+    },
+    {
+      "id": "dxmt-dxheaders",
+      "name": "mingw DirectX headers",
+      "version": "9df86f2341616ef1888ae59919feaa6d4fad693d",
+      "file": null,
+      "size_bytes": null,
+      "sha256": null,
+      "source_url": "https://github.com/misyltoad/mingw-directx-headers/tree/9df86f2341616ef1888ae59919feaa6d4fad693d",
+      "target_url": null,
+      "mirror_url": null,
+      "group": null,
+      "license": "Upstream notices",
+      "used_by": "DXMT source submodule",
+      "status": "not_mirrored",
+      "note": "Exact source reference only."
+    },
+    {
+      "id": "windows-framework-installer",
+      "name": "Windows host framework and graphics",
+      "version": "Windows 11 x64",
+      "file": null,
+      "size_bytes": null,
+      "sha256": null,
+      "source_url": null,
+      "target_url": null,
+      "mirror_url": null,
+      "group": null,
+      "license": "Microsoft and hardware vendor proprietary",
+      "used_by": "WinForms, Unity, OS graphics driver and VC runtime prerequisites",
+      "status": "external_or_existing",
+      "note": "Validate clean Windows without relying on Visual Studio or GitHub image preinstalls."
     }
-  ]
+  ],
+  "releases": {
+    "common": {
+      "tag": "deps-common-v1",
+      "url": "https://github.com/Chartedkey/GWENT-Reborn/releases/tag/deps-common-v1",
+      "immutable": true,
+      "archives": 11,
+      "archive_bytes": 38248618,
+      "metadata_files": 2
+    },
+    "windows": {
+      "tag": "deps-windows-v1",
+      "url": "https://github.com/Chartedkey/GWENT-Reborn/releases/tag/deps-windows-v1",
+      "immutable": true,
+      "archives": 28,
+      "archive_bytes": 168315841,
+      "metadata_files": 2
+    },
+    "macos": {
+      "tag": "deps-macos-v1",
+      "url": "https://github.com/Chartedkey/GWENT-Reborn/releases/tag/deps-macos-v1",
+      "immutable": true,
+      "archives": 12,
+      "archive_bytes": 753271134,
+      "metadata_files": 2
+    }
+  },
+  "verification": {
+    "release_assets_redownloaded": 57,
+    "unique_archives_redownloaded": 51,
+    "archive_bytes": 959835593,
+    "bytes_with_release_metadata": 959883012,
+    "updater_discovery": {
+      "windows": "v0.3.3-test.2",
+      "macos": "mac-v0.1.8-test.2"
+    }
+  }
 }
