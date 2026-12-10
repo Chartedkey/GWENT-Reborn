@@ -70,7 +70,7 @@ jobs:
           await versions.InstallAsync(selected, before, timer.Token);
           versions.VerifyActive(storage.PathFor("Core/Windows/0.3.3-test.4"), after);
           var downloads = Directory.GetFiles(storage.PathFor("Updates/Packages"))
-              .Select(path => Path.GetFileName(path)[65..]).Order().ToArray();
+              .Select(path => Path.GetFileName(path)[65..]).Order(StringComparer.Ordinal).ToArray();
           if (!downloads.SequenceEqual(new[]{"REBORN-STORAGE-UPDATE.json", "component-launcher.zip"}))
               throw new Exception($"Unexpected downloads: {string.Join(", ", downloads)}");
           versions.Rollback(after);
