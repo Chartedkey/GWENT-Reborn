@@ -1,0 +1,78 @@
+using System.Reflection;
+using CrimsonUI;
+using GwentUnity;
+using HarmonyLib;
+
+var mod = Assembly.LoadFrom(Path.GetFullPath(args.Single()));
+var hooks = mod.GetType("GwentAI.Practice.LocalCasual", throwOnError: true);
+var match = mod.GetType("GwentAI.Practice.CasualMatch", throwOnError: true);
+var ready = match.GetField("s_Active", BindingFlags.Static | BindingFlags.NonPublic);
+var harmony = new Harmony();
+var log = new List<string>();
+Environment.SetEnvironmentVariable("GWENT_AI_CASUAL", "0");
+Invoke("Install", harmony, (Action<string>)log.Add);
+Require(harmony.Hooks.Count == 0, "opt-out leaves the client alone");
+Environment.SetEnvironmentVariable("GWENT_AI_CASUAL", "1");
+Invoke("Install", harmony, (Action<string>)log.Add);
+Require(harmony.Hooks.Count == 8 && log.Count == 0, "native hooks resolve on install");
+
+var menu = new AppMainMenuMultiplayerState();
+var panel = GwentUIManager.Instance.PopupManager;
+Require(!menu.Open() && panel.Errors == 1, "failed AI initialization blocks Casual");
+ready.SetValue(null, true);
+Require(!menu.Open() && panel.Control.CurrentPopupData.title == "Choose Opponent", "open mode choice");
+Require(panel.Control.Pair(PopupData.EResult.Accept).Text == "Play vs AI", "native accept button");
+var friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
+Require(friend.Text == "Play with Friend" && !friend.Button.Enabled && !friend.Label.Enabled, "friend is disabled");
+panel.Control.Click(PopupData.EResult.ThirdOption);
+Require(!panel.Control.CurrentPopupData.HasResult && menu.DeckSelections == 0, "friend input cannot dispatch");
+panel.Control.Click(PopupData.EResult.Cancel);
+Require(menu.DeckSelections == 0, "cancel remains in the main menu");
+Require(!menu.Open(), "menu can be opened again");
+panel.Control.Click(PopupData.EResult.Accept);
+Require(menu.DeckSelections == 1, "play dispatches through the original deck picker exactly once");
+panel.Control.Click(PopupData.EResult.Accept);
+Require(menu.DeckSelections == 1, "duplicate acceptance cannot dispatch another action");
+menu.Open();
+menu.Leave();
+Require(panel.Control.CurrentPopupData == null, "leaving the menu clears the popup");
+menu.Open();
+panel.Control.Click(PopupData.EResult.Accept);
+Require(menu.DeckSelections == 2, "subsequent matches can select a deck");
+
+var quick = new AppMatchSetupState { m_gameType = GameType.quick };
+var search = new BaseMatchmakingState { GameType = GameType.quick, Setup = quick };
+search.CancelMatchmaking();
+Require(quick.DeckPicker == 1 && search.Cancelled == 1, "native search cancel goes to deck selection");
+search.CurrentState = MatchmakingState.Found;
+search.m_LeavingToGame = true;
+Invoke("Recover", search);
+Require(quick.DeckPicker == 2 && !search.m_LeavingToGame && panel.Errors == 2, "failed start resets partial battle and returns to deck selection");
+Require(!(bool)Invoke("NetworkPrefix", search) && quick.DeckPicker == 3, "Casual cannot fall back to network matchmaking");
+ready.SetValue(null, false);
+Require(!(bool)Invoke("AvailabilityPrefix", search) && quick.DeckPicker == 4, "missing seat blocks remote config and search");
+
+var other = new BaseMatchmakingState { GameType = GameType.ranked };
+Require((bool)Invoke("NetworkPrefix", other) && (bool)Invoke("AvailabilityPrefix", other) && other.Cancelled == 0,
+    "non-Casual matchmaking is unchanged");
+var practice = new AppMatchSetupState { m_gameType = GameType.practice };
+practice.Cancelled();
+Require(practice.StockDeckReady == 1 && practice.DeckPicker == 0, "Practice is unchanged");
+var casual = mod.GetType("GwentAI.Practice.Casual");
+var kind = casual.GetMethod("RecordKind");
+Require(Equals(kind.Invoke(null, [false, true]), "casual") && Equals(kind.Invoke(null, [false, false]), "practice"),
+    "existing history distinguishes Casual and Practice");
+var step = casual.GetMethod("Next");
+Require(step.Invoke(null, [true, true, 0.1, 3.0]).ToString() == "Wait" &&
+        step.Invoke(null, [true, true, 25.0, 25.0]).ToString() == "Start" &&
+        step.Invoke(null, [false, true, 25.0, 3.0]).ToString() == "Drop", "wait is bounded and cancellation wins");
+Require(log.Count == 0, "no hook errors");
+Console.WriteLine("PASS: packaged Casual hooks, disabled friend, cancel, repeated selection, local recovery, bounded search and Practice isolation.");
+
+object Invoke(string name, params object[] values) =>
+    hooks.GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, values);
+
+static void Require(bool expected, string scenario)
+{
+    if (!expected) throw new InvalidOperationException(scenario);
+}

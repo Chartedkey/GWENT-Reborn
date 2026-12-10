@@ -1,0 +1,121 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Reborn;
+
+var root = args[0];
+var candidate = args[1];
+const string first = "0.3.3-test.1", second = "0.3.3-test.2";
+string Folder(string version) => Path.Combine(root, version);
+var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GWENT-Reborn");
+Require(!Directory.Exists(profile), "Windows replay requires an isolated account.");
+var userData = new Dictionary<string, string> {
+    ["preferences.json"] = """{"CheckOnStartup":false,"ReceiveTestBuilds":true}""",
+    ["offline-session/runtime/ai/.runtime/profile.json"] = "active profile",
+    ["offline-session/runtime/ai/.runtime/profiles.json"] = "profile list",
+    ["offline-session/runtime/ai/.runtime/server-data/gwent.db"] = "collections and decks",
+    ["userdata/human-games/profiles/42/match.json"] = "scoped match history",
+    ["userdata/human-games/legacy.json"] = "legacy match history"
+};
+foreach (var (name, value) in userData)
+{
+    var path = Path.Combine(profile, name);
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, value);
+}
+var launcher = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(Folder(first), "GWENT-Reborn.dll"));
+var activate = launcher.GetType("LauncherActivation", true)!;
+using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+
+static void Require(bool expected, string message)
+{
+    if (!expected) throw new InvalidDataException(message);
+}
+static string Digest(string path)
+{
+    using var stream = File.OpenRead(path);
+    return Convert.ToHexStringLower(SHA256.HashData(stream));
+}
+void CheckState(string version)
+{
+    using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile, "active-launcher.json")));
+    Require(state.RootElement.GetProperty("Active").GetProperty("Version").GetString() == version,
+        "Wrong active release version.");
+    foreach (var (name, value) in userData)
+        Require(File.ReadAllText(Path.Combine(profile, name)) == value, "User data changed: " + name);
+}
+void Stop()
+{
+    foreach (var process in Process.GetProcessesByName("GWENT-Reborn"))
+    using (process)
+    {
+        try
+        {
+            var path = process.MainModule?.FileName;
+            if (path is not null && path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(5000);
+            }
+        }
+        catch (InvalidOperationException) when (process.HasExited) { }
+    }
+}
+object? Invoke(string method, params object?[] values) =>
+    activate.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, values);
+void Use(string folder) => AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", folder + Path.DirectorySeparatorChar);
+
+async Task<string> Upgrade(string current, string from, string to, bool allowTests)
+{
+    var tag = "v" + to;
+    var isTest = to.Contains("-test.", StringComparison.Ordinal);
+    var metadata = JsonSerializer.SerializeToUtf8Bytes(new {
+        draft = false, immutable = true, prerelease = isTest, tag_name = tag, body = "Fixture",
+        html_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/tag/" + tag,
+        assets = new[] { new {
+            name = "GWENT-Reborn-Windows-x64.zip", digest = "sha256:" + new string('a',64), size = 100L,
+            browser_download_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/download/" + tag + "/GWENT-Reborn-Windows-x64.zip"
+        } }
+    });
+    var release = ReleaseUpdates.Parse(metadata, ReleaseVersion.Parse(from), allowTests);
+    Require(release?.Version.ToString() == to, "Release was not offered.");
+    var sums = File.ReadAllText(Path.Combine(candidate, "SHA256SUMS"));
+    var files = File.ReadLines(Path.Combine(candidate, "SHA256SUMS"))
+        .Select(line => new ReleaseUpdates.ComponentFile(line[66..], line[..64])).ToArray();
+    var changed = files.Where(file =>
+    {
+        var old = Path.Combine(current, file.Path);
+        return !File.Exists(old) || Digest(old) != file.Sha256;
+    }).ToArray();
+    Require(changed.Length > 0 && changed.Length < files.Length, "No unchanged files to reuse.");
+    var component = Path.Combine(root, to + "-component.zip");
+    using (var zip = ZipFile.Open(component, ZipArchiveMode.Create))
+        foreach (var file in changed) zip.CreateEntryFromFile(Path.Combine(candidate, file.Path), file.Path);
+    var componentPlan = new ReleaseUpdates.ComponentPlan(1, to, sums, new() {
+        ["component-launcher.zip"] = changed,
+        ["component-runtime.zip"] = files.Except(changed).ToArray()
+    });
+    var target = Path.Combine(root, "assembled-" + to);
+    await ReleaseUpdates.AssembleComponents(componentPlan, current, target, name =>
+        name == "component-launcher.zip" ? Task.FromResult(component) :
+            throw new InvalidDataException("Unchanged component should be reused."), timeout.Token);
+    Use(current);
+    await (Task)Invoke("InstallAsync", target, ReleaseVersion.Parse(to), ReleaseVersion.Parse(from), timeout.Token)!;
+    CheckState(to);
+    Stop();
+    return target;
+}
+
+try
+{
+    PackageIntegrity.Verify(Folder(first));
+    var installedSecond = await Upgrade(Folder(first), first, second, true);
+    Use(installedSecond);
+    Invoke("Rollback", ReleaseVersion.Parse(second));
+    CheckState(first);
+    Console.WriteLine("PASS: verified published Windows test.1 to built test.2, rollback and profile state.");
+}
+finally { Stop(); }

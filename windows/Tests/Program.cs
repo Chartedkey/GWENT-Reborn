@@ -140,6 +140,7 @@ try
     var launch = OfflineRuntime.StartInfo(root, "windows_play.py", ["run", "--smoke", "--workers", "1"],
         2, 1, Path.Combine(root, "matches"));
     Require(launch.Environment["GWENT_AI_TIER"] == "hard", "Hard maps to upstream tier");
+    Require(launch.Environment["GWENT_AI_CASUAL"] == "1", "game sessions enable Local Casual");
     Require(launch.Environment["GWENT_AI_DEAL"] == "mirror", "Mirror maps to upstream deal");
     Require(launch.ArgumentList.Contains("--smoke") && Path.IsPathFullyQualified(launch.FileName), "offline process arguments");
     Require(!launch.Environment.ContainsKey(SearchClock.OverrideVariable), "Stock clears any inherited clock override");

@@ -383,6 +383,7 @@ public sealed class OfflineRuntime(string userRoot)
         info.Environment["DOTNET_CLI_HOME"] = Path.Combine(runtime, "ai", ".runtime", "home");
         info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         info.Environment["GWENT_AI_TIER"] = Tiers[difficulty];
+        info.Environment["GWENT_AI_CASUAL"] = "1";
         info.Environment["GWENT_AI_DEAL"] = Deals[deal];
         var clock = SearchClock.BaseMilliseconds(speed);
         if (clock > 0)
