@@ -1,0 +1,38 @@
+name: Verify the tested Windows Storage B.1 artifact
+on:
+  push:
+    branches: [verify/windows-storage-b1]
+    paths: [.github/workflows/verify-storage-b1-archive.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the CI artifact and report the directory tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/48587883193" --jq .head_sha | grep -Fxq 302da9b26c5a2a0c6213004d3f6b491f4fcf1dff
+          gh api "repos/$GH_REPO/actions/runs/48587883193" --jq .conclusion | grep -Fxq success
+          gh api "repos/$GH_REPO/actions/artifacts/16424797029/zip" > verified-ci.zip
+          sha256sum --strict -c <(printf '%s  %s\n' 4f0463e87423b89d3b4fdbdec492141cdf758203c1aafe11d6f03e9a3869ed72 verified-ci.zip)
+          unzip -q verified-ci.zip
+          sha256sum --strict -c GWENT-Reborn-Storage-B1-Windows-x64.zip.sha256
+          cat GWENT-Reborn-Storage-B1-Windows-x64.zip.sha256
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile('GWENT-Reborn-Storage-B1-Windows-x64.zip') as archive:
+              names = archive.namelist()
+              assert len(names) == len(set(names))
+              assert {p.split('/')[0] for p in names} == {'GWENT Reborn'}
+              assert 'GWENT Reborn/GWENT Reborn.exe' in names
+              for name in names:
+                  assert not set(name.lower().split('/')) & {'gwent.exe', 'gwent_data', 'gwent.db', 'profile.json', 'profiles.json'}
+          for line in Path('Storage-B1-directory-tree.txt').read_text(encoding='utf-8-sig').splitlines():
+              print('DIRECTORY', line)
+          PY
