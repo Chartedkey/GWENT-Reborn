@@ -135,6 +135,8 @@ class Storage:
     def persist(self, source, target, digest, size):
         if target.exists():
             self.verify(target, digest, size)
+            if source != target:
+                self.verify(source, digest, size)
             return
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=self.path("Cache/Staging"), prefix="import-") as directory:

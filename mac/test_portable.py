@@ -46,6 +46,10 @@ class PortableTests(unittest.TestCase):
         self.assertFalse(target.exists())
         storage.persist(source, target, digest, 7)
         self.assertEqual(target.read_bytes(), b"correct")
+        source.write_bytes(b"badfile")
+        with self.assertRaises(ValueError):
+            storage.persist(source, target, digest, 7)
+        source.write_bytes(b"correct")
         target.write_bytes(b"tamper!")
         with self.assertRaises(ValueError):
             storage.persist(source, target, digest, 7)

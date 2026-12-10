@@ -87,7 +87,9 @@ def configure_portable_setup(text):
     for folder, variable in (("wine-macos", "REBORN_DXVK_WINE"), ("dxvk-macos", "REBORN_DXVK_LIBS")):
         text = text.replace(f'"$LOCAL/{folder}"', f'"${variable}"')
         text = text.replace(f'"$LOCAL/{folder}/', f'"${variable}/')
-    return text
+    return replace_once(text,
+                        '"$UV" venv --quiet --python 3.12 "$ROOT/.venv"',
+                        '"$UV" venv --quiet --no-python-downloads --python "$REBORN_BOOTSTRAP_PYTHON" "$ROOT/.venv"')
 
 
 def portable_scripts(ai):

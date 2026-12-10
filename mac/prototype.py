@@ -317,6 +317,7 @@ def storage_env(storage, difficulty="hard"):
     if storage:
         home = str(storage.path("Runtime/macOS/Home"))
         env.update(HOME=home, REBORN_MAC_HOME=home, TMPDIR=str(storage.path("Cache/Sessions")),
+                   REBORN_BOOTSTRAP_PYTHON=sys.executable,
                    REBORN_DXVK_WINE=str(storage.path("Runtime/macOS/Renderers/DXVK/wine-macos")),
                    REBORN_DXVK_LIBS=str(storage.path("Runtime/macOS/Renderers/DXVK/dxvk-macos")))
     return env
