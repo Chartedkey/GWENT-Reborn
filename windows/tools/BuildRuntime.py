@@ -79,7 +79,7 @@ def replace(path, old, new):
         raise ValueError(f"Upstream anchor changed in {path.name}")
     path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
-def assemble(root, cache):
+def assemble(root, cache, storage_b2=False):
     python = root / "python"
     site = python / "site-packages"
     ai = root / "ai"
@@ -139,6 +139,26 @@ def assemble(root, cache):
     replace(paths, 'SERVER_DATA = RUNTIME / "server-data"',
             'SERVER_DATA = (Path(os.environ["REBORN_PROFILES"]) / "ServerData"\n'
             '               if "REBORN_PROFILES" in os.environ else RUNTIME / "server-data")')
+    if storage_b2:
+        # The portable launcher supplies the current verified client path.
+        # Keep setup state and its client backup key independent of the drive letter.
+        replace(paths, '    return json.loads(STATE.read_text(encoding="utf-8"))',
+                '    state = json.loads(STATE.read_text(encoding="utf-8"))\n'
+                '    if state.get("client") == "@reborn/client":\n'
+                '        state["client"] = os.environ["REBORN_CLIENT_DIR"]\n'
+                '    return state')
+        replace(paths, '    STATE.write_text(json.dumps(state,',
+                '    state = dict(state)\n'
+                '    if "REBORN_CLIENT_DIR" in os.environ and state.get("client"):\n'
+                '        if Path(state["client"]).resolve() != Path(os.environ["REBORN_CLIENT_DIR"]).resolve():\n'
+                '            raise ValueError("Unexpected portable client path")\n'
+                '        state["client"] = "@reborn/client"\n'
+                '    STATE.write_text(json.dumps(state,')
+        for line in ('    key = str(Path(client).resolve())', '    key = str(Path(CLIENT).resolve())'):
+            replace(play, line, line.replace(' = ', ' = "@reborn/client" if "REBORN_CLIENT_DIR" in os.environ else ', 1))
+        replace(play, '    key = hashlib.sha256(str(Path(client).resolve()).lower().encode("utf-8")).hexdigest()[:16]',
+                '    key = "reborn-portable" if "REBORN_CLIENT_DIR" in os.environ else '
+                'hashlib.sha256(str(Path(client).resolve()).lower().encode("utf-8")).hexdigest()[:16]')
     replace(session, '    return paths.RUNTIME / "settings" / "env"',
             '    return Path(os.environ["REBORN_AI_SETTINGS"]) if "REBORN_AI_SETTINGS" in os.environ else paths.RUNTIME / "settings" / "env"')
     replace(session, 'dir=paths.RUNTIME)', 'dir=os.environ.get("REBORN_SESSION_CACHE", paths.RUNTIME))')
@@ -329,4 +349,4 @@ def start_workers(count, playtest, log_dir, job):''')
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="reborn-runtime-") as directory:
-        assemble(Path(sys.argv[1]).resolve(), Path(directory))
+        assemble(Path(sys.argv[1]).resolve(), Path(directory), "--storage-b2" in sys.argv[2:])

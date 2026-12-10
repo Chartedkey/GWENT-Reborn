@@ -3,6 +3,12 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--storage-b2", var portableRoot, var update, var componentSha, var packageSha, .. var move])
+{
+    await StorageB2Tests.Run(portableRoot, update, componentSha, packageSha, move.SingleOrDefault());
+    return;
+}
+
 if (args is ["--project-original-text", var source, var localizedTarget])
 {
     Console.WriteLine($"Verified original localization keys: {CardLocalization.Verify(source)}.");

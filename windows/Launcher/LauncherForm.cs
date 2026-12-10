@@ -36,14 +36,18 @@ internal sealed class LauncherForm : Form
     private readonly System.Windows.Forms.Timer readiness = new() { Interval = 1000 };
     private CancellationTokenSource? activeSession;
     private bool closeAfterSession;
+    private bool restartRequired;
     private bool busy;
     private bool loading;
     private Preferences preferences;
 
-    public LauncherForm(PortableStorage storage, bool legacyExists = false)
+    public LauncherForm(PortableStorage storage, bool legacyExists = false, bool storageB2 = false)
     {
         this.storage = storage;
         this.legacyExists = legacyExists;
+        this.storageB2 = storageB2;
+        versions = new PortableVersions(storage);
+        migration = new PortableMigration(storage, PortableMigration.DefaultRoot);
         store = new ClientStore(storage.PathFor("Original"), storage);
         offline = new OfflineRuntime(storage.Root, storage);
         packageVerified = true;
@@ -75,6 +79,8 @@ internal sealed class LauncherForm : Form
         Build();
         readiness.Tick += (_, _) => RefreshPlay();
         readiness.Start();
+        if (storageB2 && preferences.CheckOnStartup)
+            Shown += async (_, _) => await CheckUpdates(startup: true);
         FormClosing += (_, e) =>
         {
             if (!busy) return;
@@ -89,6 +95,9 @@ internal sealed class LauncherForm : Form
     private string T(string ru, string en) => preferences.Russian ? ru : en;
     private readonly PortableStorage storage;
     private readonly bool legacyExists;
+    private readonly bool storageB2;
+    private readonly PortableVersions versions;
+    private readonly PortableMigration migration;
     private string PreferencesPath => storage.PathFor("Settings/Launcher.json");
 
     internal static void VerifySettings(string screenshot)
@@ -164,12 +173,17 @@ internal sealed class LauncherForm : Form
         table.Controls.Add(new Label { Text = "GWENT: Reborn", AutoSize = true,
             Font = new(Font.FontFamily, 27, FontStyle.Bold), ForeColor = Color.FromArgb(237, 199, 116) });
         table.Controls.Add(new Label { Text = T("Сервер остановлен. Доступна подготовка клиента.", "Server stopped. Client preparation is available."), AutoSize = true });
-        if (legacyExists)
+        if (legacyExists && !storageB2)
             table.Controls.Add(new Label { AutoSize = true, MaximumSize = new(535, 0), Text = T(
                 "Обнаружена прежняя установка. Эта сборка использует отдельные профили и настройки.",
                 "An earlier installation was found. This build uses separate profiles and settings.") });
-        table.Controls.Add(new Label { AutoSize = true, Text = T("Тестовая установка · Storage B.1",
-            "Test installation · Storage B.1") });
+        table.Controls.Add(new Label { AutoSize = true, Text = $"{Installed} · Windows" });
+        if (storageB2 && migration.CanOffer)
+        {
+            AddButton("Импортировать прежние профили", "Import legacy profiles", ImportProfiles);
+            AddButton("Продолжить с новой установкой", "Continue with a clean installation", () =>
+                Perform(() => { migration.ContinueClean(); return RestartToApply(); }));
+        }
         table.Controls.Add(status);
         table.Controls.Add(preparation);
         play = AddButton("Играть", "Play", Play);
@@ -215,6 +229,25 @@ internal sealed class LauncherForm : Form
             return T("Копия восстановлена.", "Client copy restored.");
         }));
         AddButton("Локальные профили", "Local profiles", ManageProfiles);
+        if (storageB2)
+        {
+            AddButton("Проверить обновления", "Check for updates", async () => await CheckUpdates());
+            AddButton("Установить пакет из CI", "Install a CI package", InstallLocalUpdate);
+            if (versions.CanRollback)
+                AddButton("Откатить версию программы", "Roll back program version", () => Perform(() =>
+                {
+                    versions.Rollback(Installed);
+                    return RestartToApply();
+                }));
+            var testBuilds = new CheckBox { AutoSize = true, Checked = preferences.ReceiveTestBuilds,
+                Text = T("Получать тестовые сборки", "Receive test builds") };
+            testBuilds.CheckedChanged += (_, _) =>
+            {
+                preferences = preferences with { ReceiveTestBuilds = testBuilds.Checked };
+                WritePreferences();
+            };
+            table.Controls.Add(testBuilds);
+        }
         AddButton("История матчей", "Match history", ShowHistory);
         AddButton("Локализация карт", "Card localization", ShowLocalization);
         AddButton("Экспорт аудита локализации", "Export localization audit", ExportLocalization);
@@ -418,6 +451,92 @@ internal sealed class LauncherForm : Form
         });
     }
 
+    private string RestartToApply()
+    {
+        restartRequired = true;
+        return "";
+    }
+
+    private void ImportProfiles()
+    {
+        if (busy) return;
+        if (MessageBox.Show(this, T(
+            "Импортируйте данные только после закрытия прежней игры и лаунчера. Прежняя база сохранится в резерве, а старый путь будет заблокирован. После импорта откройте лаунчер снова.",
+            "Close the previous game and launcher before importing. The legacy database will remain in a backup and its old path will be blocked. Reopen this launcher after importing."),
+            Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
+        activeSession = new CancellationTokenSource();
+        var token = activeSession.Token;
+        Perform(() =>
+        {
+            migration.ImportAsync(AppContext.BaseDirectory, token).GetAwaiter().GetResult();
+            return RestartToApply();
+        });
+    }
+
+    private async Task CheckUpdates(bool startup = false)
+    {
+        if (busy || IsDisposed) return;
+        busy = true;
+        table.Enabled = false;
+        ReleaseUpdates.Release? release;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            release = await ReleaseUpdates.CheckAsync(Installed, preferences.ReceiveTestBuilds, timeout.Token,
+                portable: true);
+            if (release is null && !startup)
+                status.Text = T("Обновлений для этой установки нет.", "No updates for this installation.");
+        }
+        catch (Exception error)
+        {
+            Log(error);
+            if (!startup) status.Text = T("Не удалось проверить обновления. См. журнал.", "Update check failed. See log.");
+            return;
+        }
+        finally { table.Enabled = true; busy = false; }
+        if (release is null || IsDisposed ||
+            MessageBox.Show(this, $"{release.Version}\n\n{release.Notes}",
+                T("Загрузить обновление?", "Download update?"), MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information) != DialogResult.Yes) return;
+        var progress = new Progress<ReleaseUpdates.Progress>(item =>
+        {
+            if (!busy) return;
+            status.Text = item.Total > 0 ? $"{item.Received * 100 / item.Total}%" :
+                T("Проверка обновления…", "Verifying update…");
+        });
+        activeSession = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+        var token = activeSession.Token;
+        Perform(() =>
+        {
+            versions.InstallAsync(release, Installed, token, progress).GetAwaiter().GetResult();
+            return RestartToApply();
+        });
+    }
+
+    private void InstallLocalUpdate()
+    {
+        if (busy) return;
+        using var picker = new OpenFileDialog { Filter = "Update package (*.json;*.zip)|*.json;*.zip", CheckFileExists = true };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        using var prompt = new Form { Text = T("SHA-256 из CI", "SHA-256 from CI"), Width = 570, Height = 122,
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog };
+        var digest = new TextBox { Dock = DockStyle.Top, MaxLength = 64 };
+        var confirm = new Button { Dock = DockStyle.Bottom, Text = T("Установить", "Install"), DialogResult = DialogResult.OK };
+        prompt.Controls.Add(digest);
+        prompt.Controls.Add(confirm);
+        prompt.AcceptButton = confirm;
+        if (prompt.ShowDialog(this) != DialogResult.OK) return;
+        var hash = digest.Text.Trim();
+        var source = picker.FileName;
+        activeSession = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+        var token = activeSession.Token;
+        Perform(() =>
+        {
+            versions.InstallLocalAsync(source, hash, Installed, token).GetAwaiter().GetResult();
+            return RestartToApply();
+        });
+    }
+
     private void StartPreparation()
     {
         if (busy) return;
@@ -491,7 +610,9 @@ internal sealed class LauncherForm : Form
             activeSession = null;
             table.Enabled = true;
             busy = false;
-            if (closeAfterSession) Close();
+            if (restartRequired)
+                MessageBox.Show(this, T("Откройте GWENT Reborn.exe снова.", "Open GWENT Reborn.exe again."), Text);
+            if (closeAfterSession || restartRequired) Close();
             else RefreshPlay();
         }
     }

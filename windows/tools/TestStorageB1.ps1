@@ -1,9 +1,9 @@
-param([string]$Artifacts = 'artifacts')
+param([string]$Artifacts = 'artifacts', [string]$Stage = 'B1')
 $ErrorActionPreference = 'Stop'
-$zip = Resolve-Path (Join-Path $Artifacts 'GWENT-Reborn-Storage-B1-Windows-x64.zip')
+$zip = Resolve-Path (Join-Path $Artifacts "GWENT-Reborn-Storage-$Stage-Windows-x64.zip")
 $hash = ((Get-Content "$zip.sha256").Trim() -split ' ')[0]
 if ((Get-FileHash $zip).Hash -ne $hash) { throw 'Portable ZIP checksum mismatch.' }
-$directory = Join-Path $env:RUNNER_TEMP 'Storage B1'
+$directory = Join-Path $env:RUNNER_TEMP "Storage $Stage"
 $destination = Join-Path $directory ([string][char]0x0413 + [char]0x0432 + [char]0x0438 + [char]0x043D + [char]0x0442 + ' test')
 Expand-Archive -LiteralPath $zip -DestinationPath $destination
 $entries = @(Get-ChildItem -LiteralPath $destination -Force)
@@ -34,7 +34,7 @@ try {
 
     Invoke-Probe '--verify-package'
     Invoke-Probe '--gui-self-test'
-    Invoke-Probe ('--settings-self-test "' + (Join-Path (Resolve-Path $Artifacts) 'Storage-B1-settings.png') + '"')
+    Invoke-Probe ('--settings-self-test "' + (Join-Path (Resolve-Path $Artifacts) "Storage-$Stage-settings.png") + '"')
     if ((Get-FileHash -LiteralPath $sentinel).Hash -ne $legacyHash -or
         @(Get-ChildItem -LiteralPath $legacy -Force).Count -ne 1) { throw 'Legacy storage changed.' }
 
@@ -63,7 +63,7 @@ try {
     if ((Get-FileHash -LiteralPath $identity).Hash -ne $identityBefore) { throw 'Portable identity changed on restart.' }
     Get-ChildItem -LiteralPath $standardRoot -Directory -Recurse -Depth 2 |
         ForEach-Object { [IO.Path]::GetRelativePath($standardRoot, $_.FullName) } |
-        Sort-Object | Set-Content -LiteralPath (Join-Path $Artifacts 'Storage-B1-directory-tree.txt')
+        Sort-Object | Set-Content -LiteralPath (Join-Path $Artifacts "Storage-$Stage-directory-tree.txt")
 }
 finally {
     if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $user }

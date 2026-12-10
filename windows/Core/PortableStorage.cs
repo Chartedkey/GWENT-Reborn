@@ -91,6 +91,18 @@ public sealed class PortableStorage
         return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
 
+    internal void WriteAtomic(string relative, string value)
+    {
+        var target = PathFor(relative);
+        var pending = PathFor(relative + ".tmp");
+        using (var stream = new FileStream(pending, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(value));
+            stream.Flush(flushToDisk: true);
+        }
+        File.Move(pending, target, overwrite: true);
+    }
+
     internal string SessionFile(string logical)
     {
         if (logical.StartsWith("client/", StringComparison.OrdinalIgnoreCase))

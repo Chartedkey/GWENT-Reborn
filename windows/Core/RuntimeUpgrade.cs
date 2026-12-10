@@ -40,9 +40,10 @@ internal static class RuntimeUpgrade
         }
     }
 
-    internal static void Apply(string root, string receipt, string package, bool verifyPackage = true, bool repairDamaged = true)
+    internal static void Apply(string root, string receipt, string package, bool verifyPackage = true, bool repairDamaged = true,
+        PortableStorage? storage = null)
     {
-        Recover(root, receipt);
+        Recover(root, receipt, storage);
         var old = PreparedIntegrity.Read(receipt);
         var manifest = Path.Combine(package, "SHA256SUMS");
         var packageHash = UnityPatch.Digest(manifest);
@@ -73,15 +74,15 @@ internal static class RuntimeUpgrade
         foreach (var name in CrashReporters)
             if (hashes.Remove(name)) changes.Add(name, null);
 
-        var pending = Path.Combine(root, Pending);
-        var staging = Path.Combine(root, ".upgrade-" + Guid.NewGuid().ToString("N"));
+        var pending = Transaction(root, Pending, storage);
+        var staging = Transaction(root, ".upgrade-" + Guid.NewGuid().ToString("N"), storage);
         Directory.CreateDirectory(staging);
         try
         {
             var backedUp = new List<string>();
             foreach (var name in changes.Keys)
             {
-                var current = ClientStore.SafePath(root, name);
+                var current = storage?.SessionFile(name) ?? ClientStore.SafePath(root, name);
                 if (!File.Exists(current) || UnityPatch.Digest(current) != old.Files[name])
                 {
                     if (!repairDamaged) throw new InvalidDataException($"Cannot migrate a missing or modified component: {name}");
@@ -95,19 +96,19 @@ internal static class RuntimeUpgrade
             Directory.Move(staging, pending);
             foreach (var (name, source) in changes)
             {
-                var destination = ClientStore.SafePath(root, name);
+                var destination = storage?.SessionFile(name) ?? ClientStore.SafePath(root, name);
                 if (source is null) File.Delete(destination);
                 else Copy(source, destination);
             }
             PreparedIntegrity.Write(receipt, new(packageHash, hashes, "0.3.1"));
-            var previous = Path.Combine(root, Previous);
+            var previous = Transaction(root, Previous, storage);
             if (Directory.Exists(previous)) Directory.Delete(previous, recursive: true);
             if (backedUp.Count == changes.Count) Directory.Move(pending, previous);
             else Directory.Delete(pending, recursive: true);
         }
         catch
         {
-            Recover(root, receipt);
+            Recover(root, receipt, storage);
             throw;
         }
         finally
@@ -170,9 +171,9 @@ internal static class RuntimeUpgrade
         return true;
     }
 
-    internal static void Recover(string root, string receipt)
+    internal static void Recover(string root, string receipt, PortableStorage? storage = null)
     {
-        var pending = Path.Combine(root, Pending);
+        var pending = Transaction(root, Pending, storage);
         if (!Directory.Exists(pending)) return;
         _ = ClientStore.Enumerate(pending).Count();
         var previous = PreparedIntegrity.Read(Path.Combine(pending, "receipt.json"));
@@ -186,10 +187,13 @@ internal static class RuntimeUpgrade
                 throw new InvalidDataException("Runtime recovery files changed.");
         }
         foreach (var name in paths)
-            Copy(ClientStore.SafePath(pending, name), ClientStore.SafePath(root, name));
+            Copy(ClientStore.SafePath(pending, name), storage?.SessionFile(name) ?? ClientStore.SafePath(root, name));
         PreparedIntegrity.Write(receipt, previous);
         Directory.Delete(pending, recursive: true);
     }
+
+    private static string Transaction(string root, string name, PortableStorage? storage) =>
+        storage?.PathFor("Backups/Transactions/" + name) ?? Path.Combine(root, name);
 
     private static void Copy(string source, string destination)
     {

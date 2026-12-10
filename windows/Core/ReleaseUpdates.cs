@@ -10,6 +10,8 @@ public sealed class ReleaseUpdates
     private const string Repository = "/Chartedkey/GWENT-Reborn";
     private const string Asset = "GWENT-Reborn-Windows-x64.zip";
     private const long MaxDownload = 512L * 1024 * 1024;
+    private const string PortableAsset = "GWENT-Reborn-Storage-Windows-x64.zip";
+    private const string PortableManifest = "REBORN-STORAGE-UPDATE.json";
     private const string Manifest = "REBORN-UPDATE.json";
     private const long MaxExpanded = 2L * 1024 * 1024 * 1024;
 
@@ -19,12 +21,15 @@ public sealed class ReleaseUpdates
         public ReleaseVersion Version { get; }
         public string Tag => "v" + Version;
         public string Notes { get; }
-        public long Size => Assets[Asset].Size;
+        public long Size => Assets[FullAsset].Size;
+        public bool Portable { get; }
+        internal string FullAsset => Portable ? PortableAsset : Asset;
+        internal string ComponentManifest => Portable ? PortableManifest : Manifest;
         public DateTimeOffset? Published { get; }
         internal IReadOnlyDictionary<string, AssetInfo> Assets { get; }
         internal Release(ReleaseVersion version, string notes, DateTimeOffset? published,
-            IReadOnlyDictionary<string, AssetInfo> assets) =>
-            (Version, Notes, Published, Assets) = (version, notes, published, assets);
+            IReadOnlyDictionary<string, AssetInfo> assets, bool portable) =>
+            (Version, Notes, Published, Assets, Portable) = (version, notes, published, assets, portable);
     }
     public sealed record Progress(string Stage, long Received, long Total);
 
@@ -35,7 +40,8 @@ public sealed class ReleaseUpdates
         return client;
     }
 
-    public static async Task<Release?> CheckAsync(ReleaseVersion installed, bool allowTests, CancellationToken token)
+    public static async Task<Release?> CheckAsync(ReleaseVersion installed, bool allowTests, CancellationToken token,
+        bool portable = false)
     {
         using var client = NewClient();
         var candidates = new List<Release>();
@@ -55,7 +61,7 @@ public sealed class ReleaseUpdates
             {
                 try
                 {
-                    var release = Parse(JsonSerializer.SerializeToUtf8Bytes(item), installed, allowTests);
+                    var release = Parse(JsonSerializer.SerializeToUtf8Bytes(item), installed, allowTests, portable);
                     if (release is not null) candidates.Add(release);
                 }
                 catch (InvalidDataException) { }
@@ -76,13 +82,14 @@ public sealed class ReleaseUpdates
         var sha = reference.RootElement.GetProperty("sha").GetString();
         if (sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit)) return false;
         using var actions = JsonDocument.Parse(await client.GetByteArrayAsync(prefix +
-            "/actions/workflows/reborn-windows.yml/runs?status=success&per_page=1&head_sha=" + sha,
+            "/actions/workflows/" + (release.Portable ? "reborn-windows-storage-b2.yml" : "reborn-windows.yml") +
+            "/runs?status=success&per_page=1&head_sha=" + sha,
             token).ConfigureAwait(false));
         return actions.RootElement.GetProperty("workflow_runs").EnumerateArray().Any(run =>
             run.GetProperty("head_sha").GetString() == sha && run.GetProperty("conclusion").GetString() == "success");
     }
 
-    internal static Release? Parse(byte[] document, ReleaseVersion installed, bool allowTests = false)
+    internal static Release? Parse(byte[] document, ReleaseVersion installed, bool allowTests = false, bool portable = false)
     {
         using var parsed = JsonDocument.Parse(document);
         var release = parsed.RootElement;
@@ -101,7 +108,8 @@ public sealed class ReleaseUpdates
         foreach (var item in release.GetProperty("assets").EnumerateArray())
         {
             var name = item.GetProperty("name").GetString();
-            if (name is null || !IsAssetName(name)) continue;
+            if (name is null || !IsAssetName(name) ||
+                (portable ? name is Asset or Manifest : name is PortableAsset or PortableManifest)) continue;
             var expectedUrl = $"https://github.com{Repository}/releases/download/{tag}/{name}";
             if (item.GetProperty("browser_download_url").GetString() != expectedUrl ||
                 !item.TryGetProperty("digest", out var hash) || hash.GetString() is not string digest ||
@@ -111,14 +119,14 @@ public sealed class ReleaseUpdates
                 size is <= 0 or > MaxDownload || !assets.TryAdd(name, new(digest[7..], size, new(expectedUrl))))
                 throw new InvalidDataException($"Invalid authenticated release asset: {name}");
         }
-        if (!assets.ContainsKey(Asset)) throw new InvalidDataException("Windows x64 release asset not found.");
+        if (!assets.ContainsKey(portable ? PortableAsset : Asset)) throw new InvalidDataException("Windows x64 release asset not found.");
         var notes = release.GetProperty("body").GetString() ?? "";
         DateTimeOffset? published = release.TryGetProperty("published_at", out var date) && date.TryGetDateTimeOffset(out var value)
             ? value : null;
-        return new(version, notes.Length > 7000 ? notes[..7000] + "…" : notes, published, assets);
+        return new(version, notes.Length > 7000 ? notes[..7000] + "…" : notes, published, assets, portable);
     }
 
-    private static bool IsAssetName(string name) => name is Asset or Manifest || name.Length < 64 &&
+    private static bool IsAssetName(string name) => name is Asset or Manifest or PortableAsset or PortableManifest || name.Length < 64 &&
         name.StartsWith("component-", StringComparison.Ordinal) && name.EndsWith(".zip", StringComparison.Ordinal) &&
         name[..^4].All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
@@ -137,7 +145,7 @@ public sealed class ReleaseUpdates
             if (Directory.Exists(destination))
             {
                 var recorded = File.Exists(receipt) ? File.ReadAllText(receipt) : "";
-                var identity = release.Assets[Asset].Digest + " " + UnityPatch.Digest(Path.Combine(destination,"SHA256SUMS"));
+                var identity = release.Assets[release.FullAsset].Digest + " " + UnityPatch.Digest(Path.Combine(destination,"SHA256SUMS"));
                 if (recorded == identity)
                 {
                     PackageIntegrity.Verify(destination);
@@ -148,12 +156,12 @@ public sealed class ReleaseUpdates
             }
             var contents = Path.Combine(stage, "package");
             using var client = NewClient();
-            if (existing is not null && release.Assets.TryGetValue(Manifest, out var manifest))
+            if (existing is not null && release.Assets.TryGetValue(release.ComponentManifest, out var manifest))
             {
                 try
                 {
                     if (manifest.Size > 4 * 1024 * 1024) throw new InvalidDataException("Component manifest too large.");
-                    var path = Path.Combine(stage, Manifest);
+                    var path = Path.Combine(stage, release.ComponentManifest);
                     await DownloadAsset(client, manifest, path, token, progress).ConfigureAwait(false);
                     var plan = ParseComponents(await File.ReadAllBytesAsync(path, token).ConfigureAwait(false));
                     if (plan.Version != release.Version.ToString()) throw new InvalidDataException("Release and component versions disagree.");
@@ -172,8 +180,8 @@ public sealed class ReleaseUpdates
                     if (Directory.Exists(contents)) Directory.Delete(contents, recursive: true);
                 }
             }
-            var zip = Path.Combine(stage, Asset);
-            var full = release.Assets[Asset];
+            var zip = Path.Combine(stage, release.FullAsset);
+            var full = release.Assets[release.FullAsset];
             await DownloadAsset(client, full, zip, token, progress).ConfigureAwait(false);
             progress?.Report(new("install",0,0));
             await ExtractAsync(zip, contents, full.Digest, token).ConfigureAwait(false);
@@ -184,7 +192,7 @@ public sealed class ReleaseUpdates
                 VerifyVersion(contents, release.Version);
                 Directory.Move(contents,destination);
                 if (Path.GetFileName(destination) == release.Tag)
-                    File.WriteAllText(receipt, release.Assets[Asset].Digest + " " +
+                    File.WriteAllText(receipt, release.Assets[release.FullAsset].Digest + " " +
                         UnityPatch.Digest(Path.Combine(destination,"SHA256SUMS")));
                 return destination;
             }

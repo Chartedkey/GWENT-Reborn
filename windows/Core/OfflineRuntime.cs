@@ -88,7 +88,9 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             throw new InvalidDataException("Game or patched Unity checksum mismatch.");
 
         using var state = System.Text.Json.JsonDocument.Parse(File.ReadAllText(SessionState));
-        if (!string.Equals(state.RootElement.GetProperty("client").GetString(), Client, StringComparison.OrdinalIgnoreCase))
+        var storedClient = state.RootElement.GetProperty("client").GetString();
+        if (!(storage is not null && storedClient == "@reborn/client") &&
+            !string.Equals(storedClient, Client, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Prepared game path does not match the session copy.");
 
         Directory.CreateDirectory(Matches);
@@ -253,9 +255,30 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             RuntimeUpgrade.Apply(userRoot, Ready, package);
             return;
         }
-        if (PreparedIntegrity.Read(Ready).Package != UnityPatch.Digest(Path.Combine(package, "SHA256SUMS")))
-            throw new InvalidDataException("The prepared environment belongs to a different portable package.");
-        PreparedIntegrity.VerifyFiles(userRoot, PreparedIntegrity.Read(Ready), storage);
+        RuntimeUpgrade.Recover(userRoot, Ready, storage);
+        var receipt = PreparedIntegrity.Read(Ready);
+        PreparedIntegrity.VerifyFiles(userRoot, receipt, storage);
+        var manifest = Path.Combine(package, "SHA256SUMS");
+        var digest = UnityPatch.Digest(manifest);
+        if (receipt.Package == digest) return;
+        PackageIntegrity.Verify(package);
+        var previous = Directory.EnumerateDirectories(storage.PathFor("Core/Windows"))
+            .Where(folder => ReleaseVersion.TryParse(Path.GetFileName(folder), out _))
+            .Select(folder => storage.PathFor($"Core/Windows/{Path.GetFileName(folder)}/SHA256SUMS"))
+            .FirstOrDefault(old => File.Exists(old) && UnityPatch.Digest(old) == receipt.Package);
+        if (previous is null)
+            throw new InvalidDataException("The prepared environment's program manifest is missing.");
+        var before = RuntimeLines(previous);
+        var after = RuntimeLines(manifest);
+        if (before.SequenceEqual(after, StringComparer.Ordinal))
+            PreparedIntegrity.Write(Ready, receipt with { Package = digest });
+        else if (before.Select(line => line[66..]).SequenceEqual(after.Select(line => line[66..]), StringComparer.Ordinal))
+            RuntimeUpgrade.Apply(userRoot, Ready, package, verifyPackage: false, repairDamaged: false, storage);
+        else
+            throw new InvalidDataException("This update changes the runtime inventory. Restore the previous program version.");
+
+        static string[] RuntimeLines(string sums) => File.ReadLines(sums)
+            .Where(line => line[66..].StartsWith("runtime/", StringComparison.Ordinal)).OrderBy(line => line[66..]).ToArray();
     }
 
     private async Task PreparePortableAsync(PortableStorage portable, string imported, string package,
@@ -268,8 +291,9 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         var localPatch = new DependencyArchives(portable, Path.Combine(package, PortableStorage.RegistryName)).UnityPlayer();
         if (File.Exists(Ready))
         {
+            RuntimeUpgrade.Recover(userRoot, Ready, portable);
             if (PreparedIntegrity.Read(Ready).Package != UnityPatch.Digest(Path.Combine(package, "SHA256SUMS")))
-                throw new InvalidDataException("The prepared environment belongs to a different portable package.");
+                CheckPreparedPackage(package);
             await RepairUnity(imported, token, localPatch);
             RuntimeUpgrade.Repair(userRoot, Ready, package, imported, portable);
             progress?.Report(new(PreparationStage.Smoke));
@@ -391,11 +415,29 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         else RemoveFiles();
     }
 
-    private FileStream Lock()
+    private IDisposable Lock()
     {
-        if (storage is not null) return storage.Lock("session");
+        if (storage is not null)
+        {
+            var session = storage.Lock("session");
+            try
+            {
+                var authority = new PortableMigration(storage, PortableMigration.DefaultRoot).AcquireAuthority();
+                return new SessionLock(session, authority);
+            }
+            catch { session.Dispose(); throw; }
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(userRoot)!);
         return new FileStream(userRoot + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    private sealed class SessionLock(IDisposable session, IDisposable? authority) : IDisposable
+    {
+        public void Dispose()
+        {
+            try { authority?.Dispose(); }
+            finally { session.Dispose(); }
+        }
     }
 
     private void RemoveFiles()
@@ -530,6 +572,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
         info.Environment.Remove("REBORN_CREATE_PROFILE");
         info.Environment.Remove("REBORN_PROFILE_MODULE");
+        info.Environment.Remove("REBORN_CLIENT_DIR");
         if (storage is { } portable)
         {
             var temp = portable.PathFor("Cache/Sessions");
@@ -537,6 +580,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             info.Environment["TMP"] = temp;
             info.Environment["REBORN_PROFILES"] = ProfileRoot;
             info.Environment["REBORN_LOGS"] = portable.PathFor("Logs/Windows");
+            info.Environment["REBORN_CLIENT_DIR"] = Client;
             info.Environment["REBORN_AI_SETTINGS"] = portable.PathFor("Settings/AI/Windows/env");
             info.Environment["REBORN_SESSION_CACHE"] = temp;
         }
