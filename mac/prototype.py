@@ -230,6 +230,7 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
         env["REBORN_CREATE_PROFILE"] = create_profile
         transform = configure_profiles
     else:
+        env["GWENT_AI_CASUAL"] = "1"
         env.update(launch_options.overrides(speed, pace, display, width, height, work_areas,
                                             desktop_width, client_width))
         command += ["--workers", str(workers)]

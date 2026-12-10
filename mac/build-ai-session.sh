@@ -2,13 +2,13 @@
 # Reuse the published Windows patcher at its exact revision. Preserve the
 # full card-definition guard, because macOS provides a localized manifest.
 set -euo pipefail
-windows_sha=63b31172caf5d5e6d656efd3c9dde70b17817e2f
+windows_sha=08eca55f30a1f588aa01dfbc9f298692297b1678
 output="$1"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$output"
 git fetch --depth=1 origin "$windows_sha"
-git archive "$windows_sha" windows/tools/PatchAI windows/Core/SearchSpeed.cs | tar -xf - -C "$work"
+git archive "$windows_sha" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs | tar -xf - -C "$work"
 python3 -B - "$work/windows/tools/PatchAI/Program.cs" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
@@ -30,4 +30,5 @@ dotnet run --project "$work/windows/tools/PatchAI/PatchAI.csproj" -c Release \
   054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26
 cmp "$work/dist/GwentAI.dll" "$work/dist/host/GwentAI.dll"
 cmp "$work/dist/GwentAI.dll" "$work/dist/host-core/GwentAI.dll"
+dotnet run --project "$work/windows/tools/TestCasual/TestCasual.csproj" -c Release -- "$work/dist/GwentAI.dll"
 cp "$work/dist/GwentAI.dll" "$output/"
