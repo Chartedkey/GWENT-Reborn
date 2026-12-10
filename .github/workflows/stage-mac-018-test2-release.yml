@@ -1,0 +1,93 @@
+name: Stage the verified macOS 0.1.8-test.2 release
+on:
+  push:
+    branches: [verify/local-casual-test2-releases]
+    paths: [.github/workflows/stage-mac-018-test2-release.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require immutable releases
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+      - name: Verify and stage the tested installer and updater packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=mac-v0.1.8-test.2
+          run=48451630272
+          commit=6f89f8dfeea391c75d2372843547112e80be91d8
+          installer=GWENT-Reborn-macOS-0.1.8-test.2.zip
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$commit"
+          gh release view "$tag" --json isDraft,isPrerelease,tagName | jq -e --arg tag "$tag" '.isDraft and .isPrerelease and .tagName==$tag'
+          gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg commit "$commit" '.conclusion=="success" and .head_sha==$commit and .path==".github/workflows/reborn-mac-0a-3.yml"'
+          artifact="$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" | jq -cer '[.artifacts[] | select(.name=="GWENT-Reborn-macOS-0.1.8-test.2.zip" and (.expired|not))] | if length==1 then .[0] else error("Expected one Mac installer") end')"
+          id="$(jq -er .id <<< "$artifact")"
+          digest="$(jq -er .digest <<< "$artifact")"
+          test "$digest" = "sha256:8f9a4cc207cbc24cfb28a6b28d950844e505a0191ec26ab6448af63a616c35bf"
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > downloaded.zip
+          test "sha256:$(sha256sum downloaded.zip | cut -d' ' -f1)" = "$digest"
+          python3 - <<'PY'
+          import hashlib, json, shutil, zipfile
+          from pathlib import Path
+          root = Path.cwd()
+          installer = root / "GWENT-Reborn-macOS-0.1.8-test.2.zip"
+          app = "GWENT-Reborn-macOS-arm64-app.zip"
+          runtime = "GWENT-Reborn-macOS-runtime-arm64.zip"
+          manifest = "GWENT-Reborn-macOS-update.json"
+          sums = "SHA256SUMS"
+          def copy(archive, name, target):
+              with archive.open(name) as src, target.open("xb") as dst:
+                  shutil.copyfileobj(src, dst)
+          def sha(file):
+              with file.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+          raw = root / "downloaded.zip"
+          with zipfile.ZipFile(raw) as z:
+              if z.namelist() == [installer.name]:
+                  copy(z, installer.name, installer)
+              else:
+                  raw.rename(installer)
+          def assert_no_game(archive):
+              for member in archive.namelist():
+                  parts = member.replace("\\", "/").lower().split("/")
+                  assert "gwent.exe" not in parts and "gwent_data" not in parts
+          with zipfile.ZipFile(installer) as z:
+              assert_no_game(z)
+              assert "GWENT Reborn/GWENT Reborn.app/Contents/Info.plist" in z.namelist()
+              for name in (app, runtime, manifest, sums):
+                  path = "GWENT Reborn/" + name
+                  assert z.namelist().count(path) == 1
+                  copy(z, path, root / name)
+          with zipfile.ZipFile(root / app) as z:
+              assert_no_game(z)
+          m = json.loads((root / manifest).read_text())
+          assert m["schema"] == 1 and m["platform"] == "macos-arm64" and m["tag"] == "mac-v0.1.8-test.2" and m["min_macos"] == "15.0"
+          assert m["launcher_sha256"] == sha(root / app) and m["runtime_asset_sha256"] == sha(root / runtime)
+          with zipfile.ZipFile(root / runtime) as z:
+              assert z.namelist().count("runtime.tar.xz") == 1
+              with z.open("runtime.tar.xz") as stream:
+                  assert hashlib.file_digest(stream, "sha256").hexdigest() == m["runtime_sha256"]
+          for name in (installer.name, app, runtime, manifest, sums):
+              print("RELEASE_SHA256", sha(root / name), name)
+          PY
+          test "$(wc -l < SHA256SUMS)" -eq 3
+          sha256sum --strict --check SHA256SUMS
+          gh release upload "$tag" "$installer" GWENT-Reborn-macOS-arm64-app.zip GWENT-Reborn-macOS-runtime-arm64.zip GWENT-Reborn-macOS-update.json SHA256SUMS
+          release_id="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -cser --arg tag "$tag" '[.[][] | select(.tag_name==$tag and .draft and .prerelease)] | if length==1 then .[0].id else error("Expected one test draft") end')"
+          gh api "repos/$GH_REPO/releases/$release_id/assets" > uploaded.json
+          test "$(jq 'length' uploaded.json)" -eq 5
+          for name in "$installer" GWENT-Reborn-macOS-arm64-app.zip GWENT-Reborn-macOS-runtime-arm64.zip GWENT-Reborn-macOS-update.json SHA256SUMS; do
+            sha="$(sha256sum "$name" | cut -d' ' -f1)"
+            jq -e --arg name "$name" --arg digest "sha256:$sha" 'any(.[]; .name==$name and .digest==$digest and .state=="uploaded")' uploaded.json >/dev/null
+          done
