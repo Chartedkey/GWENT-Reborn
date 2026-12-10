@@ -80,6 +80,8 @@ public sealed class PortableStorage
         File.Move(pending, identity);
     }
 
+    public IDisposable AcquireLauncher() => Lock("launcher");
+
     internal FileStream Lock(string name)
     {
         var path = PathFor($"Integrity/Locks/{name}.lock");

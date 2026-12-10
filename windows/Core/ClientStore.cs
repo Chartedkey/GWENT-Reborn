@@ -20,32 +20,9 @@ public sealed class ClientStore(string root, PortableStorage? storage = null)
         if (storage is not null)
         {
             progress?.Report(new(PreparationStage.Archive));
-            var entry = new DependencyArchives.Entry("client", "GWENT-0.9.24.3.432.zip", 2428834206, ArchiveHash);
-            var target = storage.PathFor("Original/Archives/" + entry.File);
+            var target = storage.PathFor("Original/Archives/GWENT-0.9.24.3.432.zip");
             using (storage.Lock("original-archive"))
-            using (var source = DependencyArchives.OpenSource(archivePath))
-            {
-                if (source.Length != entry.Size) throw new InvalidDataException("Unexpected original archive size.");
-                if (File.Exists(target) && UnityPatch.Digest(target) == ArchiveHash)
-                    DependencyArchives.CopyVerified(source, Stream.Null, ArchiveHash, token);
-                else
-                {
-                    storage.RequireSpace(entry.Size);
-                    var staged = storage.PathFor($"Cache/Staging/original-{Guid.NewGuid():N}.part");
-                    try
-                    {
-                        using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        {
-                            DependencyArchives.CopyVerified(source, output, ArchiveHash, token);
-                            output.Flush(flushToDisk: true);
-                        }
-                        if (UnityPatch.Digest(staged) != ArchiveHash)
-                            throw new InvalidDataException("Staged original archive changed.");
-                        File.Move(staged, target, overwrite: true);
-                    }
-                    finally { File.Delete(staged); }
-                }
-            }
+                DependencyArchives.SaveVerified(storage, archivePath, target, 2428834206, ArchiveHash, token);
             archivePath = target;
         }
         Import(archivePath, ArchiveHash, GameHash, progress, token);

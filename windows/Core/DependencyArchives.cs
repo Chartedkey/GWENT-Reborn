@@ -41,28 +41,32 @@ public sealed class DependencyArchives(PortableStorage storage, string registry)
         return File.Exists(installed) ? installed : null;
     }
 
-    internal void Import(string path, Entry entry, CancellationToken token)
+    internal void Import(string path, Entry entry, CancellationToken token) =>
+        SaveVerified(storage, path, Destination(entry), entry.Size, entry.Digest, token);
+
+    internal static void SaveVerified(PortableStorage storage, string path, string target,
+        long size, string digest, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         using var source = OpenSource(path);
-        if (source.Length != entry.Size) throw new InvalidDataException($"Unexpected length: {entry.File}");
-        var target = Destination(entry);
-        if (File.Exists(target) && UnityPatch.Digest(target) == entry.Digest)
+        if (source.Length != size) throw new InvalidDataException($"Unexpected length: {Path.GetFileName(path)}");
+        if (File.Exists(target) && UnityPatch.Digest(target) == digest)
         {
             // Validate the selected source even when the known-good copy is already stored.
-            CopyVerified(source, Stream.Null, entry.Digest, token);
+            CopyVerified(source, Stream.Null, digest, token);
             return;
         }
-        storage.RequireSpace(entry.Size);
-        var stage = storage.PathFor($"Cache/Staging/dependency-{Guid.NewGuid():N}.part");
+        storage.RequireSpace(size);
+        var stage = storage.PathFor($"Cache/Staging/archive-{Guid.NewGuid():N}.part");
         try
         {
             using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                CopyVerified(source, output, entry.Digest, token);
+                CopyVerified(source, output, digest, token);
                 output.Flush(flushToDisk: true);
             }
-            if (new FileInfo(stage).Length != entry.Size || UnityPatch.Digest(stage) != entry.Digest)
-                throw new InvalidDataException("Staged dependency bytes changed.");
+            if (new FileInfo(stage).Length != size || UnityPatch.Digest(stage) != digest)
+                throw new InvalidDataException("Staged archive bytes changed.");
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Move(stage, target, overwrite: true);
         }

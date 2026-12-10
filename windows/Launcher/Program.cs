@@ -35,6 +35,7 @@ internal static class Program
                 return 0;
             }
 
+            using var launcher = storage.AcquireLauncher();
             ApplicationConfiguration.Initialize();
             if (args is ["--settings-self-test", var screenshot])
             {

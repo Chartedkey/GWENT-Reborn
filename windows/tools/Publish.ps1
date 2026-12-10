@@ -77,7 +77,7 @@ try {
 @echo off
 call "$vcvars"
 if errorlevel 1 exit /b 1
-cl /nologo /std:c17 /W4 /O2 /MT /utf-8 /FI:"$header" /Fo:"$cache\PortableEntry.obj" "$source" /Fe:"$entry" /link /SUBSYSTEM:WINDOWS user32.lib
+cl /nologo /std:c17 /W4 /O2 /MT /utf-8 /FI"$header" /Fo"$cache\PortableEntry.obj" "$source" /Fe"$entry" /link /SUBSYSTEM:WINDOWS user32.lib
 exit /b %errorlevel%
 "@ | Set-Content -LiteralPath $compile -Encoding ascii
     & cmd.exe /d /c $compile

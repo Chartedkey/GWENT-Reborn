@@ -29,6 +29,13 @@ internal static class RuntimeUpgrade
             var saved = storage?.PathFor("Backups/DisabledReporters/" + Path.GetFileName(reporter)) ??
                 ClientStore.SafePath(root, "disabled-reporters/" + Path.GetFileName(reporter));
             Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
+            if (storage is not null && File.Exists(saved))
+            {
+                if (UnityPatch.Digest(reporter) != UnityPatch.Digest(saved))
+                    throw new InvalidDataException("The saved crash reporter does not match the working copy.");
+                File.Delete(reporter);
+                continue;
+            }
             File.Move(reporter, saved);
         }
     }
