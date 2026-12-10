@@ -1,0 +1,172 @@
+name: Publish verified macOS Storage C.2 test packages
+on:
+  push:
+    branches: [ops/publish-mac-storage-c2]
+    paths: ['.github/workflows/publish-mac-storage-c2.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: mac-storage-c2-publication
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: '02c77eef7da29eaba6366d366797cd433be1c5ff'
+      RUN_ID: '48673024464'
+      POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: '02c77eef7da29eaba6366d366797cd433be1c5ff'
+          persist-credentials: false
+      - name: Fetch and verify the two approved macOS artifacts
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$SOURCE_SHA" '
+            .head_sha == $sha and .conclusion == "success" and
+            .head_branch == "feat/mac-storage-c2" and .path == ".github/workflows/reborn-mac-storage-c2.yml"' >/dev/null
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" | jq -e '
+            [.jobs[].steps[]|select(.name == "Verify the extracted app and macOS storage boundaries" or
+              .name == "Verify complete update, component reuse, rollback and recovery" or
+              .name == "Run the pinned Wine and TLS smoke checks")|.conclusion]
+            | length == 3 and all(. == "success")' >/dev/null
+          fetch() {
+            local version=$1 id=$2 digest=$3
+            gh api "repos/$GH_REPO/actions/artifacts/$id" | jq -e --arg run "$RUN_ID" --arg digest "sha256:$digest" --arg name "GWENT-Reborn-macOS-Storage-C2-test.$version" '
+              .name == $name and (.workflow_run.id | tostring) == $run and .digest == $digest and (.expired | not)' >/dev/null
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "test.$version.zip"
+            printf '%s  test.%s.zip\n' "$digest" "$version" | sha256sum --check
+            unzip -q "test.$version.zip" -d "test.$version"
+            (cd "test.$version"; tr -d '\r' < SHA256SUMS | sha256sum --check)
+          }
+          fetch 5 '16467762896' 'd18b4895cc46ff309bfa8752363837c79b19f36c5c9a6362989e8e12c474edff'
+          fetch 6 '16469150720' '11db1b0b8fddfe89ea6709e190be4052c553b1678f5a3e0e87e6fac023b46162'
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          from zipfile import ZipFile
+          def digest(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+          runtime = []
+          for version in (5, 6):
+              folder = Path(f"test.{version}")
+              manifest = json.loads((folder/"GWENT-Reborn-macOS-Storage-update.json").read_text())
+              assert manifest["tag"] == f"mac-v0.1.8-test.{version}"
+              assert manifest["layout"] == 1 and manifest["platform"] == "macos-arm64" and manifest["min_macos"] == "15.0"
+              full = folder/"GWENT-Reborn-macOS-Storage-arm64.zip"
+              component = folder/"GWENT-Reborn-macOS-Storage-arm64-app.zip"
+              assert digest(full) == manifest["full_sha256"]
+              assert digest(component) == manifest["component_sha256"]
+              with ZipFile(full) as bundle:
+                  base = "GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/support/"
+                  with bundle.open(base+"runtime.tar.xz") as stream:
+                      assert hashlib.file_digest(stream, "sha256").hexdigest() == manifest["runtime_sha256"]
+                  assert set(name.split("/")[0] for name in bundle.namelist()) == {"GWENT Reborn"}
+              with ZipFile(component) as bundle:
+                  assert all("/mac/support/" not in name for name in bundle.namelist())
+              runtime.append(manifest["runtime_sha256"])
+          assert runtime[0] == runtime[1]
+          PY
+      - name: Stage and verify both prereleases
+        run: |
+          set -euo pipefail
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          for version in 5 6; do
+            tag="mac-v0.1.8-test.$version"
+            notes="Storage C.2 для macOS Apple Silicon. Для первого перехода из Storage C.1 замените только GWENT Reborn.app через Finder после закрытия игры. Включите «Получать тестовые сборки». Данные и подготовленное окружение хранятся отдельно. CI https://github.com/$GH_REPO/actions/runs/$RUN_ID"
+            if [[ "$version" == 6 ]]; then notes="Компонентное обновление Storage C.2 для mac-v0.1.8-test.5. Включите «Получать тестовые сборки» и подтвердите установку через лаунчер. CI https://github.com/$GH_REPO/actions/runs/$RUN_ID"; fi
+            gh release create "$tag" --target "$SOURCE_SHA" --draft --prerelease --latest=false               --title "GWENT Reborn macOS 0.1.8-test.$version" --notes "$notes"
+            id=$(gh release view "$tag" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg sha "$SOURCE_SHA" --arg tag "$tag" '
+              .draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+            files=("test.$version"/GWENT-Reborn-macOS-Storage-*.zip
+              "test.$version/GWENT-Reborn-macOS-Storage-update.json" "test.$version/SHA256SUMS")
+            gh release upload "$tag" "${files[@]}"
+            gh api "repos/$GH_REPO/releases/$id/assets" > "uploaded.$version.json"
+            test "$(jq length "uploaded.$version.json")" = 4
+            for file in "${files[@]}"; do
+              expected="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+              jq -e --arg name "${file##*/}" --arg sha "$expected" '
+                any(.[]; .name == $name and .state == "uploaded" and .digest == $sha)' "uploaded.$version.json" >/dev/null
+            done
+          done
+      - name: Publish and exercise discovery against GitHub Releases
+        run: |
+          set -euo pipefail
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          for version in 6 5; do
+            tag="mac-v0.1.8-test.$version"
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+            gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg tag "$tag" --arg repo "$GH_REPO" '
+              .immutable and (.draft|not) and .prerelease and .tag_name == $tag and
+              all(.assets[]; .state == "uploaded" and
+                .browser_download_url == ("https://github.com/" + $repo + "/releases/download/" + $tag + "/" + .name))' >/dev/null
+            test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$SOURCE_SHA"
+          done
+          PYTHONPATH=mac/app python3 -B - <<'PY'
+          import json, tempfile
+          from pathlib import Path
+          import portable_updates as update, updates as legacy
+          for tag in ("mac-v0.1.8-test.5", "mac-v0.1.8-test.6"):
+              item = legacy.api("/releases/tags/" + tag)
+              assert legacy.release_assets(item, True) is None
+              assert update.assets(item, False) is None
+          tag, files = update.find_release("mac-v0.1.8-test.5", True)
+          assert tag == "mac-v0.1.8-test.6"
+          with tempfile.TemporaryDirectory() as directory:
+              path = Path(directory)/update.MANIFEST
+              legacy.download(files[update.MANIFEST], path)
+              update.validate_manifest(json.loads(path.read_text()), tag, files)
+              legacy.download(files[update.COMPONENT], Path(directory)/update.COMPONENT)
+          print("PASS: live test.5 discovers immutable test.6, component and manifest SHA-256 verified, legacy updater skips both.")
+          PY
+  live-update:
+    needs: publish
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Install, roll back and reapply the public release on Apple Silicon
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          base=https://github.com/${{ github.repository }}/releases/download/mac-v0.1.8-test.5
+          full=GWENT-Reborn-macOS-Storage-arm64.zip
+          curl --fail --silent --show-error --location --retry 3 "$base/$full" -o "$full"
+          curl --fail --silent --show-error --location --retry 3 "$base/SHA256SUMS" -o SHA256SUMS
+          awk -v file="$full" '$2 == file { print }' SHA256SUMS > installer.sha256
+          test -s installer.sha256
+          shasum -a 256 -c installer.sha256
+          ditto -x -k "$full" .
+          root="$PWD/GWENT Reborn"
+          app="$root/GWENT Reborn.app"
+          resources="$app/Contents/Resources"
+          "$resources/python/bin/python3" -E -s -B "$resources/mac/prototype.py" --portable --root "$root" init
+          for folder in Original Dependencies Profiles Settings Runtime Game; do
+            printf '%s\n' "$folder" > "$root/$folder/c2-live-preservation.txt"
+          done
+          tag() { /usr/libexec/PlistBuddy -c 'Print :RebornReleaseTag' "$app/Contents/Info.plist"; }
+          update() {
+            local current
+            current=$(tag)
+            "$resources/python/bin/python3" -E -s -B "$resources/mac/app/portable_updates.py" --root "$root" --tag "$current" --test-builds "$@"
+          }
+          test "$(tag)" = mac-v0.1.8-test.5
+          update check | grep -Fx 'REBORN_UPDATE=mac-v0.1.8-test.6'
+          update install mac-v0.1.8-test.6
+          test "$(tag)" = mac-v0.1.8-test.6
+          codesign --verify --deep --strict "$app"
+          update rollback
+          test "$(tag)" = mac-v0.1.8-test.5
+          codesign --verify --deep --strict "$app"
+          update install mac-v0.1.8-test.6
+          test "$(tag)" = mac-v0.1.8-test.6
+          codesign --verify --deep --strict "$app"
+          for folder in Original Dependencies Profiles Settings Runtime Game; do
+            grep -Fx "$folder" "$root/$folder/c2-live-preservation.txt"
+          done
+          test "$(find "$root/Updates/Packages" -name '*arm64-app.zip' | wc -l | tr -d ' ')" = 1
+          test "$(find "$root/Updates/Packages" -name '*Storage-arm64.zip' | wc -l | tr -d ' ')" = 0
