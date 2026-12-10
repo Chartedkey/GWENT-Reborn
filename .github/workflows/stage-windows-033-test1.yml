@@ -1,0 +1,90 @@
+name: Stage verified Windows test release assets
+on:
+  push:
+    branches: [verify/windows-033-test1]
+    paths: [.github/workflows/stage-windows-033-test1.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require immutable releases
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+      - name: Verify portable and component packages and stage the pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v0.3.3-test.1
+          run=48438769988
+          verify_run=48439485547
+          commit=dbd91d8ebaf77b453cfb6e7f56db394f180163c7
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$commit"
+          gh release view "$tag" --json isDraft,isPrerelease,tagName | jq -e --arg tag "$tag" '.isDraft and .isPrerelease and .tagName==$tag'
+          gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg commit "$commit" '.status=="completed" and .conclusion=="success" and .head_sha==$commit and .path==".github/workflows/reborn-windows.yml"'
+          gh api "repos/$GH_REPO/actions/runs/$verify_run" | jq -e --arg sha "566985627c275a6d6a01ed9fd30bc2cc79d2d315" '.status=="completed" and .conclusion=="success" and .head_sha==$sha and .path==".github/workflows/verify-windows-033-test1.yml"'
+          gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" > metadata.json
+          mkdir package components
+          for pair in 'GWENT-Reborn-Windows-x64 package' 'GWENT-Reborn-Update-Components components'; do
+            read -r name destination <<< "$pair"
+            artifact="$(jq -cer --arg name "$name" '[.artifacts[] | select(.name==$name and (.expired|not))] | if length==1 then .[0] else error("Expected one CI artifact") end' metadata.json)"
+            id="$(jq -er .id <<< "$artifact")"
+            digest="$(jq -er .digest <<< "$artifact")"
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$name.archive"
+            test "sha256:$(sha256sum "$name.archive" | cut -d' ' -f1)" = "$digest"
+            unzip -q "$name.archive" -d "$destination"
+          done
+          (cd package && sha256sum --strict --check GWENT-Reborn-Windows-x64.zip.sha256)
+          python3 - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          def digest(archive, member):
+              with archive.open(member) as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+          package = Path("package")
+          components = Path("components")
+          installer = package / "GWENT-Reborn-Windows-x64.zip"
+          metadata = json.loads((components / "REBORN-UPDATE.json").read_text())
+          assert metadata["schema"] == 1 and metadata["version"] == "0.3.3-test.1"
+          entries = {}
+          with zipfile.ZipFile(installer) as full:
+              assert full.read("REBORN-VERSION").strip() == b"0.3.3-test.1"
+              sums = full.read("SHA256SUMS").decode()
+              assert sums == metadata["sums"]
+              for name, members in metadata["components"].items():
+                  assert name.startswith("component-") and name.endswith(".zip") and "/" not in name
+                  with zipfile.ZipFile(components / name) as comp:
+                      assert len(comp.namelist()) == len(set(comp.namelist())) == len(members)
+                      for member in members:
+                          path, sha = member["path"], member["sha256"]
+                          parts = path.replace("\\", "/").lower().split("/")
+                          assert "gwent.exe" not in parts and "gwent_data" not in parts
+                          assert path not in entries and sha == digest(comp, path) == digest(full, path)
+                          entries[path] = sha
+              assert len(full.namelist()) == len(set(full.namelist()))
+              assert set(full.namelist()) == {"SHA256SUMS"} | set(entries)
+              assert set(sums.splitlines()) == {sha + "  " + path for path, sha in entries.items()}
+          assert {path.name for path in package.iterdir()} == {installer.name, installer.name + ".sha256"}
+          assert {path.name for path in components.iterdir()} == {"REBORN-UPDATE.json"} | set(metadata["components"])
+          for file in sorted([*package.iterdir(), *components.iterdir()]):
+              with file.open("rb") as stream:
+                  print("RELEASE_SHA256", hashlib.file_digest(stream, "sha256").hexdigest(), file.name)
+          PY
+          gh release upload "$tag" package/* components/*
+          release_id="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -cser --arg tag "$tag" '[.[][] | select(.tag_name==$tag and .draft and .prerelease)] | if length==1 then .[0].id else error("Expected one test draft") end')"
+          gh api "repos/$GH_REPO/releases/$release_id/assets" > uploaded.json
+          files=(package/* components/*)
+          test "$(jq 'length' uploaded.json)" -eq "${#files[@]}"
+          for file in "${files[@]}"; do
+            digest="$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg name "${file##*/}" --arg sha "sha256:$digest" 'any(.[]; .name==$name and .digest==$sha and .state=="uploaded")' uploaded.json >/dev/null
+          done
