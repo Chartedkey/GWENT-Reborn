@@ -28,6 +28,7 @@ internal static class MelonIntegrityTests
         storage.Initialize();
         var client = storage.PathFor("Game/Client");
         Directory.CreateDirectory(client);
+        Directory.CreateDirectory(storage.PathFor("Runtime/Windows"));
         if (loaderZip is not null)
         {
             const string digest = "147d79e2d61ffd4d1da2811162478d3e22764bc2c5c93fa2c7f0e47dc792b4d0";
@@ -109,7 +110,8 @@ internal static class MelonIntegrityTests
         var runtime = new OfflineRuntime(root, storage);
         await VerifyBootstrap(previous);
         var installer = Path.Combine(oldCore, "runtime", "ai", ".local", "downloads", "MelonLoader.x64.zip");
-        VerifyPreparedFiles(storage, Path.Combine(oldCore, "SHA256SUMS"), installer);
+        var test3Manifest = storage.PathFor("Core/Windows/0.3.3-test.3/SHA256SUMS");
+        VerifyPreparedFiles(storage, test3Manifest, installer);
         var preserved = new Dictionary<string, string>
         {
             ["Original/Archives/client.zip"] = "original archive fixture",
@@ -132,12 +134,17 @@ internal static class MelonIntegrityTests
 
         var newCore = storage.PathFor($"Core/Windows/{updated}");
         var receipt = storage.PathFor("Integrity/Prepared/Windows.json");
-        Require(PreparedIntegrity.Read(receipt).Package == UnityPatch.Digest(Path.Combine(oldCore, "SHA256SUMS")),
-            "The prepared receipt starts on test.4");
-        runtime.CheckPreparedPackage(newCore);
-        runtime.CheckPreparedPackage(newCore);
-        Require(PreparedIntegrity.Read(receipt).Package == UnityPatch.Digest(Path.Combine(newCore, "SHA256SUMS")),
-            "The repeat launch preflight accepts the original receipt and binds it to test.5");
+        var initial = PreparedIntegrity.Read(receipt);
+        Require(initial.Package == UnityPatch.Digest(test3Manifest), "The receipt still points to test.3 after the test.4 failure");
+        var expectedPackage = UnityPatch.Digest(Path.Combine(newCore, "SHA256SUMS"));
+        foreach (var manifestBeforeUpdate in new[] { test3Manifest, Path.Combine(oldCore, "SHA256SUMS") })
+        {
+            PreparedIntegrity.Write(receipt, initial with { Package = UnityPatch.Digest(manifestBeforeUpdate) });
+            runtime.CheckPreparedPackage(newCore);
+            runtime.CheckPreparedPackage(newCore);
+            Require(PreparedIntegrity.Read(receipt).Package == expectedPackage,
+                "Preflight binds the prepared test.3 or test.4 receipt to test.5");
+        }
         Require(Pruned.All(name => !File.Exists(Module(storage, name))), "No deleted module was restored");
         Require(preserved.All(entry => File.ReadAllText(storage.PathFor(entry.Key)) == entry.Value),
             "Local data and original archives remain unchanged");
