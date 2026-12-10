@@ -7,6 +7,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--verify-release-version", var expected])
+            return LauncherForm.Installed.ToString() == expected ? 0 : 1;
         if (args is ["--verify-package"])
         {
             try { PackageIntegrity.Verify(AppContext.BaseDirectory); return 0; }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Reflection;
 using Reborn;
 
 internal sealed class LauncherForm : Form
@@ -6,7 +7,7 @@ internal sealed class LauncherForm : Form
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
         CardTextOptions? CardText = null, bool CheckOnStartup = true, bool AutoDownload = false,
         int Workers = SearchWorkers.Default, SearchSpeed Speed = SearchSpeed.Stock,
-        PracticePace Pace = PracticePace.Original);
+        PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -27,7 +28,8 @@ internal sealed class LauncherForm : Form
     private readonly TableLayoutPanel table = new() { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new(24),
         AutoScroll = true };
     private readonly ProgressBar preparation = new() { Width = 440, Visible = false };
-    private static readonly Version Installed = new(typeof(LauncherForm).Assembly.GetName().Version!.ToString(3));
+    internal static readonly ReleaseVersion Installed = ReleaseVersion.Parse(
+        typeof(LauncherForm).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion);
     private bool packageVerified;
     private Button? play;
     private Label? gameGate;
@@ -120,11 +122,17 @@ internal sealed class LauncherForm : Form
                     legacy.speed.SelectedIndex != (int)SearchSpeed.Fast ||
                     legacy.pace.SelectedIndex != (int)PracticePace.Original ||
                     legacy.preferences.Deck != 2 || legacy.preferences.Windowed ||
-                    legacy.preferences.CheckOnStartup || !legacy.preferences.AutoDownload)
+                    legacy.preferences.CheckOnStartup || !legacy.preferences.AutoDownload || legacy.preferences.ReceiveTestBuilds)
                     throw new InvalidDataException("Legacy preferences were not preserved.");
                 legacy.workers.SelectedIndex = Array.IndexOf(WorkerModes, SearchWorkers.Automatic);
                 legacy.speed.SelectedIndex = (int)SearchSpeed.Balanced;
                 legacy.pace.SelectedIndex = (int)PracticePace.Fast;
+                legacy.preferences = legacy.preferences with { ReceiveTestBuilds = true };
+                legacy.WritePreferences();
+                legacy.busy = true;
+                legacy.CheckUpdates().GetAwaiter().GetResult();
+                if (legacy.checkingUpdates) throw new InvalidDataException("A busy launcher checked GitHub.");
+                legacy.busy = false;
             }
             using var saved = JsonDocument.Parse(File.ReadAllText(path));
             if (saved.RootElement.TryGetProperty("Channel", out _))
@@ -134,7 +142,7 @@ internal sealed class LauncherForm : Form
             {
                 if (reloaded.difficulty.SelectedIndex != 2 || reloaded.workers.SelectedItem is not "Авто" ||
                     reloaded.speed.SelectedIndex != (int)SearchSpeed.Balanced ||
-                    reloaded.pace.SelectedIndex != (int)PracticePace.Fast)
+                    reloaded.pace.SelectedIndex != (int)PracticePace.Fast || !reloaded.preferences.ReceiveTestBuilds)
                     throw new InvalidDataException("AI preferences did not survive a fresh launcher instance.");
                 reloaded.Show();
                 reloaded.Refresh();
@@ -258,6 +266,8 @@ internal sealed class LauncherForm : Form
             value => preferences with { CheckOnStartup = value });
         AddUpdateToggle(T("Скачивать автоматически", "Download automatically"), preferences.AutoDownload,
             value => preferences with { AutoDownload = value });
+        AddUpdateToggle(T("Получать тестовые сборки", "Receive test builds"), preferences.ReceiveTestBuilds,
+            value => preferences with { ReceiveTestBuilds = value });
         updateMenu.Items.Add(T("История версий", "Version history"), null, (_, _) =>
         {
             var history = LauncherActivation.Read();
@@ -340,13 +350,16 @@ internal sealed class LauncherForm : Form
     {
         if (busy || checkingUpdates) return;
         checkingUpdates = true;
+        busy = true;
+        table.Enabled = false;
         IDisposable? operation = null;
         try
         {
+            operation = offline.AcquireUpdateLock();
             if (!background) status.Text = T("Проверка обновлений на GitHub…", "Checking GitHub for updates…");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var release = await ReleaseUpdates.CheckAsync(Installed, timeout.Token);
-            if (busy || IsDisposed) return;
+            var release = await ReleaseUpdates.CheckAsync(Installed, preferences.ReceiveTestBuilds, timeout.Token);
+            if (IsDisposed) return;
             if (release is null)
             {
                 if (!background) status.Text = T("Новых проверенных версий нет.", "No newer verified release.");
@@ -361,9 +374,6 @@ internal sealed class LauncherForm : Form
             if (!preferences.AutoDownload && MessageBox.Show(this, prompt + "\n\n" + release.Notes +
                 T("\n\nСкачать и установить?", "\n\nDownload and install?"), Text, MessageBoxButtons.YesNo,
                 MessageBoxIcon.Information) != DialogResult.Yes) return;
-            operation = offline.AcquireUpdateLock();
-            busy = true;
-            table.Enabled = false;
             preparation.Visible = true;
             preparation.Style = ProgressBarStyle.Continuous;
             var progress = new Progress<ReleaseUpdates.Progress>(update =>
@@ -392,16 +402,16 @@ internal sealed class LauncherForm : Form
         catch (Exception error)
         {
             Log(error);
-            if (!background || operation is not null)
+            if (!background || preparation.Visible)
                 status.Text = T("Обновление не применено. Подробности в журнале.", "Update not applied. See the log.");
         }
         finally
         {
             checkingUpdates = false;
-            if (operation is not null)
+            operation?.Dispose();
+            busy = false;
+            if (!IsDisposed)
             {
-                operation.Dispose();
-                busy = false;
                 preparation.Visible = false;
                 table.Enabled = true;
                 if (closeAfterSession) Close();

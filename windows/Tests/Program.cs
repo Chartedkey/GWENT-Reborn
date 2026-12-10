@@ -305,21 +305,40 @@ try
             html_url = $"https://github.com/{owner}/GWENT-Reborn/releases/tag/{tag}",
             assets = new[] { new {
                 name = "GWENT-Reborn-Windows-x64.zip", digest = digest ?? ("sha256:" + sha), size = 100L,
-                browser_download_url = "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.2.0/GWENT-Reborn-Windows-x64.zip"
+                browser_download_url = $"https://github.com/Chartedkey/GWENT-Reborn/releases/download/{tag}/GWENT-Reborn-Windows-x64.zip"
             } }
         });
-    var release = ReleaseUpdates.Parse(Metadata(), new Version(0, 1, 0));
-    Require(release?.Version == new Version(0, 2, 0) && release.Notes == "Test release notes",
+    var release = ReleaseUpdates.Parse(Metadata(), ReleaseVersion.Parse("0.1.0"));
+    Require(release?.Version == ReleaseVersion.Parse("0.2.0") && release.Notes == "Test release notes",
         "trusted GitHub metadata supplies version and changelog");
-    Require(ReleaseUpdates.Parse(Metadata(), new Version(0, 2, 0)) is null, "same version is not offered");
-    Require(ReleaseUpdates.Parse(Metadata(tag: "mac-v99.0.0"), new Version(0, 1, 0)) is null,
+    Require(ReleaseUpdates.Parse(Metadata(), ReleaseVersion.Parse("0.2.0")) is null, "same version is not offered");
+    Require(ReleaseUpdates.Parse(Metadata(tag: "mac-v99.0.0"), ReleaseVersion.Parse("0.1.0")) is null,
         "macOS releases are excluded even when their version is higher");
-    Require(ReleaseUpdates.Parse(Metadata(prerelease: true), new Version(0, 1, 0)) is null &&
-        ReleaseUpdates.Parse(Metadata(draft: true), new Version(0, 1, 0)) is null,
+    Require(ReleaseUpdates.Parse(Metadata(prerelease: true), ReleaseVersion.Parse("0.1.0")) is null &&
+        ReleaseUpdates.Parse(Metadata(draft: true), ReleaseVersion.Parse("0.1.0")) is null,
         "Windows updates offer ordinary published releases only");
-    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(immutable: false), new Version(0, 1, 0)));
-    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(owner: "other"), new Version(0, 1, 0)));
-    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(digest: "sha256:missing"), new Version(0, 1, 0)));
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(immutable: false), ReleaseVersion.Parse("0.1.0")));
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(owner: "other"), ReleaseVersion.Parse("0.1.0")));
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(Metadata(digest: "sha256:missing"), ReleaseVersion.Parse("0.1.0")));
+    var runningTest = ReleaseVersion.Parse("0.3.3-test.1");
+    var nextTest = Metadata(tag: "v0.3.3-test.2", prerelease: true);
+    Require(ReleaseUpdates.Parse(nextTest, runningTest) is null, "test builds are hidden by default");
+    Require(ReleaseUpdates.Parse(nextTest, runningTest, true)?.Version.TestBuild == 2,
+        "an opted-in launcher can advance to the next test build");
+    Require(ReleaseUpdates.Parse(Metadata(tag: "v0.3.3-test.10", prerelease: true),
+        ReleaseVersion.Parse("0.3.3-test.2"), true)?.Version.TestBuild == 10, "test number compares numerically");
+    Require(ReleaseUpdates.Parse(Metadata(tag: "v0.3.3"), runningTest)?.Version == ReleaseVersion.Parse("0.3.3"),
+        "final release supersedes tests of its base even with test builds disabled");
+    Require(ReleaseUpdates.Parse(nextTest, ReleaseVersion.Parse("0.3.3"), true) is null &&
+        ReleaseUpdates.Parse(nextTest, ReleaseVersion.Parse("0.3.4-test.1"), true) is null,
+        "no same-base regression or base-version downgrade");
+    Require(ReleaseUpdates.Parse(Metadata(tag: "v0.3.3-test.2"), runningTest, true) is null &&
+        ReleaseUpdates.Parse(Metadata(tag: "v0.3.3", prerelease: true), runningTest, true) is null &&
+        ReleaseUpdates.Parse(Metadata(tag: "v0.3.3-test.02", prerelease: true), runningTest, true) is null &&
+        ReleaseUpdates.Parse(Metadata(tag: "mac-v99.0.0-test.2", prerelease: true), runningTest, true) is null,
+        "reject incorrect prerelease metadata, suffixes and platform");
+    Expect<InvalidDataException>(() => ReleaseUpdates.Parse(
+        Metadata(immutable: false, tag: "v0.3.3-test.2", prerelease: true), runningTest, true));
     Require(ReleaseUpdates.AllowedAssetLocation(new("https://release-assets.githubusercontent.com/package")) &&
         !ReleaseUpdates.AllowedAssetLocation(new("http://release-assets.githubusercontent.com/package")) &&
         !ReleaseUpdates.AllowedAssetLocation(new("https://release-assets.githubusercontent.com.example/package")),
@@ -344,6 +363,11 @@ try
     Require(!Directory.Exists(target), "unverified update is not extracted");
     await ReleaseUpdates.ExtractAsync(portable, target, Digest(portable), CancellationToken.None);
     Require(PackageIntegrity.Verify(target) == 3 && File.Exists(userFile), "verified update is extracted independently");
+    ReleaseUpdates.VerifyVersion(target, ReleaseVersion.Parse("0.3.3"));
+    Expect<InvalidDataException>(() => ReleaseUpdates.VerifyVersion(target, runningTest));
+    File.WriteAllText(Path.Combine(target, "REBORN-VERSION"), "0.3.3-test.2");
+    ReleaseUpdates.VerifyVersion(target, ReleaseVersion.Parse("0.3.3-test.2"));
+    Expect<InvalidDataException>(() => ReleaseUpdates.VerifyVersion(target, runningTest));
     Expect<InvalidDataException>(() => ReleaseUpdates.ExtractAsync(traversal.Path, Path.Combine(root, "unsafe-update"),
         traversal.Hash, CancellationToken.None).GetAwaiter().GetResult());
 

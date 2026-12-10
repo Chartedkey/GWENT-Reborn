@@ -16,12 +16,13 @@ public sealed class ReleaseUpdates
     internal sealed record AssetInfo(string Digest, long Size, Uri Download);
     public sealed class Release
     {
-        public Version Version { get; }
+        public ReleaseVersion Version { get; }
+        public string Tag => "v" + Version;
         public string Notes { get; }
         public long Size => Assets[Asset].Size;
         public DateTimeOffset? Published { get; }
         internal IReadOnlyDictionary<string, AssetInfo> Assets { get; }
-        internal Release(Version version, string notes, DateTimeOffset? published,
+        internal Release(ReleaseVersion version, string notes, DateTimeOffset? published,
             IReadOnlyDictionary<string, AssetInfo> assets) =>
             (Version, Notes, Published, Assets) = (version, notes, published, assets);
     }
@@ -34,29 +35,32 @@ public sealed class ReleaseUpdates
         return client;
     }
 
-    public static async Task<Release?> CheckAsync(Version installed, CancellationToken token)
+    public static async Task<Release?> CheckAsync(ReleaseVersion installed, bool allowTests, CancellationToken token)
     {
         using var client = NewClient();
-        using var response = await client.GetAsync("https://api.github.com/repos" + Repository + "/releases?per_page=20",
-            HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using var data = new MemoryStream();
-        await CopyLimited(stream, data, 2 * 1024 * 1024, token).ConfigureAwait(false);
-        using var parsed = JsonDocument.Parse(data.ToArray());
         var candidates = new List<Release>();
-        foreach (var item in parsed.RootElement.EnumerateArray())
+        const int pageSize = 30;
+        for (var page = 1; page <= 10; page++)
         {
-            if (item.GetProperty("draft").GetBoolean() ||
-                !item.TryGetProperty("immutable", out var immutable) || immutable.ValueKind != JsonValueKind.True)
-                continue;
-            try
+            using var response = await client.GetAsync(
+                $"https://api.github.com/repos{Repository}/releases?per_page={pageSize}&page={page}",
+                HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var data = new MemoryStream();
+            await CopyLimited(stream, data, 2 * 1024 * 1024, token).ConfigureAwait(false);
+            using var parsed = JsonDocument.Parse(data.ToArray());
+            foreach (var item in parsed.RootElement.EnumerateArray())
             {
-                var release = Parse(JsonSerializer.SerializeToUtf8Bytes(item), installed);
-                if (release is not null) candidates.Add(release);
+                try
+                {
+                    var release = Parse(JsonSerializer.SerializeToUtf8Bytes(item), installed, allowTests);
+                    if (release is not null) candidates.Add(release);
+                }
+                catch (InvalidDataException) { }
             }
-            catch (InvalidDataException) { }
+            if (parsed.RootElement.GetArrayLength() < pageSize) break;
         }
         foreach (var candidate in candidates.OrderByDescending(item => item.Version))
             if (await HasSuccessfulBuild(client, candidate, token).ConfigureAwait(false))
@@ -67,7 +71,7 @@ public sealed class ReleaseUpdates
     private static async Task<bool> HasSuccessfulBuild(HttpClient client, Release release, CancellationToken token)
     {
         var prefix = "https://api.github.com/repos" + Repository;
-        using var reference = JsonDocument.Parse(await client.GetByteArrayAsync(prefix + "/commits/v" + release.Version,
+        using var reference = JsonDocument.Parse(await client.GetByteArrayAsync(prefix + "/commits/" + release.Tag,
             token).ConfigureAwait(false));
         var sha = reference.RootElement.GetProperty("sha").GetString();
         if (sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit)) return false;
@@ -78,17 +82,17 @@ public sealed class ReleaseUpdates
             run.GetProperty("head_sha").GetString() == sha && run.GetProperty("conclusion").GetString() == "success");
     }
 
-    internal static Release? Parse(byte[] document, Version installed)
+    internal static Release? Parse(byte[] document, ReleaseVersion installed, bool allowTests = false)
     {
         using var parsed = JsonDocument.Parse(document);
         var release = parsed.RootElement;
-        if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()) return null;
+        if (release.GetProperty("draft").GetBoolean()) return null;
+        var prerelease = release.GetProperty("prerelease").GetBoolean();
         var tag = release.GetProperty("tag_name").GetString();
         if (tag?.StartsWith("mac-v", StringComparison.Ordinal) == true) return null;
-        if (tag is null || !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version) ||
-            version.Build < 0 || version.Revision >= 0 || "v" + version != tag)
-            throw new InvalidDataException("Expected a release tag in vMAJOR.MINOR.PATCH format.");
-        if (version <= installed) return null;
+        if (tag is null || !tag.StartsWith('v') || !ReleaseVersion.TryParse(tag[1..], out var version) ||
+            version.IsTest != prerelease || (version.IsTest && !allowTests) || version.CompareTo(installed) <= 0)
+            return null;
         if (!release.TryGetProperty("immutable", out var immutable) || immutable.ValueKind != JsonValueKind.True ||
             release.GetProperty("html_url").GetString() != $"https://github.com{Repository}/releases/tag/{tag}")
             throw new InvalidDataException("The update requires an immutable release from the official GitHub repository.");
@@ -124,7 +128,7 @@ public sealed class ReleaseUpdates
         Directory.CreateDirectory(versions);
         RejectReparsePoint(Path.GetDirectoryName(Path.GetFullPath(versions))!);
         RejectReparsePoint(versions);
-        var destination = Path.Combine(versions, "v" + release.Version);
+        var destination = Path.Combine(versions, release.Tag);
         var stage = Path.Combine(versions, ".download-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         try
@@ -137,9 +141,10 @@ public sealed class ReleaseUpdates
                 if (recorded == identity)
                 {
                     PackageIntegrity.Verify(destination);
+                    VerifyVersion(destination, release.Version);
                     return destination;
                 }
-                destination = Path.Combine(versions, "v" + release.Version + "-" + Guid.NewGuid().ToString("N"));
+                destination = Path.Combine(versions, release.Tag + "-" + Guid.NewGuid().ToString("N"));
             }
             var contents = Path.Combine(stage, "package");
             using var client = NewClient();
@@ -176,14 +181,23 @@ public sealed class ReleaseUpdates
 
             string Commit()
             {
+                VerifyVersion(contents, release.Version);
                 Directory.Move(contents,destination);
-                if (Path.GetFileName(destination) == "v" + release.Version)
+                if (Path.GetFileName(destination) == release.Tag)
                     File.WriteAllText(receipt, release.Assets[Asset].Digest + " " +
                         UnityPatch.Digest(Path.Combine(destination,"SHA256SUMS")));
                 return destination;
             }
         }
         finally { Directory.Delete(stage, recursive: true); }
+    }
+
+    public static void VerifyVersion(string folder, ReleaseVersion expected)
+    {
+        var identity = Path.Combine(folder, "REBORN-VERSION");
+        if ((expected.IsTest || File.Exists(identity)) &&
+            (!File.Exists(identity) || File.ReadAllText(identity).Trim() != expected.ToString()))
+            throw new InvalidDataException("The update package version disagrees with the release tag.");
     }
 
     private static async Task DownloadAsset(HttpClient client, AssetInfo asset, string path, CancellationToken token,

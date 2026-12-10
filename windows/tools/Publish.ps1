@@ -37,6 +37,8 @@ try {
   Get-ChildItem -LiteralPath $cache -Recurse -Filter *.nupkg | Sort-Object Name |
     ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $($_.Name)" } |
     Set-Content -Encoding ascii (Join-Path $bundle 'BUILD-PACKAGES.sha256')
+  $version = ([xml](Get-Content Launcher/Launcher.csproj -Raw)).Project.PropertyGroup.Version
+  Set-Content -LiteralPath (Join-Path $bundle 'REBORN-VERSION') -Encoding ascii -Value $version
   Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName |
     ForEach-Object {
       $relative = [IO.Path]::GetRelativePath($bundle, $_.FullName).Replace('\', '/')

@@ -1,7 +1,7 @@
 name: Reborn Windows launcher
 on:
   push:
-    branches: [feat/005-windows-launcher, feat/033-b-profiles-windows]
+    branches: [feat/005-windows-launcher, feat/033-b-profiles-windows, feat/test-updates-windows]
     paths: ['windows/**', 'tools/*local_profiles.py', '.github/workflows/reborn-windows.yml']
   workflow_dispatch:
 permissions:
@@ -41,6 +41,9 @@ jobs:
           if ((Get-FileHash $zip).Hash -ne $expected) { throw 'ZIP SHA-256 mismatch.' }
           Expand-Archive $zip -DestinationPath smoke
           $exe = Resolve-Path smoke/GWENT-Reborn.exe
+          $identityVersion = ([xml](Get-Content Launcher/Launcher.csproj -Raw)).Project.PropertyGroup.Version
+          $identity = Start-Process $exe -ArgumentList '--verify-release-version',$identityVersion -PassThru
+          if (!$identity.WaitForExit(45000) -or $identity.ExitCode -ne 0) { throw 'Launcher identity mismatch.' }
           foreach ($check in '--verify-package','--tls-self-test','--gui-self-test') {
             $process = Start-Process $exe -ArgumentList $check -PassThru
             if (!$process.WaitForExit(45000)) {

@@ -34,24 +34,29 @@ internal static class LauncherActivation
         catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception) { return false; }
     }
 
-    internal static async Task InstallAsync(string folder, Version version, Version installed, CancellationToken token)
+    internal static async Task InstallAsync(string folder, ReleaseVersion version, ReleaseVersion installed, CancellationToken token)
     {
         var executable = Path.Combine(folder, "GWENT-Reborn.exe");
-        foreach (var check in new[] {"--verify-package","--gui-self-test"})
+        ReleaseUpdates.VerifyVersion(folder, version);
+        var checks = new List<string[]> { new[] { "--verify-package" }, new[] { "--gui-self-test" } };
+        if (File.Exists(Path.Combine(folder, "REBORN-VERSION")))
+            checks.Insert(0, ["--verify-release-version", version.ToString()]);
+        foreach (var arguments in checks)
         {
-            using var probe = Process.Start(new ProcessStartInfo(executable,check)
-                { UseShellExecute = false, WorkingDirectory = folder }) ?? throw new IOException("Unable to start update validation.");
+            var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = folder };
+            foreach (var argument in arguments) start.ArgumentList.Add(argument);
+            using var probe = Process.Start(start) ?? throw new IOException("Unable to start update validation.");
             try { await probe.WaitForExitAsync(token); }
             finally
             {
                 if (!probe.HasExited) { probe.Kill(entireProcessTree: true); await probe.WaitForExitAsync(); }
             }
-            if (probe.ExitCode != 0) throw new InvalidDataException($"The update failed its executable check: {check}.");
+            if (probe.ExitCode != 0) throw new InvalidDataException($"The update failed its executable check: {arguments[0]}.");
         }
         Activate(new(folder,version.ToString(),DateTimeOffset.UtcNow), installed);
     }
 
-    internal static void Rollback(Version installed)
+    internal static void Rollback(ReleaseVersion installed)
     {
         var previous = Read()?.Previous.FirstOrDefault(item =>
             !Same(item.Folder, AppContext.BaseDirectory) && File.Exists(Path.Combine(item.Folder,"GWENT-Reborn.exe")));
@@ -60,7 +65,7 @@ internal static class LauncherActivation
         Activate(previous with { Activated = DateTimeOffset.UtcNow }, installed);
     }
 
-    private static void Activate(Installation target, Version installed)
+    private static void Activate(Installation target, ReleaseVersion installed)
     {
         var previous = Read();
         var current = previous?.Active is { } known && Same(known.Folder,AppContext.BaseDirectory)
