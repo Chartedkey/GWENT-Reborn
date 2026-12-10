@@ -4,6 +4,16 @@ namespace Reborn;
 
 internal static class PreparedIntegrity
 {
+    // MelonLoader 0.5.7 prunes unrelated game layers and the IL2CPP
+    // support module when the Windows GWENT Mono client first starts.
+    private static readonly HashSet<string> PrunedMelonModules = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "client/MelonLoader/Dependencies/CompatibilityLayers/Demeo.dll",
+        "client/MelonLoader/Dependencies/CompatibilityLayers/Muse_Dash_Mono.dll",
+        "client/MelonLoader/Dependencies/CompatibilityLayers/Stress_Level_Zero_Il2Cpp.dll",
+        "client/MelonLoader/Dependencies/SupportModules/Il2Cpp.dll"
+    };
+
     internal static void Record(string root, string receipt, string packageManifest, PortableStorage? storage = null)
     {
         var hashes = Files(root, storage).ToDictionary(file => file, file => UnityPatch.Digest(Located(root, file, storage)),
@@ -36,9 +46,17 @@ internal static class PreparedIntegrity
         {
             if (IsMutable(name)) continue;
             var path = Located(root, name, storage);
+            if (storage is not null && PrunedMelonModules.Contains(name) && IsAbsent(path))
+                continue;
             if (!File.Exists(path) || UnityPatch.Digest(path) != hash)
                 throw new InvalidDataException($"Prepared file changed: {name}");
         }
+    }
+
+    private static bool IsAbsent(string path)
+    {
+        try { _ = File.GetAttributes(path); return false; }
+        catch (FileNotFoundException) { return true; }
     }
 
     private static bool IsMutable(string name) =>

@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.3.3-test.2</Version>
+    <Version>0.3.3-test.5</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyName>GWENT-Reborn</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>

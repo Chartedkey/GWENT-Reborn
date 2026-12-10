@@ -1,0 +1,166 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using Reborn;
+
+internal static class MelonIntegrityTests
+{
+    private static readonly string[] Pruned =
+    [
+        "Dependencies/CompatibilityLayers/Demeo.dll",
+        "Dependencies/CompatibilityLayers/Muse_Dash_Mono.dll",
+        "Dependencies/CompatibilityLayers/Stress_Level_Zero_Il2Cpp.dll",
+        "Dependencies/SupportModules/Il2Cpp.dll"
+    ];
+
+    private static readonly string[] Retained =
+    [
+        "Dependencies/CompatibilityLayers/Il2CppUnityTls.dll",
+        "Dependencies/CompatibilityLayers/IPA.dll",
+        "Dependencies/SupportModules/Mono.dll",
+        "Dependencies/SupportModules/Preload.dll",
+        "Dependencies/Il2CppAssemblyGenerator/Il2CppAssemblyGenerator.dll",
+        "MelonLoader.dll",
+        "0Harmony.dll"
+    ];
+
+    internal static void VerifyPreparedFiles(PortableStorage storage, string manifest, string? loaderZip = null)
+    {
+        storage.Initialize();
+        var client = storage.PathFor("Game/Client");
+        Directory.CreateDirectory(client);
+        if (loaderZip is not null)
+        {
+            const string digest = "147d79e2d61ffd4d1da2811162478d3e22764bc2c5c93fa2c7f0e47dc792b4d0";
+            Require(UnityPatch.Digest(loaderZip) == digest, "Pinned MelonLoader archive SHA-256");
+            ZipFile.ExtractToDirectory(loaderZip, client);
+        }
+        else
+        {
+            foreach (var name in Pruned.Concat(Retained))
+            {
+                var file = Module(storage, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, name);
+            }
+        }
+
+        var log = Module(storage, "Latest.log");
+        var userData = storage.PathFor("Game/Client/UserData");
+        Directory.CreateDirectory(userData);
+        var preferences = Path.Combine(userData, "MelonPreferences.cfg");
+        File.WriteAllText(log, "initial log");
+        File.WriteAllText(preferences, "initial preferences");
+        var receipt = storage.PathFor("Integrity/Prepared/Windows.json");
+        PreparedIntegrity.Record(storage.Root, receipt, manifest, storage);
+        PreparedIntegrity.Verify(storage.Root, receipt, manifest, storage);
+
+        foreach (var entry in Pruned)
+        {
+            var path = Module(storage, entry);
+            var original = File.ReadAllBytes(path);
+            File.Delete(path);
+            PreparedIntegrity.Verify(storage.Root, receipt, manifest, storage);
+            Directory.CreateDirectory(path);
+            Reject(path);
+            Directory.Delete(path);
+            File.WriteAllText(path, "substituted module");
+            Reject(path);
+            File.WriteAllBytes(path, original);
+            PreparedIntegrity.Verify(storage.Root, receipt, manifest, storage);
+            File.Delete(path);
+        }
+        foreach (var entry in Retained)
+        {
+            var path = Module(storage, entry);
+            var original = File.ReadAllBytes(path);
+            File.Delete(path);
+            Reject(path);
+            File.WriteAllText(path, "substituted module");
+            Reject(path);
+            File.WriteAllBytes(path, original);
+        }
+        for (var session = 1; session <= 2; session++)
+        {
+            File.WriteAllText(log, $"log after session {session}");
+            File.WriteAllText(preferences, $"preferences after session {session}");
+            PreparedIntegrity.Verify(storage.Root, receipt, manifest, storage);
+        }
+        Require(Pruned.All(name => PreparedIntegrity.Read(receipt).Files.ContainsKey("client/MelonLoader/" + name)),
+            "Receipt retains the SHA-256 of every absent stock module");
+        Console.WriteLine("PASS: initial preparation, four expected removals, repeated integrity checks and rejection of missing or changed protected files.");
+
+        void Reject(string expected)
+        {
+            try { PreparedIntegrity.Verify(storage.Root, receipt, manifest, storage); }
+            catch (InvalidDataException error) when (error.Message.EndsWith(
+                Path.GetRelativePath(storage.PathFor("Game/Client"), expected).Replace('\\', '/'), StringComparison.Ordinal))
+            { return; }
+            throw new Exception($"Integrity check accepted {Path.GetFileName(expected)} in an invalid state.");
+        }
+    }
+
+    internal static async Task VerifyUpdate(string root, string update)
+    {
+        var storage = new PortableStorage(root);
+        var versions = new PortableVersions(storage);
+        var previous = ReleaseVersion.Parse("0.3.3-test.4");
+        var updated = ReleaseVersion.Parse("0.3.3-test.5");
+        var oldCore = storage.PathFor($"Core/Windows/{previous}");
+        var runtime = new OfflineRuntime(root, storage);
+        await VerifyBootstrap(previous);
+        var installer = Path.Combine(oldCore, "runtime", "ai", ".local", "downloads", "MelonLoader.x64.zip");
+        VerifyPreparedFiles(storage, Path.Combine(oldCore, "SHA256SUMS"), installer);
+        var preserved = new Dictionary<string, string>
+        {
+            ["Original/Archives/client.zip"] = "original archive fixture",
+            ["Dependencies/Archives/dependency.zip"] = "dependency archive fixture",
+            ["Profiles/ServerData/gwent.db"] = "SQLite profile, decks and resources fixture",
+            ["Profiles/profile.json"] = "{\"id\":7}",
+            ["Profiles/History/Legacy/match.json"] = "{}",
+            ["Settings/Launcher.json"] = "{\"ReceiveTestBuilds\":true}"
+        };
+        foreach (var (file, value) in preserved)
+            File.WriteAllText(storage.PathFor(file), value);
+        var manifest = Path.Combine(update, "REBORN-STORAGE-UPDATE.json");
+        var delta = storage.PathFor("Updates/Packages/test-delta");
+        Directory.CreateDirectory(delta);
+        foreach (var name in new[] { "REBORN-STORAGE-UPDATE.json", "component-launcher.zip" })
+            File.Copy(Path.Combine(update, name), Path.Combine(delta, name));
+        await versions.InstallLocalAsync(Path.Combine(delta, Path.GetFileName(manifest)), UnityPatch.Digest(manifest),
+            previous, CancellationToken.None);
+        await VerifyBootstrap(updated);
+
+        var newCore = storage.PathFor($"Core/Windows/{updated}");
+        var receipt = storage.PathFor("Integrity/Prepared/Windows.json");
+        Require(PreparedIntegrity.Read(receipt).Package == UnityPatch.Digest(Path.Combine(oldCore, "SHA256SUMS")),
+            "The prepared receipt starts on test.4");
+        runtime.CheckPreparedPackage(newCore);
+        runtime.CheckPreparedPackage(newCore);
+        Require(PreparedIntegrity.Read(receipt).Package == UnityPatch.Digest(Path.Combine(newCore, "SHA256SUMS")),
+            "The repeat launch preflight accepts the original receipt and binds it to test.5");
+        Require(Pruned.All(name => !File.Exists(Module(storage, name))), "No deleted module was restored");
+        Require(preserved.All(entry => File.ReadAllText(storage.PathFor(entry.Key)) == entry.Value),
+            "Local data and original archives remain unchanged");
+        Console.WriteLine("PASS: test.4 → test.5 component update and repeat preflight preserve the prepared client, archives, profiles and settings.");
+
+        async Task VerifyBootstrap(ReleaseVersion expected)
+        {
+            var info = new ProcessStartInfo(storage.PathFor("GWENT Reborn.exe")) { UseShellExecute = false };
+            info.ArgumentList.Add("--verify-release-version");
+            info.ArgumentList.Add(expected.ToString());
+            using var process = Process.Start(info) ?? throw new IOException("Unable to start the portable bootstrap.");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+            Require(process.ExitCode == 0, $"The portable bootstrap selects {expected}");
+        }
+    }
+
+    private static string Module(PortableStorage storage, string name) =>
+        storage.PathFor($"Game/Client/MelonLoader/{name}");
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+}

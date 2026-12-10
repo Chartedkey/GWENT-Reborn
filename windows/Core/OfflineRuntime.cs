@@ -248,7 +248,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         if (incomplete is not null) Directory.Delete(incomplete,recursive: true);
     }
 
-    private void CheckPreparedPackage(string package)
+    internal void CheckPreparedPackage(string package)
     {
         if (storage is null)
         {

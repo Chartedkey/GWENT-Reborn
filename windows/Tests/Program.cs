@@ -3,6 +3,12 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--melon-integrity-update", var installedTest4, var candidateUpdate])
+{
+    await MelonIntegrityTests.VerifyUpdate(installedTest4, candidateUpdate);
+    return;
+}
+
 if (args is ["--storage-b2", var portableRoot, var update, var componentSha, var packageSha, .. var move])
 {
     await StorageB2Tests.Run(portableRoot, update, componentSha, packageSha, move.SingleOrDefault());
@@ -64,6 +70,11 @@ var root = Path.Combine(Path.GetTempPath(), "reborn-tests-" + Guid.NewGuid().ToS
 Directory.CreateDirectory(root);
 try
 {
+    var melon = new PortableStorage(Path.Combine(root, "melon-integrity"));
+    var fixtureManifest = Path.Combine(root, "melon-package-manifest");
+    File.WriteAllText(fixtureManifest, "test.4 package manifest");
+    MelonIntegrityTests.VerifyPreparedFiles(melon, fixtureManifest);
+
     var languageSession = Path.Combine(root, "language");
     var definitions = Path.Combine(languageSession, "client", CardLocalization.RelativePath);
     Directory.CreateDirectory(Path.GetDirectoryName(definitions)!);

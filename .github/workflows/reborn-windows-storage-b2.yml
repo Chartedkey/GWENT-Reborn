@@ -1,7 +1,7 @@
 name: Windows Storage B.2
 on:
   push:
-    branches: [feat/windows-storage-b2]
+    branches: [feat/windows-storage-b2-1]
     paths: ['windows/**', '.github/workflows/reborn-windows-storage-b2.yml']
   workflow_dispatch:
 permissions:
@@ -33,15 +33,52 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'TLS fixture generation failed.' }
           python tools/TestNginx.py $fixture
           if ($LASTEXITCODE -ne 0) { throw 'nginx TLS test failed.' }
-      - name: Build and verify the portable ZIP on Windows
+      - name: Build test.5 with the exact published test.4 runtime
         id: portable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $base = Join-Path (Get-Location) 'artifacts/base'
+          $base = Join-Path $env:RUNNER_TEMP 'Storage B2.1 baseline'
           $candidate = Join-Path (Get-Location) 'artifacts/candidate'
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.3' -Destination $base
-          $core = ./tools/TestStorageB1.ps1 -Artifacts $base -Stage B2
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.4' -Destination $candidate -ReuseRuntimeFrom $core
+          New-Item -ItemType Directory -Path $base | Out-Null
+          gh release download v0.3.3-test.4 --pattern GWENT-Reborn-Storage-Windows-x64.zip --dir $base
+          if ($LASTEXITCODE -ne 0) { throw 'Published test.4 download failed.' }
+          gh release download v0.3.3-test.3 --pattern GWENT-Reborn-Storage-B2-Windows-x64.zip --dir $base
+          if ($LASTEXITCODE -ne 0) { throw 'Published stable entry point package download failed.' }
+          $test4 = Join-Path $base 'GWENT-Reborn-Storage-Windows-x64.zip'
+          $entry = Join-Path $base 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
+          if ((Get-FileHash -LiteralPath $test4).Hash -ne 'af6cfb38ab3afe150a4a1c062117dbf960762e07f5b7e3d4375e57cde0fcae93' -or
+              (Get-FileHash -LiteralPath $entry).Hash -ne 'e39846fe4e7745faab83ad585f7b045e3b57f8845cb5511ee4929a1a4dffbd22') {
+            throw 'Published baseline package SHA-256 mismatch.'
+          }
+          $fixture = Join-Path $base 'fixture'
+          Expand-Archive -LiteralPath $entry -DestinationPath $fixture
+          $root = Join-Path $fixture 'GWENT Reborn'
+          $test4Core = Join-Path $root 'Core/Windows/0.3.3-test.4'
+          Expand-Archive -LiteralPath $test4 -DestinationPath $test4Core
+          $digest = (Get-FileHash -LiteralPath (Join-Path $test4Core SHA256SUMS)).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $root 'Core/active-version'), "0.3.3-test.4`n$digest`n")
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.5' -Destination $candidate -ReuseRuntimeFrom $test4Core
+          $core = ./tools/TestStorageB1.ps1 -Artifacts $candidate -Stage B2
           "core=$core" >> $env:GITHUB_OUTPUT
+          "baseline=$root" >> $env:GITHUB_OUTPUT
+      - name: Verify test.4 to test.5 with the pruned MelonLoader archive
+        env:
+          REBORN_TEST_ROOT: ${{ steps.portable.outputs.baseline }}
+        run: |
+          $update = Join-Path (Get-Location) 'artifacts/candidate/update'
+          Get-Content -LiteralPath (Join-Path $update UPDATE-SHA256SUMS) | ForEach-Object {
+            $expected, $name = $_ -split '  ', 2
+            if ((Get-FileHash -LiteralPath (Join-Path $update $name)).Hash -ne $expected) {
+              throw "Update package SHA-256 mismatch: $name"
+            }
+            Write-Host "Release SHA-256 $expected  $name"
+          }
+          $zip = Join-Path (Get-Location) 'artifacts/candidate/GWENT-Reborn-Storage-B2-Windows-x64.zip'
+          Write-Host "Installer SHA-256 $((Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant())"
+          dotnet run --project Tests/Tests.csproj -c Release -- --melon-integrity-update "$env:REBORN_TEST_ROOT" "$update"
+          if ($LASTEXITCODE -ne 0) { throw 'Prepared test.4 update verification failed.' }
       - name: Verify packaged Local Casual and profile behavior
         env:
           REBORN_TEST_CORE: ${{ steps.portable.outputs.core }}
@@ -80,22 +117,11 @@ jobs:
           if (Compare-Object $serviceNames @(Get-Service | Select-Object -ExpandProperty Name | Sort-Object)) {
             throw 'Service list changed during the runtime probe.'
           }
-      - name: Test full and differential update, rollback, migration, and NTFS relocation
-        env:
-          REBORN_TEST_CORE: ${{ steps.portable.outputs.core }}
-        run: ./tools/TestStorageB2.ps1 $env:REBORN_TEST_CORE
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Storage-B2-Base
+          name: GWENT-Reborn-Storage-B2-Windows-test.5
           if-no-files-found: error
           path: |
-            windows/artifacts/base/GWENT-Reborn-Storage-B2-Windows-x64.zip
-            windows/artifacts/base/GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256
-            windows/artifacts/base/Storage-B2-directory-tree.txt
-            windows/artifacts/base/Storage-B2-settings.png
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: GWENT-Reborn-Storage-B2-Candidate-Update
-          if-no-files-found: error
-          path: |
+            windows/artifacts/candidate/GWENT-Reborn-Storage-B2-Windows-x64.zip
+            windows/artifacts/candidate/GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256
             windows/artifacts/candidate/update/
