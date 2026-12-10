@@ -125,7 +125,7 @@ private struct LocalProfiles: Decodable {
 
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 550, height: 498),
+        contentRect: NSRect(x: 0, y: 0, width: 550, height: 565),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     private let status = NSTextField(wrappingLabelWithString: "Проверка установленного окружения…")
     private let progress = NSProgressIndicator()
@@ -135,6 +135,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var export = button("Экспорт журналов…", #selector(exportLogs))
     private lazy var openRoot = button("Открыть папку игры", #selector(openGameFolder))
     private lazy var dependencies = button("Импорт зависимостей…", #selector(importDependencies))
+    private lazy var update = button("Проверить обновления", #selector(checkUpdates))
+    private lazy var rollback = button("Откатить версию", #selector(rollbackUpdate))
+    private lazy var importLegacy = button("Перенос прежних профилей…", #selector(confirmMigration))
+    private lazy var receiveTests = NSButton(checkboxWithTitle: "Получать тестовые сборки", target: self,
+                                             action: #selector(saveUpdatePreference))
+    private let legacy = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
     private let language = NSPopUpButton(frame: .zero, pullsDown: false)
     private let difficulty = NSPopUpButton(frame: .zero, pullsDown: false)
     private let workers = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -174,16 +181,19 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.abortLaunch("Не удалось прочитать Settings/Launcher.json. " + error.localizedDescription)
                 return
             }
-            self.layout()
-            self.ready = self.hasPrepared
-            self.finish(self.ready ? "Окружение готово." : "Импортируйте архивы зависимостей и выберите ZIP GWENT.")
-            let previous = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support/GWENT-Reborn/Mac-0A-2")
-            if FileManager.default.fileExists(atPath: previous.path) {
-                let alert = NSAlert()
-                alert.messageText = "Обнаружена прежняя установка"
-                alert.informativeText = "Эта сборка создаёт отдельные профили и настройки в папке приложения."
-                alert.beginSheetModal(for: self.window)
+            self.invoke("app/portable_updates.py", self.updateArgs("recover"), showProgress: true) { code, output in
+                guard code == 0 else {
+                    self.abortLaunch(self.errorText(output, fallback: "Не удалось восстановить обновление."))
+                    return
+                }
+                if output.contains("REBORN_RESTART") {
+                    self.restartLauncher()
+                    return
+                }
+                self.layout()
+                self.ready = self.hasPrepared
+                self.finish(self.ready ? "Окружение готово." : "Импортируйте архивы зависимостей и выберите ZIP GWENT.")
+                self.showLegacyChoice()
             }
         }
     }
@@ -269,9 +279,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             option("Ширина до, px", windowWidth)
         ])
         geometry.spacing = 18
+        receiveTests.state = settings.object(forKey: "receiveTestBuilds") as? Bool == true ? .on : .off
+        let maintenance = NSStackView(views: [update, rollback, importLegacy])
         let actions = NSStackView(views: [choose, play, profiles])
         let secondary = NSStackView(views: [openRoot, dependencies, export])
-        let body = NSStackView(views: [heading, subtitle, options, timing, geometry, status, progress, actions, secondary])
+        let body = NSStackView(views: [heading, subtitle, options, timing, geometry, status, progress, actions, secondary, maintenance, receiveTests])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 13
@@ -310,6 +322,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         profiles.isEnabled = !busy && ready
         export.isEnabled = !busy
         dependencies.isEnabled = !busy
+        update.isEnabled = !busy
+        rollback.isEnabled = !busy && FileManager.default.fileExists(
+            atPath: root.appendingPathComponent("Updates/State/macOS.json").path)
+        receiveTests.isEnabled = !busy
+        importLegacy.isEnabled = !busy && migrationAvailable
         [language, difficulty, workers, graphics, speed, pace, display].forEach { $0.isEnabled = !busy }
         refreshGeometryControls()
         if busy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
@@ -370,7 +387,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         completion: @escaping (Int32, String) -> Void) {
         let process = Process()
         process.executableURL = python
-        process.arguments = ["-E", "-s", "-B", mac.appendingPathComponent(script).path, "--portable"] + args
+        process.arguments = ["-E", "-s", "-B", mac.appendingPathComponent(script).path] +
+            (script == "prototype.py" ? ["--portable"] : []) + args
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         env["REBORN_MAC_SUPPORT"] = mac.appendingPathComponent("support").path
@@ -583,6 +601,99 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func updateArgs(_ command: String) -> [String] {
+        ["--root", root.path, "--tag", installedTag] +
+            (settings.object(forKey: "receiveTestBuilds") as? Bool == true ? ["--test-builds"] : []) + [command]
+    }
+
+    @objc private func saveUpdatePreference() {
+        settings.set(receiveTests.state == .on, forKey: "receiveTestBuilds")
+        do { try settings.save() }
+        catch { status.stringValue = "Не удалось сохранить настройки обновления." }
+    }
+
+    @objc private func checkUpdates() {
+        guard !busy else { return }
+        start("Проверка обновлений…")
+        invoke("app/portable_updates.py", updateArgs("check"), showProgress: true) { code, output in
+            guard code == 0,
+                  let line = output.split(separator: "\n").first(where: { $0.hasPrefix("REBORN_UPDATE=") }) else {
+                self.finish(self.errorText(output, fallback: "Проверка обновлений не удалась."))
+                return
+            }
+            let tag = String(line.dropFirst("REBORN_UPDATE=".count))
+            self.finish(tag.isEmpty ? "Обновлений для этой установки нет." : "Найдена версия " + tag)
+            if !tag.isEmpty {
+                self.confirm("Установить " + tag + "?", text: "Обновление будет загружено из GitHub Releases.") {
+                    self.changeVersion("install", [tag])
+                }
+            }
+        }
+    }
+
+    @objc private func rollbackUpdate() {
+        confirm("Вернуть предыдущую версию?", text: "Профили, настройки и история сохранятся.") {
+            self.changeVersion("rollback", [])
+        }
+    }
+
+    private func changeVersion(_ command: String, _ arguments: [String]) {
+        start("Проверка и переключение версии…")
+        invoke("app/portable_updates.py", updateArgs(command) + arguments, showProgress: true) { code, output in
+            if code == 0 { self.restartLauncher() }
+            else { self.finish(self.errorText(output, fallback: "Не удалось переключить версию.")) }
+        }
+    }
+
+    private func restartLauncher() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "sleep 1; exec /usr/bin/open -n \"$1\"", "reborn-restart", Bundle.main.bundleURL.path]
+        do {
+            try process.run()
+            busy = false
+            NSApp.terminate(nil)
+        } catch { finish("Закройте приложение и откройте его снова через Finder.") }
+    }
+
+    private var migrationAvailable: Bool {
+        FileManager.default.fileExists(atPath: legacy.path) &&
+            settings.string(forKey: "legacyDecision") != "imported"
+    }
+
+    private func showLegacyChoice() {
+        guard migrationAvailable, settings.string(forKey: "legacyDecision") == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Обнаружена прежняя установка"
+        alert.informativeText = "Можно продолжить с новой установкой или перенести прежние профили."
+        alert.addButton(withTitle: "Продолжить с новой установкой")
+        alert.addButton(withTitle: "Импортировать профили…")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn {
+                self.settings.set("separate", forKey: "legacyDecision")
+                do { try self.settings.save() }
+                catch { self.status.stringValue = "Не удалось сохранить выбор." }
+            } else if response == .alertSecondButtonReturn { self.confirmMigration() }
+        }
+    }
+
+    @objc private func confirmMigration() {
+        confirm("Перенести прежние профили?", text: "Закройте прежнюю игру и лаунчер. Архив старой установки сохранится, а его прежний путь будет заблокирован для записи.") {
+            self.start("Создание и проверка снимка профилей…")
+            let domain = UserDefaults.standard.persistentDomain(forName: "com.chartedkey.gwent-reborn") ?? [:]
+            let allowed = ["language", "tier", "workerMode", "workers", "graphics", "speed", "pace",
+                           "display", "desktop", "windowSize", "windowWidth", "receiveTestBuilds"]
+            let settings = domain.filter { allowed.contains($0.key) && ($0.value is String || $0.value is NSNumber) }
+            let json = (try? JSONSerialization.data(withJSONObject: settings)).flatMap {
+                String(data: $0, encoding: .utf8)
+            } ?? "{}"
+            self.invoke("app/migration.py", ["--root", self.root.path, json], showProgress: true) { code, output in
+                if code == 0 { self.restartLauncher() }
+                else { self.finish(self.errorText(output, fallback: "Перенос профилей остановлен.")) }
+            }
+        }
+    }
+
     @objc private func openGameFolder() {
         NSWorkspace.shared.open(root)
     }
@@ -625,9 +736,10 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     before.set("2560", forKey: "desktop")
     before.set("manual", forKey: "windowSize")
     before.set("1600", forKey: "windowWidth")
+    before.set("separate", forKey: "legacyDecision")
     try before.save()
     let after = try LauncherSettings(file)
-    guard
+    guard after.string(forKey: "legacyDecision") == "separate",
           GameOptions.workerIndex(after) == 4,
           GameOptions.index("speed", in: GameOptions.speeds, defaults: after) == 3,
           GameOptions.index("pace", in: GameOptions.paces, defaults: after) == 1,

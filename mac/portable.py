@@ -132,6 +132,47 @@ class Storage:
             if not link.is_symlink() or os.readlink(link) != relative:
                 raise ValueError(f"Invalid internal installation link: {alias}")
 
+    def rebind_python(self):
+        import re
+
+        venv = self.path("Runtime/macOS/gwent-ai/.venv")
+        config = self.path("Runtime/macOS/gwent-ai/.venv/pyvenv.cfg")
+        python_home = self.path("GWENT Reborn.app/Contents/Resources/python/bin")
+        installed = self.path("Runtime/macOS/gwent-ai/.venv/bin")
+        if not venv.exists():
+            return
+        text = config.read_text()
+        match = re.search(r"^home = (.+)$", text, re.M)
+        if not match:
+            raise ValueError("Python venv has no home.")
+        old_home = Path(match.group(1))
+        if old_home == python_home:
+            return
+        if old_home.parts[-5:] != python_home.parts[-5:]:
+            raise ValueError("Python venv was prepared with another interpreter.")
+        for name in ("python", "python3", "python3.12"):
+            link = installed / name
+            if not link.is_symlink():
+                raise ValueError("Prepared Python executable must be a symbolic link.")
+            target = Path(os.readlink(link))
+            if not target.is_absolute():
+                if target.parts not in ((name,), ("python",), ("python3",), ("python3.12",)):
+                    if link.resolve().parent != python_home:
+                        raise ValueError("Unexpected portable Python link.")
+                continue
+            if target.parent not in (old_home, python_home) or target.name not in ("python", "python3", "python3.12"):
+                raise ValueError("Unexpected Python venv interpreter.")
+            destination = python_home / target.name
+            if not destination.is_file() or not destination.resolve().is_relative_to(python_home.parent):
+                raise ValueError("The bundled Python executable is unavailable.")
+            pending = installed / (".reborn-" + name)
+            pending.unlink(missing_ok=True)
+            pending.symlink_to(os.path.relpath(destination, installed))
+            pending.replace(link)
+        if old_home != python_home:
+            text = text.replace(f"home = {old_home}\n", f"home = {python_home}\n", 1)
+            self.write_json(config, None, original=text.encode())
+
     def persist(self, source, target, digest, size):
         if target.exists():
             self.verify(target, digest, size)

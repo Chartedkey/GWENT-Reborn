@@ -1,0 +1,94 @@
+name: macOS Storage C.2
+on:
+  push:
+    branches: [feat/mac-storage-c2]
+    paths: ['mac/**', '.github/workflows/reborn-mac-storage-c2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the accepted macOS test.2 package
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          mkdir -p "$RUNNER_TEMP/accepted"
+          zip="$RUNNER_TEMP/accepted.zip"
+          curl -fsSL --proto '=https' --proto-redir '=https' \
+            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.2/GWENT-Reborn-macOS-0.1.8-test.2.zip -o "$zip"
+          printf '%s  %s\n' 8f9a4cc207cbc24cfb28a6b28d950844e505a0191ec26ab6448af63a616c35bf "$zip" | shasum -a 256 -c
+          /usr/bin/ditto -x -k "$zip" "$RUNNER_TEMP/accepted"
+          app="$RUNNER_TEMP/accepted/GWENT Reborn/GWENT Reborn.app"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          echo "BASE_RESOURCES=$app/Contents/Resources" >> "$GITHUB_ENV"
+      - name: Build the signed Storage C.1 installer
+        run: |
+          set -euo pipefail
+          for test in 5 6; do
+            mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/storage-c2-$test" "0.1.8-test.$test" "$BASE_RESOURCES/mac/session-assets"
+          done
+      - name: Verify the extracted app and macOS storage boundaries
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/Проверка с пробелами"
+          mkdir "$root"
+          /usr/bin/ditto -x -k "$RUNNER_TEMP/storage-c2-5/GWENT-Reborn-macOS-Storage-arm64.zip" "$root"
+          test "$(find "$root" -mindepth 1 -maxdepth 1 -print | wc -l | tr -d ' ')" = 1
+          game="$root/GWENT Reborn"
+          app="$game/GWENT Reborn.app"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          resources="$app/Contents/Resources"
+          legacy="$HOME/Library/Application Support/GWENT-Reborn/Mac-0A-2"
+          test ! -e "$legacy"
+          mkdir -p "$legacy"
+          printf 'unchanged legacy data\n' > "$legacy/sentinel"
+          before="$(shasum -a 256 "$legacy/sentinel")"
+          "$resources/python/bin/python3" -E -s -B "$resources/mac/prototype.py" --portable --root "$game" init
+          "$app/Contents/MacOS/GWENT Reborn" --reborn-ci-settings
+          "$resources/python/bin/python3" -B -m unittest discover -s mac -p 'test_*.py' -v
+          "$resources/python/bin/python3" -B mac/ci_storage.py "$game" "$resources"
+          test "$(shasum -a 256 "$legacy/sentinel")" = "$before"
+          test "$(find "$legacy" -type f | wc -l | tr -d ' ')" = 1
+          /usr/bin/codesign --verify --deep --strict "$app"
+          cd "$game"
+          find . -maxdepth 3 -print | LC_ALL=C sort > "$RUNNER_TEMP/storage-c2-5/Storage-C2-directory-tree.txt"
+          for test in 5 6; do
+            (cd "$RUNNER_TEMP/storage-c2-$test"; shasum -a 256 -c SHA256SUMS)
+          done
+      - name: Verify complete update, component reuse, rollback and recovery
+        run: |
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/storage-c2-5" "$RUNNER_TEMP/storage-c2-6"
+      - name: Run the pinned Wine and TLS smoke checks
+        run: |
+          set -euo pipefail
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          uv="$RUNNER_TEMP/c1-uv"
+          mkdir "$uv"
+          curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/astral-sh/uv/releases/download/0.10.9/uv-aarch64-apple-darwin.tar.gz -o "$uv/uv.tar.gz"
+          printf '%s  %s\n' a92f61e9ac9b0f29668c15f56152e4a60143fca148ff5bfadb86718472c3f376 "$uv/uv.tar.gz" | shasum -a 256 -c
+          tar -xzf "$uv/uv.tar.gz" -C "$uv" --strip-components=1
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_runtime.py "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$uv/uv"
+      - name: Upload checked version 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GWENT-Reborn-macOS-Storage-C2-test.5
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/storage-c2-5/GWENT-Reborn-macOS-Storage-*.zip
+            ${{ runner.temp }}/storage-c2-5/GWENT-Reborn-macOS-Storage-update.json
+            ${{ runner.temp }}/storage-c2-5/SHA256SUMS
+      - name: Upload checked version 6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GWENT-Reborn-macOS-Storage-C2-test.6
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/storage-c2-6/GWENT-Reborn-macOS-Storage-*.zip
+            ${{ runner.temp }}/storage-c2-6/GWENT-Reborn-macOS-Storage-update.json
+            ${{ runner.temp }}/storage-c2-6/SHA256SUMS

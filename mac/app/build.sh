@@ -17,6 +17,7 @@ mkdir -p "$app/Contents/MacOS" "$resources/mac/app"
 for file in portable.py dependency-registry.json prototype.py overlay.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py launch_options.py THIRD-PARTY-NOTICES.md; do
   cp "$root/mac/$file" "$resources/mac/"
 done
+cp "$root/mac/app/updates.py" "$root/mac/app/portable_updates.py" "$root/mac/app/migration.py" "$resources/mac/app/"
 python3 -B - "$root/tools/local_profiles.py" "$resources/mac/local_profiles.py" <<'PY_PROFILES'
 from pathlib import Path
 import sys
@@ -52,6 +53,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>$base_version</string>
 <key>CFBundleVersion</key><string>$base_version</string>
 <key>RebornReleaseTag</key><string>mac-v$version</string>
+<key>RebornStorageLayout</key><integer>1</integer>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -95,6 +97,30 @@ install="$output/install/GWENT Reborn"
 mkdir -p "$install/Core/macOS"
 /usr/bin/ditto "$app" "$install/GWENT Reborn.app"
 printf '%s\n' '{"layout":1,"platform":"macos-arm64"}' > "$install/Core/macOS/layout.json"
-zip="$output/GWENT-Reborn-macOS-Storage-C1-arm64.zip"
-/usr/bin/ditto -c -k --norsrc --keepParent "$install" "$zip"
-(cd "$output"; shasum -a 256 "$(basename "$zip")" > "$(basename "$zip").sha256")
+installer="$output/GWENT-Reborn-macOS-Storage-arm64.zip"
+/usr/bin/ditto -c -k --norsrc --keepParent "$install" "$installer"
+component="$work/component/GWENT Reborn.app"
+mkdir -p "$(dirname "$component")"
+/usr/bin/ditto "$app" "$component"
+rm -r "$component/Contents/Resources/mac/support"
+/usr/bin/ditto -c -k --norsrc --keepParent "$component" "$output/GWENT-Reborn-macOS-Storage-arm64-app.zip"
+python3 -B - "$output" "$version" "$native_support/runtime.tar.xz" <<'PY_METADATA'
+import hashlib
+import json
+from pathlib import Path
+import sys
+root, version, runtime = sys.argv[1:]
+root = Path(root)
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+(root / "GWENT-Reborn-macOS-Storage-update.json").write_text(json.dumps({
+    "schema": 1, "layout": 1, "platform": "macos-arm64", "min_macos": "15.0",
+    "tag": "mac-v" + version,
+    "client_sha256": "145cb314466fae0c8db0347875d2468f20d8281c3cee0fcdbe32758aee1235ff",
+    "component_sha256": digest(root / "GWENT-Reborn-macOS-Storage-arm64-app.zip"),
+    "full_sha256": digest(root / "GWENT-Reborn-macOS-Storage-arm64.zip"),
+    "runtime_sha256": digest(Path(runtime)),
+}, indent=2) + "\n")
+PY_METADATA
+(cd "$output"; shasum -a 256 GWENT-Reborn-macOS-Storage-*.zip GWENT-Reborn-macOS-Storage-update.json > SHA256SUMS)

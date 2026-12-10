@@ -511,9 +511,11 @@ def main():
         ready = storage.ready if storage else root / "ready.json"
         transactions = storage.transactions if storage else None
         boundary = storage.root if storage else None
-        with (storage.exclusive() if storage else exclusive(root)):
+        from app.migration import authority
+        with (storage.exclusive() if storage else exclusive(root)), authority(storage):
             if storage and ready.exists():
                 storage.bind()
+                storage.rebind_python()
             runtime = storage.path("Profiles") if storage else root / "gwent-ai" / ".runtime"
             if args.action == "profiles":
                 if args.select is not None:
