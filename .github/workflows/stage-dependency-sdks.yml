@@ -1,0 +1,51 @@
+name: Preserve pinned .NET SDK archives
+on:
+  push:
+    branches: [verify/dependency-preservation]
+    paths: [.github/workflows/stage-dependency-sdks.yml]
+permissions:
+  contents: write
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: windows
+            suffix: win-x64.zip
+            sha512: 330ddd2665b43cd2e428216a0d8ea1ac7bb19b5434fdc530e62010dc3b52823a620bf95489d628e1ed6f5122401793ee4887cca4a019122361a1231497f632ee
+          - group: macos
+            suffix: osx-arm64.tar.gz
+            sha512: 1c9a13f625d0c08f08ef5a53597bababe3d2473527e98db2199210940c69dd5fc599a39a4d7c30ebf297ca2334a81b2f64b9bf05ff99585de9af4a5d85215e96
+    steps:
+      - name: Verify the original SDK, notices and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEPENDENCY_GROUP: ${{ matrix.group }}
+          SUFFIX: ${{ matrix.suffix }}
+          SHA512: ${{ matrix.sha512 }}
+        run: |
+          set -euo pipefail
+          tag="deps-$DEPENDENCY_GROUP-v1"
+          gh release view "$tag" --json isDraft --jq .isDraft | grep -Fxq true
+          name="dotnet-sdk-10.0.404-$SUFFIX"
+          curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.404/$name" -o "$name"
+          sha512sum --strict -c <(printf '%s  %s\n' "$SHA512" "$name")
+          python3 - "$name" <<'PY'
+          import sys, tarfile, zipfile
+          path = sys.argv[1]
+          if path.endswith(".zip"):
+              with zipfile.ZipFile(path) as archive:
+                  license = archive.read("LICENSE.txt")
+                  assert archive.getinfo("ThirdPartyNotices.txt").file_size > 0
+          else:
+              with tarfile.open(path) as archive:
+                  files = {member.name.removeprefix("./"): member for member in archive}
+                  license = archive.extractfile(files["LICENSE.txt"]).read()
+                  assert files["ThirdPartyNotices.txt"].size > 0
+          assert b"Permission is hereby granted" in license, license[:300]
+          PY
+          gh release upload "$tag" "$name"
+          echo "VERIFIED_DEPENDENCY $name $(sha256sum "$name" | cut -d' ' -f1) $(stat -c '%s' "$name")"
