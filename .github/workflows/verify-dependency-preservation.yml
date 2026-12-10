@@ -27,6 +27,10 @@ jobs:
           name=GWENT-Reborn-Mac-0A-2-actions.zip
           sha=fbdf525bd8474dd88a8a498bdec71b9eed03c86a5ffd46779a5fb667d5d94a1f
           gh release view deps-macos-v1 --json isDraft --jq .isDraft | grep -Fxq true
+          if gh release view deps-macos-v1 --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
+            gh api "repos/$GH_REPO/releases?per_page=30" | jq -e --arg name "$name" --arg sha "sha256:$sha" 'any(.[]; .tag_name=="deps-macos-v1" and .draft and any(.assets[]; .name==$name and .digest==$sha))'
+            exit 0
+          fi
           gh api "repos/$GH_REPO/actions/artifacts/16198166092" --jq .digest | grep -Fxq "sha256:$sha"
           gh api "repos/$GH_REPO/actions/artifacts/16198166092/zip" > "$name"
           sha256sum --strict -c <(printf '%s  %s\n' "$sha" "$name")
@@ -68,6 +72,10 @@ jobs:
           cd "$RUNNER_TEMP"
           while IFS=$'\t' read -r name url sha size; do
             [[ "$name" =~ ^[a-zA-Z0-9._+-]+$ && "$sha" =~ ^[0-9a-f]{64}$ && "$size" =~ ^[0-9]+$ ]]
+            if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
+              gh api "repos/$GH_REPO/releases?per_page=30" | jq -e --arg tag "$tag" --arg name "$name" --arg sha "sha256:$sha" --argjson size "$size" 'any(.[]; .tag_name==$tag and .draft and any(.assets[]; .name==$name and .digest==$sha and .size==$size))'
+              continue
+            fi
             curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$name"
             printf '%s  %s\n' "$sha" "$name" | sha256sum --strict -c
             test "$(stat -c '%s' "$name")" = "$size"
