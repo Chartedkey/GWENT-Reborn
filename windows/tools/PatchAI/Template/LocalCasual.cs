@@ -14,8 +14,11 @@ internal static class LocalCasual
     private static object s_Choice;
     private static bool s_Confirmed;
     private static bool s_Installed;
-    private static object s_Horizontal;
+    private static object s_LayoutOwner;
     private static object s_Vertical;
+    private static Type s_OriginalLayoutType;
+    private static string[] s_OriginalLayoutProperties;
+    private static object[] s_OriginalLayoutValues;
 
     internal static void Install(object harmony, Action<string> log)
     {
@@ -124,31 +127,39 @@ internal static class LocalCasual
 
     private static void StackButtons(object panel)
     {
-        if (panel == null || s_Horizontal != null)
+        if (panel == null || s_LayoutOwner != null)
             return;
         try
         {
             var horizontalType = Type.GetType("UnityEngine.UI.HorizontalLayoutGroup, UnityEngine.UI", true);
             var verticalType = Type.GetType("UnityEngine.UI.VerticalLayoutGroup, UnityEngine.UI", true);
-            var gameObject = GetProperty(panel, "gameObject");
-            var signature = new[] { typeof(Type) };
-            var getComponent = gameObject.GetType().GetMethod("GetComponent", signature);
-            var horizontal = getComponent.Invoke(gameObject, new object[] { horizontalType });
+            var owner = GetProperty(panel, "gameObject");
+            var horizontal = owner.GetType().GetMethod("GetComponent", new[] { typeof(Type) })
+                .Invoke(owner, new object[] { horizontalType });
             if (horizontal == null || !(bool)GetProperty(horizontal, "enabled"))
                 return;
-            var vertical = getComponent.Invoke(gameObject, new object[] { verticalType });
-            if (vertical == null)
-                vertical = gameObject.GetType().GetMethod("AddComponent", signature)
-                    .Invoke(gameObject, new object[] { verticalType });
-            s_Horizontal = horizontal;
-            s_Vertical = vertical;
-            SetProperty(vertical, "padding", GetProperty(horizontal, "padding"));
-            SetProperty(vertical, "childAlignment", GetProperty(horizontal, "childAlignment"));
-            SetProperty(vertical, "spacing", 10f);
-            SetProperty(vertical, "childForceExpandWidth", false);
-            SetProperty(vertical, "childForceExpandHeight", false);
-            SetProperty(horizontal, "enabled", false);
-            SetProperty(vertical, "enabled", true);
+            var names = new[] { "padding", "childAlignment", "spacing",
+                "childControlWidth", "childControlHeight", "childForceExpandWidth", "childForceExpandHeight" };
+            var values = new object[names.Length];
+            for (int i = 0; i < names.Length; i++)
+                values[i] = GetProperty(horizontal, names[i]);
+
+            // Unity permits only one LayoutGroup per GameObject. This is the
+            // popup's instantiated container. Preserve its stock properties for
+            // subsequent popups and leave its original children in place.
+            DestroyComponent(horizontal);
+            s_LayoutOwner = owner;
+            s_OriginalLayoutType = horizontalType;
+            s_OriginalLayoutProperties = names;
+            s_OriginalLayoutValues = values;
+            s_Vertical = AddComponent(owner, verticalType);
+            SetProperty(s_Vertical, "padding", values[0]);
+            SetProperty(s_Vertical, "childAlignment", values[1]);
+            SetProperty(s_Vertical, "spacing", 10f);
+            SetProperty(s_Vertical, "childControlWidth", values[3]);
+            SetProperty(s_Vertical, "childControlHeight", values[4]);
+            SetProperty(s_Vertical, "childForceExpandWidth", false);
+            SetProperty(s_Vertical, "childForceExpandHeight", false);
             Call(panel, "ForceLayoutRebuild", new object[0]);
         }
         catch (Exception error)
@@ -160,14 +171,45 @@ internal static class LocalCasual
 
     private static void RestoreLayout()
     {
-        if (s_Horizontal == null)
+        var owner = s_LayoutOwner;
+        if (owner == null)
             return;
-        var horizontal = s_Horizontal;
-        var vertical = s_Vertical;
-        s_Horizontal = null;
-        s_Vertical = null;
-        SetProperty(vertical, "enabled", false);
-        SetProperty(horizontal, "enabled", true);
+        s_LayoutOwner = null;
+        try
+        {
+            if (s_Vertical != null)
+                DestroyComponent(s_Vertical);
+            var horizontal = AddComponent(owner, s_OriginalLayoutType);
+            for (int i = 0; i < s_OriginalLayoutProperties.Length; i++)
+                SetProperty(horizontal, s_OriginalLayoutProperties[i], s_OriginalLayoutValues[i]);
+        }
+        catch (Exception error)
+        {
+            s_Log("Reborn Casual: could not restore native popup layout: " + error);
+        }
+        finally
+        {
+            s_Vertical = null;
+            s_OriginalLayoutType = null;
+            s_OriginalLayoutProperties = null;
+            s_OriginalLayoutValues = null;
+        }
+    }
+
+    private static object AddComponent(object owner, Type type)
+    {
+        var result = owner.GetType().GetMethod("AddComponent", new[] { typeof(Type) })
+            .Invoke(owner, new object[] { type });
+        if (result == null)
+            throw new InvalidOperationException("The popup layout component could not be added.");
+        return result;
+    }
+
+    private static void DestroyComponent(object component)
+    {
+        var unityObject = Type.GetType("UnityEngine.Object, UnityEngine.CoreModule", true);
+        unityObject.GetMethod("DestroyImmediate", new[] { unityObject, typeof(bool) })
+            .Invoke(null, new object[] { component, false });
     }
 
     private static bool ResultPrefix(object __instance, object __0, out object __state)

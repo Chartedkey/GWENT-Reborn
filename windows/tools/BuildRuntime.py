@@ -166,7 +166,7 @@ def assemble(root, cache):
     replace(session, '    env.update(playtest)', '''
     # Launcher choices take precedence over a previously saved F9 setting.
     playtest.update({key: value for key, value in env.items()
-                     if key in {"GWENT_AI_TIER", "GWENT_AI_DEAL"}})
+                     if key in {"GWENT_AI_TIER", "GWENT_AI_DEAL", "GWENT_AI_CASUAL"}})
     env.update(playtest)
     env["GWENT_AI_COACH"] = "0"
     if "GWENT_REBORN_CLOCK_MS" in env:
