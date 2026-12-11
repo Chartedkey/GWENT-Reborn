@@ -1,7 +1,7 @@
-name: macOS Storage E
+name: macOS Display Simplification on Storage E
 on:
   push:
-    branches: [feat/mac-storage-e]
+    branches: [feat/mac-display-storage-e]
     paths: ['mac/**', 'tools/*dependency_archive.py', 'tools/*storage_maintenance.py', 'dependencies/**', '.github/workflows/reborn-mac-storage-c2.yml']
   workflow_dispatch:
 permissions:
@@ -14,34 +14,37 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Fetch and verify the accepted macOS test.7 package
+      - name: Fetch and verify the accepted macOS test.8 package
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
-          mkdir -p "$RUNNER_TEMP/storage-e-base/install"
+          mkdir -p "$RUNNER_TEMP/display-e-base/install"
           zip="$RUNNER_TEMP/accepted.zip"
           curl -fsSL --proto '=https' --proto-redir '=https' \
-            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.7/GWENT-Reborn-macOS-Storage-arm64.zip -o "$zip"
-          printf '%s  %s\n' 3efdd6fce2dbda774ad4ddf38f20cd26f19bbd3ce574897c5db97c9dd6d970a5 "$zip" | shasum -a 256 -c
-          /usr/bin/ditto -x -k "$zip" "$RUNNER_TEMP/storage-e-base/install"
-          app="$RUNNER_TEMP/storage-e-base/install/GWENT Reborn/GWENT Reborn.app"
+            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.8/GWENT-Reborn-macOS-Storage-arm64.zip -o "$zip"
+          printf '%s  %s\n' ce80de9ccd2226b672c1ff76420367c8c8a3207c44175d4638a9d364d027292c "$zip" | shasum -a 256 -c
+          /usr/bin/ditto -x -k "$zip" "$RUNNER_TEMP/display-e-base/install"
+          app="$RUNNER_TEMP/display-e-base/install/GWENT Reborn/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
           echo "BASE_RESOURCES=$app/Contents/Resources" >> "$GITHUB_ENV"
-      - name: Build signed macOS test.8 with unchanged runtime
+      - name: Build signed macOS test.9 with unchanged runtime
         run: |
           set -euo pipefail
-          mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/storage-e-8" "0.1.8-test.8" "$BASE_RESOURCES/mac/session-assets"
+          mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/display-e-9" "0.1.8-test.9" "$BASE_RESOURCES/mac/session-assets"
       - name: Verify the extracted app and macOS storage boundaries
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/Проверка с пробелами"
           mkdir "$root"
-          /usr/bin/ditto -x -k "$RUNNER_TEMP/storage-e-8/GWENT-Reborn-macOS-Storage-arm64.zip" "$root"
+          /usr/bin/ditto -x -k "$RUNNER_TEMP/display-e-9/GWENT-Reborn-macOS-Storage-arm64.zip" "$root"
           test "$(find "$root" -mindepth 1 -maxdepth 1 -print | wc -l | tr -d ' ')" = 1
           game="$root/GWENT Reborn"
           app="$game/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
           resources="$app/Contents/Resources"
+          for file in GwentAI.dll RebornWindow.exe; do
+            cmp "$BASE_RESOURCES/mac/session-assets/$file" "$resources/mac/session-assets/$file"
+          done
           legacy="$HOME/Library/Application Support/GWENT-Reborn/Mac-0A-2"
           test ! -e "$legacy"
           mkdir -p "$legacy"
@@ -55,11 +58,11 @@ jobs:
           test "$(find "$legacy" -type f | wc -l | tr -d ' ')" = 1
           /usr/bin/codesign --verify --deep --strict "$app"
           cd "$game"
-          find . -maxdepth 3 -print | LC_ALL=C sort > "$RUNNER_TEMP/storage-e-8/Storage-C2-directory-tree.txt"
+          find . -maxdepth 3 -print | LC_ALL=C sort > "$RUNNER_TEMP/display-e-9/Storage-C2-directory-tree.txt"
           "$resources/python/bin/python3" -B -m unittest discover -s "$GITHUB_WORKSPACE/tools" -p test_storage_maintenance.py -v
           "$resources/python/bin/python3" -B "$resources/mac/storage_maintenance.py" --platform macos --root "$game" backup "$root/backup.zip"
           "$resources/python/bin/python3" -B "$resources/mac/storage_maintenance.py" --platform macos --root "$game" restore "$root/backup.zip"
-          "$resources/python/bin/python3" -B - "$resources/mac" "$game" "$RUNNER_TEMP/storage-e-base/install/GWENT Reborn" <<'PY_TEST'
+          "$resources/python/bin/python3" -B - "$resources/mac" "$game" "$RUNNER_TEMP/display-e-base/install/GWENT Reborn" <<'PY_TEST'
           import sys
           from pathlib import Path
           sys.path.insert(0, sys.argv[1])
@@ -74,10 +77,10 @@ jobs:
           print("PASS: verified old signed app quarantined and restored on Apple Silicon")
           PY_TEST
           "$resources/python/bin/python3" -B "$resources/mac/dependency_archive.py" --help
-          (cd "$RUNNER_TEMP/storage-e-8"; shasum -a 256 -c SHA256SUMS)
+          (cd "$RUNNER_TEMP/display-e-9"; shasum -a 256 -c SHA256SUMS)
       - name: Verify complete update, component reuse, rollback and recovery
         run: |
-          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/storage-e-base" "$RUNNER_TEMP/storage-e-8" mac-v0.1.8-test.7 mac-v0.1.8-test.8
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/display-e-base" "$RUNNER_TEMP/display-e-9" mac-v0.1.8-test.8 mac-v0.1.8-test.9
       - name: Run the pinned Wine and TLS smoke checks
         run: |
           set -euo pipefail
@@ -95,12 +98,12 @@ jobs:
           printf '%s  %s\n' "$expected" "$RUNNER_TEMP/wheelhouse/$wheel" | shasum -a 256 -c
           export REBORN_CI_WHEEL="$RUNNER_TEMP/wheelhouse/$wheel"
           "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_runtime.py "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$uv/uv"
-      - name: Upload checked version 8
+      - name: Upload checked version 9
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: GWENT-Reborn-macOS-Storage-E-test.8
+          name: GWENT-Reborn-macOS-Display-Storage-E-test.9
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/storage-e-8/GWENT-Reborn-macOS-Storage-*.zip
-            ${{ runner.temp }}/storage-e-8/GWENT-Reborn-macOS-Storage-update.json
-            ${{ runner.temp }}/storage-e-8/SHA256SUMS
+            ${{ runner.temp }}/display-e-9/GWENT-Reborn-macOS-Storage-*.zip
+            ${{ runner.temp }}/display-e-9/GWENT-Reborn-macOS-Storage-update.json
+            ${{ runner.temp }}/display-e-9/SHA256SUMS

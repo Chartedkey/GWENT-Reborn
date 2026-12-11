@@ -26,11 +26,14 @@ def manual_width(value):
 
 def overrides(speed, pace, display, width, height, work_areas="", desktop_width=0, client_width=0):
     clock = CLOCKS[speed]
-    env = {"REBORN_WINDOW_WIDTH": str(width), "REBORN_WINDOW_HEIGHT": str(height)}
+    env = {}
     if clock:
         env["GWENT_REBORN_CLOCK_MS"] = str(clock)
     if pace == "fast":
         env["GWENT_REBORN_PRACTICE_PACE"] = "fast"
+    if display == "game":
+        return env
+    env.update(REBORN_WINDOW_WIDTH=str(width), REBORN_WINDOW_HEIGHT=str(height))
     if display == "maximized" or (display == "windowed" and client_width):
         helper = RESOURCES / "RebornWindow.exe"
         bundle = json.loads((RESOURCES / "manifest.json").read_text(encoding="ascii"))
@@ -43,16 +46,23 @@ def overrides(speed, pace, display, width, height, work_areas="", desktop_width=
     return env
 
 
-def configure_game(source):
-    text = overlay.replace_once(source, '                "1280",', '                os.environ.get("REBORN_WINDOW_WIDTH", "1280"),')
-    text = overlay.replace_once(text, '                "720",', '                os.environ.get("REBORN_WINDOW_HEIGHT", "720"),')
-    stock = '''        game = start(
+def configure_game(source, display):
+    if display == "game":
+        # Unity reads Screenmanager preferences from the active Wine prefix.
+        # Bypass both the upstream flags and the optional geometry helper.
+        text = overlay.replace_once(source,
+                                    '[wine, str(CLIENT / "Gwent.exe"), *session.display_args(args)]',
+                                    '[wine, str(CLIENT / "Gwent.exe")]')
+    else:
+        text = overlay.replace_once(source, '                "1280",', '                os.environ.get("REBORN_WINDOW_WIDTH", "1280"),')
+        text = overlay.replace_once(text, '                "720",', '                os.environ.get("REBORN_WINDOW_HEIGHT", "720"),')
+        stock = '''        game = start(
             "game",
             [wine, str(CLIENT / "Gwent.exe"), *session.display_args(args)],
             env,
             CLIENT,
         )'''
-    text = overlay.replace_once(text, stock, '''        game_exe = CLIENT / "Gwent.exe"
+        text = overlay.replace_once(text, stock, '''        game_exe = CLIENT / "Gwent.exe"
         display = session.display_args(args)
         helper = os.environ.get("REBORN_MAC_WINDOW_HELPER")
         command = [wine, helper, wine_path(game_exe), *display] if helper else [wine, str(game_exe), *display]

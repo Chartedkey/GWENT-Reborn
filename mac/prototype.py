@@ -242,10 +242,10 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
         env.update(launch_options.overrides(speed, pace, display, width, height, work_areas,
                                             desktop_width, client_width))
         command += ["--workers", str(workers)]
-        if display != "fullscreen":
+        if display in ("windowed", "maximized"):
             command.append("--windowed")
         def transform(source):
-            return launch_options.configure_game(configure_profiles(source, storage))
+            return launch_options.configure_game(configure_profiles(source, storage), display)
     with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch_asset, env, transform, storage) as env:
         print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
         log.write(f"Renderer: {renderer.upper()}\n")
@@ -481,7 +481,7 @@ def main():
     play.add_argument("--workers", type=int, choices=[1, 2, 4, 6], default=1)
     play.add_argument("--speed", choices=launch_options.CLOCKS, default="stock")
     play.add_argument("--pace", choices=("original", "fast"), default="original")
-    play.add_argument("--display", choices=("windowed", "maximized", "fullscreen"), default="windowed")
+    play.add_argument("--display", choices=("game", "windowed", "maximized", "fullscreen"), default="game")
     play.add_argument("--width", type=int, choices=range(1, 1281), default=1280, metavar="1..1280")
     play.add_argument("--height", type=int, choices=range(1, 721), default=720, metavar="1..720")
     play.add_argument("--work-areas", default="", help=argparse.SUPPRESS)
