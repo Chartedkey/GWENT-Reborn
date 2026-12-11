@@ -18,8 +18,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: v0.3.3-test.12
-      SHA: fb65dfc493d26c2e93b442c8c5eab2b7c6b2f8b1
-      RUN: '48897441737'
+      SHA: edd9ad358a3ddf8bde589129949a9997785f8b0b
+      RUN: '48897612623'
     steps:
       - name: Require all CI checks for the exact release commit
         run: |
@@ -71,7 +71,7 @@ jobs:
           assert old.keys() == new.keys()
           assert old == new
           files = {f["path"]: f["sha256"] for items in after["components"].values() for f in items}
-          assert files["tools/RebornUI.dll"] == "1243ad5109702fd630fd422583a0eaa4ce0a25f2777669cf2b0ec0c15ed0b541"
+          assert files["tools/RebornUI.dll"] == "722522a9fe081efda2717b0b6354b7281c6ee25f1b9bec91179752a1366ca546"
           restored_ai = "543d6d2fe7210203a04b494edcfffad7adb1e764ca58bbf51391c1faf029140e"
           assert all(new[path] == restored_ai for path in (
               "runtime/ai/dist/GwentAI.dll", "runtime/ai/dist/host/GwentAI.dll", "runtime/ai/dist/host-core/GwentAI.dll"))
