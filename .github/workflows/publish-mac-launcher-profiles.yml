@@ -1,0 +1,194 @@
+name: Publish and verify macOS Launcher Profiles
+on:
+  push:
+    branches: [ops/publish-mac-launcher-profiles]
+    paths: ['.github/workflows/publish-mac-launcher-profiles.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: mac-display-e-publication
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: mac-v0.1.8-test.10
+      SHA: efa1c2d125309f27838fab7443fcf8c3e44ed884
+      RUN: '48881653130'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 73cca0557dc1451fccfb6abe26c8d26f906514f8
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.404
+      - name: Verify the tested build and checksums
+        run: |
+          set -euo pipefail
+          timeout 900s gh run watch "$RUN" --interval 20 --exit-status
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg sha "$SHA" '
+            .head_sha == $sha and .head_branch == "feat/mac-launcher-profile-creation"
+            and .path == ".github/workflows/reborn-mac-storage-c2.yml" and .conclusion == "success"' >/dev/null
+          gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" | jq -e '
+            (.jobs[0].steps | map(select(.conclusion == "success").name)) as $passed |
+            .total_count == 1 and (
+            ["Verify the extracted app and macOS storage boundaries",
+             "Verify complete update, component reuse, rollback and recovery",
+             "Run the pinned Wine and TLS smoke checks", "Upload checked version 10"] - $passed == [])' >/dev/null
+          artifact=$(gh api "repos/$GH_REPO/actions/runs/$RUN/artifacts" | jq -ec '
+            [.artifacts[] | select(.name == "GWENT-Reborn-macOS-Launcher-Profiles-test.10" and (.expired|not))]
+            | select(length == 1) | .[0] | select(.digest | test("^sha256:[0-9a-f]{64}$"))')
+          ARTIFACT=$(jq -er .id <<< "$artifact")
+          OUTER=$(jq -er '.digest | ltrimstr("sha256:")' <<< "$artifact")
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" | jq -e --arg run "$RUN" --arg digest "sha256:$OUTER" '
+            .name == "GWENT-Reborn-macOS-Launcher-Profiles-test.10"
+            and (.workflow_run.id|tostring) == $run and .digest == $digest and (.expired|not)' >/dev/null
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > mac.zip
+          printf '%s  mac.zip\n' "$OUTER" | sha256sum -c
+          unzip -q mac.zip -d mac
+          (cd mac; sha256sum -c SHA256SUMS)
+          gh api "repos/$GH_REPO/releases/tags/mac-v0.1.8-test.9" | jq -e '.immutable and .prerelease and (.draft|not)' >/dev/null
+          curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$GH_REPO/releases/download/mac-v0.1.8-test.9/GWENT-Reborn-macOS-Storage-update.json" -o base-mac.json
+          printf '%s  base-mac.json\n' ae09f4191f32b55fe9316ee193097909bf53d479715023e016b5dcef5062dc9c | sha256sum -c
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from zipfile import ZipFile
+          def digest(path):
+              with Path(path).open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+          old = json.loads(Path("base-mac.json").read_bytes())
+          new = json.loads(Path("mac/GWENT-Reborn-macOS-Storage-update.json").read_bytes())
+          assert new["tag"] == os.environ["TAG"]
+          assert new["platform"] == "macos-arm64" and new["layout"] == 1 and new["min_macos"] == "15.0"
+          for key in ("schema", "client_sha256", "runtime_sha256"):
+              assert new[key] == old[key], key
+          name = "mac/GWENT-Reborn-macOS-Storage-arm64"
+          assert digest(name + ".zip") == new["full_sha256"]
+          assert digest(name + "-app.zip") == new["component_sha256"]
+          with ZipFile(name + ".zip") as full:
+              with full.open("GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/support/runtime.tar.xz") as stream:
+                  assert hashlib.file_digest(stream, "sha256").hexdigest() == new["runtime_sha256"]
+          print("macOS installer SHA-256", new["full_sha256"])
+          PY
+      - name: Verify Casual and Practice hooks from the signed candidate
+        run: |
+          set -euo pipefail
+          player='GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/session-assets/GwentAI.dll'
+          unzip -p mac/GWENT-Reborn-macOS-Storage-arm64.zip "$player" > mac/GwentAI.dll
+          DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+            dotnet run --project windows/tools/TestCasual/TestCasual.csproj -c Release -- "$PWD/mac/GwentAI.dll"
+      - name: Publish verified macOS assets as an immutable prerelease
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          gh release create "$TAG" --target "$SHA" --draft --prerelease --latest=false \
+            --title "GWENT Reborn macOS 0.1.8-test.10" \
+            --notes "Создание первого локального профиля из лаунчера macOS. При отмене игра не запускается. Доставка через тестовые обновления из macOS 0.1.8-test.9. Повторный импорт и подготовка не требуются. Полноценные матчи и DXMT проверяются в оригинальном клиенте. CI https://github.com/$GH_REPO/actions/runs/$RUN"
+          id=$(gh release view "$TAG" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg sha "$SHA" --arg tag "$TAG" '
+            .draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+          assets=(mac/GWENT-Reborn-macOS-Storage-arm64.zip mac/GWENT-Reborn-macOS-Storage-arm64-app.zip
+                  mac/GWENT-Reborn-macOS-Storage-update.json mac/SHA256SUMS)
+          gh release upload "$TAG" "${assets[@]}"
+          gh api "repos/$GH_REPO/releases/$id/assets" > uploaded.json
+          test "$(jq length uploaded.json)" = "${#assets[@]}"
+          for file in "${assets[@]}"; do
+            expected="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            jq -e --arg name "${file##*/}" --arg sha "$expected" '
+              any(.[]; .name == $name and .state == "uploaded" and .digest == $sha)' uploaded.json >/dev/null
+          done
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -e --arg tag "$TAG" --arg repo "$GH_REPO" '
+            .immutable and (.draft|not) and .prerelease and .tag_name == $tag and all(.assets[];
+              .state == "uploaded" and .browser_download_url == ("https://github.com/" + $repo + "/releases/download/" + $tag + "/" + .name))' >/dev/null
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
+  mac-delivery:
+    needs: publish
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Update test.9 from the public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          base=https://github.com/${{ github.repository }}/releases/download/mac-v0.1.8-test.9
+          full=GWENT-Reborn-macOS-Storage-arm64.zip
+          curl -fsSL --retry 3 "$base/$full" -o "$full"
+          printf '%s  %s\n' f1ed00530c3377a7cc1d4177e5bcc9b938ec82330ee8b059a66d695a10509a91 "$full" | shasum -a 256 -c
+          ditto -x -k "$full" .
+          root="$PWD/GWENT Reborn"
+          app="$root/GWENT Reborn.app"
+          resources="$app/Contents/Resources"
+          codesign --verify --deep --strict "$app"
+          "$resources/python/bin/python3" -E -s -B "$resources/mac/prototype.py" --portable --root "$root" init
+          for folder in Original Dependencies Profiles Settings Runtime Game; do
+            printf '%s\n' "$folder" > "$root/$folder/display-live-preservation.txt"
+          done
+          saved='{"display":"maximized","desktop":"3840","windowSize":"manual","windowWidth":"1920","workerMode":4,"language":"ru","graphics":"dxmt","receiveTestBuilds":true}'
+          printf '%s\n' "$saved" > "$root/Settings/Launcher.json"
+          for renderer in DXVK DXMT; do
+            prefix="$root/Runtime/macOS/Prefixes/$renderer"
+            mkdir -p "$prefix"
+            printf '%s\n' "$renderer" > "$prefix/user.reg"
+          done
+          cat > api-probe.py <<'PY'
+          import json, subprocess, sys
+          import urllib.error
+          from pathlib import Path
+          script = Path(sys.argv.pop(1))
+          sys.path.insert(0, str(script.parent))
+          import updates
+          import portable_updates
+          public_api = updates.api
+          def runner_api(suffix):
+              try:
+                  return public_api(suffix)
+              except urllib.error.HTTPError as error:
+                  if error.code != 403 or "rate limit" not in str(error).lower():
+                      raise
+                  print("Hosted runner rate-limited; authenticating this GitHub metadata request.", file=sys.stderr)
+                  endpoint = "repos/Chartedkey/GWENT-Reborn" + suffix
+                  return json.loads(subprocess.check_output(["gh", "api", endpoint]))
+          updates.api = runner_api
+          portable_updates.main()
+          PY
+          tag() { /usr/libexec/PlistBuddy -c 'Print :RebornReleaseTag' "$app/Contents/Info.plist"; }
+          update() {
+            local current
+            current=$(tag)
+            "$resources/python/bin/python3" -E -s -B "$PWD/api-probe.py" "$resources/mac/app/portable_updates.py" --root "$root" --tag "$current" "$@"
+          }
+          test "$(tag)" = mac-v0.1.8-test.9
+          update check | grep -Fx 'REBORN_UPDATE='
+          update --test-builds check | grep -Fx 'REBORN_UPDATE=mac-v0.1.8-test.10'
+          update --test-builds install mac-v0.1.8-test.10
+          test "$(tag)" = mac-v0.1.8-test.10
+          codesign --verify --deep --strict "$app"
+          update rollback
+          test "$(tag)" = mac-v0.1.8-test.9
+          codesign --verify --deep --strict "$app"
+          update --test-builds install mac-v0.1.8-test.10
+          test "$(tag)" = mac-v0.1.8-test.10
+          codesign --verify --deep --strict "$app"
+          for folder in Original Dependencies Profiles Settings Runtime Game; do
+            grep -Fx "$folder" "$root/$folder/display-live-preservation.txt"
+          done
+          grep -Fx "$saved" "$root/Settings/Launcher.json"
+          for renderer in DXVK DXMT; do
+            grep -Fx "$renderer" "$root/Runtime/macOS/Prefixes/$renderer/user.reg"
+          done
+          test "$(find "$root/Updates/Packages" -name '*arm64-app.zip' | wc -l | tr -d ' ')" = 1
+          test "$(find "$root/Updates/Packages" -name '*Storage-arm64.zip' | wc -l | tr -d ' ')" = 0
+          echo 'PASS: original macOS updater discovered immutable test.10, installed component, rolled back and reapplied; signature and fixture data preserved'
