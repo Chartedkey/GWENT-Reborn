@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GWENT Reborn — стартовая колода</title>
+<style>
+:root{color-scheme:dark;--gold:#ab8750;--type:#f1ddad;--accent:#70dacf;--muted:#c0b49a}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#25352d,#0c100e 65%);color:var(--type);font:16px Georgia,serif;min-height:100vh;padding:36px 22px}
+header,main{max-width:1060px;margin:auto} h1{font-size:clamp(2rem,4vw,3.3rem);margin:.35em 0;letter-spacing:.025em} h2{margin:.25em 0 .45em}
+header{text-align:center;margin-bottom:24px} small{font:13px system-ui;letter-spacing:.06em;color:var(--muted)}
+main,dialog{background:linear-gradient(145deg,#191d16,#101410);border:1px solid var(--gold);box-shadow:0 12px 40px #000a,inset 0 0 0 3px #201c13;padding:24px}
+nav,footer{display:flex;flex-wrap:wrap;gap:8px} nav{padding-bottom:20px;margin-bottom:18px;border-bottom:1px solid #6c5838}
+button{border:1px solid #806c45;background:#20261d;color:var(--type);font:inherit;padding:9px 13px;cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--accent)}
+button[aria-pressed=true],button.primary{color:#e4fffa;background:#103632;border-color:var(--accent)} button:disabled{opacity:.42;cursor:default}
+.cols{display:grid;grid-template-columns:minmax(155px,1fr) minmax(230px,2fr) minmax(160px,1fr);gap:22px}
+aside button{display:block;width:100%;margin-bottom:7px;text-align:left} p{line-height:1.45}
+.frame{display:grid;place-items:center;aspect-ratio:3/4;border:1px solid var(--gold);background:repeating-linear-gradient(45deg,#28271b,#28271b 9px,#222319 9px,#222319 18px);text-align:center;color:#e0c899;padding:12px;width:100%;margin-bottom:10px}
+.list{max-height:330px;overflow:auto;list-style:none;padding:0;margin:12px 0}
+.list button{width:100%;border-color:#554933;margin-bottom:3px;text-align:left}
+.list [data-tier=gold]{border-left:3px solid #c3954a}.list [data-tier=silver]{border-left:3px solid #b5c5ce}.list [data-tier=bronze]{border-left:3px solid #9a5d39}
+footer{justify-content:space-between;margin-top:22px;padding-top:16px;border-top:1px solid #6c5838}
+dialog{color:inherit;width:min(450px,90vw)} dialog::backdrop{background:#000c} output{display:block;margin:12px 0;color:var(--muted)}
+[hidden]{display:none!important}@media(max-width:720px){.cols{grid-template-columns:1fr}.frame{max-width:175px}.list{max-height:270px}}
+</style>
+<header><small>GWENT REBORN · OPEN BETA 0.9.24.3.432</small><h1>Выберите стартовую колоду</h1></header>
+<main>
+<section id="previous" hidden>
+  <h2>Локальный профиль</h2><p>Первый экран вводит никнейм. В макете создание профиля не выполняется.</p>
+  <button id="forward" class="primary">К выбору колоды</button>
+</section>
+<section id="picker">
+  <nav id="factions" aria-label="Фракции"></nav>
+  <output id="loading" role="status">Загружается подтверждённый каталог…</output>
+  <div class="cols" id="catalog" hidden>
+    <aside><h2>Колоды</h2><div id="presets"></div></aside>
+    <section><small id="archetype"></small><h2 id="deck-name"></h2><p id="strategy"></p>
+      <small id="count"></small><ul class="list" id="cards" aria-label="Состав колоды"></ul></section>
+    <section><button id="leader" class="frame" aria-label="Увеличить изображение лидера">Портрет из локального клиента</button>
+      <small>Лидер · обычная версия</small><h2 id="leader-name"></h2></section>
+  </div>
+  <footer><button id="back">Назад</button><button id="review" class="primary" disabled>Выбрать колоду</button></footer>
+  <output id="feedback" aria-live="polite"></output>
+</section>
+</main>
+<dialog id="card-view"><h2 id="card-title"></h2><div class="frame">Иллюстрация из локального клиента</div>
+  <p>Здесь появится оригинальное описание способности на выбранном языке карточек.</p>
+  <form method="dialog"><button>Закрыть</button></form>
+</dialog>
+<dialog id="confirm"><h2>Подтвердить выбор?</h2><p id="selection"></p>
+  <p>После подключения экономики выбранная колода будет выдаваться один раз.</p>
+  <form method="dialog"><button value="cancel">Вернуться</button> <button class="primary" value="accept">Подтвердить</button></form>
+</dialog>
+<script type="module">
+const el = id => document.getElementById(id);
+const factions = [
+  ["Monsters", "Чудовища"], ["Nilfgaard", "Нильфгаард"], ["NorthernRealms", "Королевства Севера"],
+  ["Scoiatael", "Скоя’таэли"], ["Skellige", "Скеллиге"],
+];
+const tips = {
+  "nilfgaard-alchemy": "Используйте алхимию вместе с винцерскими новичками. Настойки и точечный урон помогают отвечать на ключевые карты.",
+  "scoiatael-dwarves": "Разыгрывайте краснолюдов цепочкой и усиливайте отряды, которые останутся на поле между раундами.",
+  "consume-nekkers": "Поглощайте своих существ, чтобы растить накеров и получать пользу от гибели союзных отрядов.",
+  "emhyr-spies": "Используйте шпионов для добора и запуска связанных способностей. Возврат карты Эмгыром даёт дополнительный розыгрыш.",
+  "40-card-foltest": "Усиливайте отряды Фольтестом и используйте карты, которые находят или выводят бойцов из большой колоды.",
+  "veterans": "Планируйте поздние раунды вокруг бойцов, которые получают силу по мере игры, и сохраняйте их для решающего раунда.",
+};
+const dir = new URL("https://raw.githubusercontent.com/Chartedkey/GWENT-Reborn/1291222b841ccfabc62ebafd4a1a21acea406266/data/deck-library/");
+async function load(name) {
+  const response = await fetch(new URL(name, dir));
+  if (!response.ok) throw new Error("Catalogue unavailable");
+  return response.json();
+}
+let active;
+function button(label, action) {
+  const item = document.createElement("button");
+  item.textContent = label;
+  item.addEventListener("click", action);
+  return item;
+}
+function inspect(card) {
+  el("card-title").textContent = card.name;
+  el("card-view").showModal();
+}
+el("back").onclick = () => { el("picker").hidden = true; el("previous").hidden = false; el("forward").focus(); };
+el("forward").onclick = () => { el("previous").hidden = true; el("picker").hidden = false; el("back").focus(); };
+el("leader").onclick = () => inspect(active.deck.leader);
+el("review").onclick = () => {
+  el("selection").textContent = active.deck.name;
+  el("confirm").returnValue = "";
+  el("confirm").showModal();
+};
+el("confirm").addEventListener("close", () => {
+  el("feedback").textContent = el("confirm").returnValue === "accept" ? "Предпросмотр завершён. Коллекция в макете не меняется." : "";
+});
+try {
+  const [library, index] = await Promise.all([load("library.json"), load("card-index.json")]);
+  const entries = new Map(library.decks.map(entry => [entry.deck_id, entry]));
+  const archetypes = new Map(library.archetypes.map(row => [row.archetype_id, row.name]));
+  const presets = await Promise.all(library.catalogs.MetaDeckPresets.map(async id => {
+    const entry = entries.get(id);
+    return {entry, deck: await load(entry.source_file)};
+  }));
+  function selectPreset(row) {
+    active = row;
+    for (const choice of el("presets").children) choice.setAttribute("aria-pressed", String(choice.dataset.id === row.entry.deck_id));
+    el("feedback").textContent = "";
+    el("deck-name").textContent = row.deck.name;
+    el("archetype").textContent = archetypes.get(row.entry.archetype_id);
+    el("strategy").textContent = tips[row.entry.archetype_id] ?? "";
+    el("leader-name").textContent = row.deck.leader.name;
+    const counts = new Map();
+    for (const card of row.deck.cards) {
+      const current = counts.get(card.id) ?? {card, count: 0};
+      current.count += card.count ?? 1;
+      counts.set(card.id, current);
+    }
+    const total = [...counts.values()].reduce((sum, item) => sum + item.count, 0);
+    el("count").textContent = total + " карт · лидер отдельно";
+    el("cards").replaceChildren(...Array.from(counts.values(), ({card, count}) => {
+      const row = document.createElement("li");
+      const item = button(card.name + " ×" + count, () => inspect(card));
+      item.dataset.tier = index.cards[card.id]?.tier ?? "";
+      row.append(item);
+      return row;
+    }));
+    el("review").disabled = false;
+  }
+  function selectFaction(id) {
+    for (const tab of el("factions").children) tab.setAttribute("aria-pressed", String(tab.dataset.id === id));
+    const matches = presets.filter(row => row.deck.faction === id);
+    el("catalog").hidden = matches.length === 0;
+    el("loading").hidden = matches.length > 0;
+    el("loading").textContent = "Для этой фракции пока нет подтверждённых колод.";
+    el("review").disabled = !matches.length;
+    el("presets").replaceChildren(...matches.map(row => {
+      const item = button(row.deck.name, () => selectPreset(row));
+      item.dataset.id = row.entry.deck_id;
+      return item;
+    }));
+    if (matches.length) selectPreset(matches[0]);
+  }
+  for (const [id, label] of factions) {
+    const item = button(label, () => selectFaction(id));
+    item.dataset.id = id;
+    el("factions").append(item);
+  }
+  selectFaction("Nilfgaard");
+} catch {
+  el("loading").textContent = "Каталог не загрузился. Для макета нужен доступ к GitHub.";
+}
+</script>
+</html>
