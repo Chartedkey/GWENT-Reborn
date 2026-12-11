@@ -259,17 +259,27 @@ def main():
     parser.add_argument("--registry", type=Path, required=True)
     parser.add_argument("--platform", choices=("macos", "windows"), required=True)
     parser.add_argument("--root", required=True, help="Storage installation folder")
+    parser.add_argument("--log", type=Path, help="Local operation report")
     parser.add_argument("--full", action="store_true", help="Include development inputs")
     parser.add_argument("command", choices=("check", "download", "import", "export", "collect", "collect-local", "export-original"))
     parser.add_argument("path", nargs="?", help="Local archive or incoming file/folder")
     parser.add_argument("--original", help="Original ZIP for explicit private export")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    try:
-        return process(args)
-    except (ValueError, OSError) as error:
-        print(error)
-        return 1
+    def execute(report):
+        try:
+            return process(args, report=report)
+        except (ValueError, OSError) as error:
+            report(str(error))
+            return 1
+
+    if args.log is None:
+        return execute(print)
+    with ordinary(local_path(args.log)).open("w", encoding="utf-8") as log:
+        def report(line):
+            print(line)
+            print(line, file=log, flush=True)
+        return execute(report)
 
 
 if __name__ == "__main__":

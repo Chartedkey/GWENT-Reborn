@@ -150,6 +150,16 @@ internal static class MelonIntegrityTests
         Require(Pruned.All(name => !File.Exists(Module(storage, name))), "No deleted module was restored");
         Require(preserved.All(entry => File.ReadAllText(storage.PathFor(entry.Key)) == entry.Value),
             "Local data and original archives remain unchanged");
+        if (installedVersion == "0.3.3-test.5")
+        {
+            versions.Rollback(updated);
+            await VerifyBootstrap(previous);
+            await versions.InstallLocalAsync(Path.Combine(delta, Path.GetFileName(manifest)), UnityPatch.Digest(manifest),
+                previous, CancellationToken.None);
+            await VerifyBootstrap(updated);
+            Require(preserved.All(entry => File.ReadAllText(storage.PathFor(entry.Key)) == entry.Value),
+                "Rollback and repeated update leave local data unchanged");
+        }
         Console.WriteLine($"PASS: {previous} → {updated} preserves the prepared client, archives, profiles and settings.");
 
         async Task VerifyBootstrap(ReleaseVersion expected)

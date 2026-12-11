@@ -448,7 +448,7 @@ internal sealed class LauncherForm : Form
         if (busy) return;
         activeSession = new CancellationTokenSource();
         var token = activeSession.Token;
-        var progress = new Progress<string>(line =>
+        IProgress<string> progress = new Progress<string>(line =>
         {
             if (!busy || IsDisposed) return;
             status.Text = line;
