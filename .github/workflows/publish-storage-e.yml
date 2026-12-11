@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 73cca0557dc1451fccfb6abe26c8d26f906514f8
+          ref: 1291222b841ccfabc62ebafd4a1a21acea406266
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -35,8 +35,8 @@ jobs:
             printf '%s  %s.zip\n' "$outer" "$platform" | sha256sum --check
             unzip -q "$platform.zip" -d "$platform"
           }
-          fetch win 48806026729 73cca0557dc1451fccfb6abe26c8d26f906514f8 .github/workflows/reborn-windows-storage-b2.yml feat/windows-storage-e 16534528727 b66494bfbc0f781b565ebcc45fd60bb80b9388d0f17e1383dcc1cb4f0fd4fd36 GWENT-Reborn-Storage-E-Windows-test.7
-          fetch mac 48806244919 b75e95bd82444ac0484dcdd25bc74992e36bc24f .github/workflows/reborn-mac-storage-c2.yml feat/mac-storage-e 16532249037 f0d3c019689303c4aa35d0ffa23a4b3e141cf7fe6670776ea3ecdf4daa9b2ff8 GWENT-Reborn-macOS-Storage-D-test.7
+          fetch win 48808177198 1291222b841ccfabc62ebafd4a1a21acea406266 .github/workflows/reborn-windows-storage-b2.yml feat/windows-storage-e 16535406852 4124ecafc241c7345601f017c4f73ab5feea7d1685c18a0f1d56c226e8e8f5c0 GWENT-Reborn-Storage-E-Windows-test.7
+          fetch mac 48807403920 b15910bd3e558cf626cfcdf0443b6d08e5d8739d .github/workflows/reborn-mac-storage-c2.yml feat/mac-storage-e 16534174640 82f7c62327dbe1e8bd44b9225a5926120a8ebcca2a5d66ff7af8f0c6186c1b55 GWENT-Reborn-macOS-Storage-E-test.8
           (cd win; tr -d '\r' < GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256 | sha256sum -c)
           (cd win/update; tr -d '\r' < UPDATE-SHA256SUMS | sha256sum -c)
           (cd mac; tr -d '\r' < SHA256SUMS | sha256sum -c)
@@ -113,12 +113,12 @@ jobs:
               .state == "uploaded" and .browser_download_url == ("https://github.com/" + $repo + "/releases/download/" + $tag + "/" + .name))' >/dev/null
             test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$sha"
           }
-          stage v0.3.3-test.7 73cca0557dc1451fccfb6abe26c8d26f906514f8 "GWENT Reborn Windows 0.3.3-test.7" 48806026729 \
+          stage v0.3.3-test.7 1291222b841ccfabc62ebafd4a1a21acea406266 "GWENT Reborn Windows 0.3.3-test.7" 48808177198 \
             win/update/*
-          stage mac-v0.1.8-test.8 b75e95bd82444ac0484dcdd25bc74992e36bc24f "GWENT Reborn macOS 0.1.8-test.8" 48806244919 \
+          stage mac-v0.1.8-test.8 b15910bd3e558cf626cfcdf0443b6d08e5d8739d "GWENT Reborn macOS 0.1.8-test.8" 48807403920 \
             mac/GWENT-Reborn-macOS-Storage-*.zip mac/GWENT-Reborn-macOS-Storage-update.json mac/SHA256SUMS
-          publish v0.3.3-test.7 73cca0557dc1451fccfb6abe26c8d26f906514f8
-          publish mac-v0.1.8-test.8 b75e95bd82444ac0484dcdd25bc74992e36bc24f
+          publish v0.3.3-test.7 1291222b841ccfabc62ebafd4a1a21acea406266
+          publish mac-v0.1.8-test.8 b15910bd3e558cf626cfcdf0443b6d08e5d8739d
   windows-delivery:
     needs: publish
     runs-on: windows-2025
