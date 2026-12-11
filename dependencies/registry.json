@@ -1285,6 +1285,40 @@
       "used_by": "Private restore of approved Storage base",
       "status": "published_verified",
       "purpose": "installer"
+    },
+    {
+      "id": "windows-storage-d-installer",
+      "name": "GWENT Reborn Storage D installer",
+      "version": "v0.3.3-test.6",
+      "file": "GWENT-Reborn-Storage-B2-Windows-x64.zip",
+      "size_bytes": 162087866,
+      "sha256": "06e8de244ae22401ca2d658c5df7d1cd8c2a32b8c5e330c3e6c77931f8242066",
+      "source_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.6/GWENT-Reborn-Storage-B2-Windows-x64.zip",
+      "target_url": null,
+      "mirror_url": null,
+      "group": "windows",
+      "license": "Project license and bundled third-party notices",
+      "used_by": "Personal restore of Storage D",
+      "status": "published_verified",
+      "purpose": "installer",
+      "source_commit": "9717e6e4a36604753dfd66e243efd4fa6e0a483e"
+    },
+    {
+      "id": "macos-storage-d-installer",
+      "name": "GWENT Reborn Storage D installer",
+      "version": "mac-v0.1.8-test.7",
+      "file": "GWENT-Reborn-macOS-Storage-arm64.zip",
+      "size_bytes": 103602732,
+      "sha256": "3efdd6fce2dbda774ad4ddf38f20cd26f19bbd3ce574897c5db97c9dd6d970a5",
+      "source_url": "https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.7/GWENT-Reborn-macOS-Storage-arm64.zip",
+      "target_url": null,
+      "mirror_url": null,
+      "group": "macos",
+      "license": "Project license and bundled third-party notices",
+      "used_by": "Personal restore of Storage D",
+      "status": "published_verified",
+      "purpose": "installer",
+      "source_commit": "6d0997b4d9dc6e1e8015a6d412c24a7492bb0fba"
     }
   ],
   "releases": {

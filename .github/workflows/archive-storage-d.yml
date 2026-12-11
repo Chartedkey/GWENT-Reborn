@@ -1,0 +1,30 @@
+name: Archive the published Storage D installers and source
+on:
+  push:
+    branches: [docs/storage-d-personal-archive]
+    paths: ['dependencies/**', '.github/workflows/archive-storage-d.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Save and verify the two public installers and tagged source snapshots
+        run: |
+          set -euo pipefail
+          python3 -B dependencies/storage_d_export.py "$RUNNER_TEMP/GWENT Reborn Archive"
+          python3 -B dependencies/storage_d_export.py "$RUNNER_TEMP/GWENT Reborn Archive"
+          (cd "$RUNNER_TEMP"; find 'GWENT Reborn Archive' -type f -print0 | sort -z | xargs -0 sha256sum > Storage-D-SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GWENT-Reborn-Storage-D-installers-and-source
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/GWENT Reborn Archive
+            ${{ runner.temp }}/Storage-D-SHA256SUMS
