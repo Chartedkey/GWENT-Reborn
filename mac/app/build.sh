@@ -14,7 +14,7 @@ trap 'rm -rf "$work"' EXIT
 app="$work/GWENT Reborn.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources/mac/app"
-for file in portable.py dependency-registry.json prototype.py overlay.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py launch_options.py THIRD-PARTY-NOTICES.md; do
+for file in portable.py dependency-registry.json prototype.py overlay.py profile_registration.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py launch_options.py THIRD-PARTY-NOTICES.md; do
   cp "$root/mac/$file" "$resources/mac/"
 done
 cp "$root/mac/app/updates.py" "$root/mac/app/portable_updates.py" "$root/mac/app/migration.py" "$resources/mac/app/"

@@ -30,6 +30,7 @@ except ModuleNotFoundError:
     import local_profiles
 import overlay
 import portable
+import profile_registration
 import support
 
 AI = (
@@ -239,7 +240,12 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
     elif create_profile is not None:
         env["REBORN_CREATE_PROFILE"] = create_profile
         def transform(source):
-            return configure_profiles(source, storage)
+            source = configure_profiles(source, storage)
+            return overlay.replace_once(
+                source, '            start(name, command, env)',
+                f'''            if name == "server":
+                command = [sys.executable, "-B", {str(Path(profile_registration.__file__).resolve())!r}, command[1]]
+            start(name, command, env)''')
     else:
         env["GWENT_AI_CASUAL"] = "1"
         env.update(launch_options.overrides(speed, pace, display, width, height, work_areas,
@@ -252,6 +258,16 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
     with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch_asset, env, transform, storage) as env:
         print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
         log.write(f"Renderer: {renderer.upper()}\n")
+        if create_profile is not None:
+            data = storage.path("Profiles/ServerData") if storage else ai / ".runtime/server-data"
+            print("Checking the local server card definitions.", file=log, flush=True)
+            try:
+                profile_registration.recover_definitions(root / card_text.DEFINITIONS,
+                                                         ai / "server/deploy", data / "Data_definitions")
+            except (OSError, ValueError, zipfile.BadZipFile):
+                import traceback
+                traceback.print_exc(file=log)
+                raise
         for args in (["/usr/bin/sw_vers"], ["/usr/sbin/sysctl", "-n", "hw.memsize"]):
             subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, check=True)
         log.flush()
@@ -272,7 +288,7 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
                     log.write(line)
                     log.flush()
             if code := child.wait():
-                detail = failure_detail([*sorted(logs.glob("worker-*.log")), logs / "game.log", logs / "session.log"])
+                detail = failure_detail([*sorted(logs.glob("worker-*.log")), logs / "game.log", logs / "server.log", logs / "session.log"])
                 raise ValueError(detail or f"Игровой процесс завершился с кодом {code}. Журнал: {logs / 'session.log'}")
         finally:
             for sig, previous in handlers.items():

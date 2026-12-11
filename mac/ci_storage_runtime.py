@@ -1,5 +1,6 @@
 """Exercise both runtime paths with real Wine, TLS and SCM; the client is a fixture."""
 import os
+import hashlib
 import json
 import sqlite3
 from pathlib import Path
@@ -7,7 +8,9 @@ import subprocess
 import sys
 import tempfile
 from zipfile import ZipFile
+from unittest.mock import patch
 
+import card_text
 import ci_dxmt_runtime as ci
 import graphics
 import overlay
@@ -25,9 +28,17 @@ def test_profile_creation(storage):
     prototype.local_profiles = profiles
     directory = storage.path("Profiles")
     templates = directory / "ServerData/Data_definitions/Templates.xml"
-    templates.write_text('<Template Type="CardTemplate" Id="900001" Availability="1">'
-                         '<Rarity>1</Rarity><Kind>1</Kind></Template>', encoding="utf-8")
-    assert profiles.catalog(directory) == {"profiles": [], "active_id": None}
+    client_archive = storage.work / card_text.DEFINITIONS
+    payloads = {filename: b"<fixture/>" for filename in card_text.MECHANICS}
+    payloads["Templates.xml"] = "".join(
+        f'<Template Type="CardTemplate" Id="{900000 + rarity}" Availability="1">'
+        f'<Rarity>{rarity}</Rarity><Kind>1</Kind></Template>' for rarity in (1, 2, 4, 8)
+    ).encode()
+    client_archive.parent.mkdir(exist_ok=True, parents=True)
+    with ZipFile(client_archive, "w") as archive:
+        for name, payload in payloads.items():
+            archive.writestr(name, payload)
+    fixture_hashes = {name: hashlib.sha256(payload).hexdigest() for name, payload in payloads.items()}
 
     def create(name):
         prototype.session(storage.work, False, 0, "profile-create", create_profile=name, storage=storage)
@@ -41,21 +52,49 @@ def test_profile_creation(storage):
     # exercise the actual session script and return before reaching that block.
     with ZipFile(storage.work / "gwent-ai-v0.5.0.zip") as archive:
         original = archive.read("gwent-ai/scripts/local_session.py").decode("utf-8")
+    database = directory / "ServerData/gwent.db"
     try:
         script.write_text(overlay.configure_session(original), encoding="utf-8")
-        first = create("Ведьмак-42")
-        second = create("New Rival")
+        with patch.dict(card_text.MECHANICS, fixture_hashes):
+            previous = create("Previous profile")
+            saved = directory.with_name("Profiles_old")
+            directory.rename(saved)
+            old_files = {p.relative_to(saved): p.read_bytes() for p in saved.rglob("*") if p.is_file()}
+            storage.initialize()
+            storage.bind()
+            assert profiles.catalog(directory) == {"profiles": [], "active_id": None}
+            assert not templates.exists()
+            first = create("Ведьмак-42")
+            assert templates.read_bytes() == payloads["Templates.xml"]
+            assert first != previous
+            with sqlite3.connect(database) as db:
+                db.execute("CREATE TRIGGER reject_profile BEFORE INSERT ON users "
+                           "BEGIN SELECT RAISE(ABORT,'CI forced registration failure'); END")
+            try:
+                create("Rejected profile")
+            except ValueError:
+                assert any("CI forced registration failure" in log.read_text()
+                           for log in storage.path("Logs/macOS/Sessions").glob("*-profile-create/server.log"))
+            else:
+                raise AssertionError("Registration succeeded despite the SQLite insert failure")
+            assert [row["id"] for row in profiles.users(directory)] == [first]
+            assert profiles.catalog(directory)["active_id"] == first
+            with sqlite3.connect(database) as db:
+                db.execute("DROP TRIGGER reject_profile")
+            second = create("New Rival")
+            assert old_files == {p.relative_to(saved): p.read_bytes() for p in saved.rglob("*") if p.is_file()}
     finally:
         script.write_bytes(fixture)
     assert first != second
     assert {row["id"] for row in profiles.users(directory)} == {first, second}
-    database = directory / "ServerData/gwent.db"
     with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
-        data = json.loads(db.execute("SELECT data FROM users WHERE id=?", (first,)).fetchone()[0])
-    assert len(data["cards"]) == 6 and data["decks"] and data["currencies"]
+        collections = [json.loads(data) for (data,) in db.execute("SELECT data FROM users")]
+    for data in collections:
+        assert len(data["cards"]) == 16 and data["decks"] and data["currencies"]
     profiles.select(directory, first)
     assert profiles.catalog(directory)["active_id"] == first
-    print("PASS: launcher registration through actual local TLS backend, EN/RU names, stable IDs, full fixture collection and selection")
+    print("PASS: real local TLS backend, renamed Profiles, recovered definitions, full fixture collection, "
+          "atomic failure, EN/RU names, stable IDs and preserved Profiles_old")
 
 
 def main():
