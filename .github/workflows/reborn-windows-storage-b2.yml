@@ -1,8 +1,8 @@
 name: Windows Storage B.2
 on:
   push:
-    branches: [feat/windows-storage-b2-1]
-    paths: ['windows/**', '.github/workflows/reborn-windows-storage-b2.yml']
+    branches: [feat/windows-storage-b2-1, feat/windows-storage-d]
+    paths: ['windows/**', 'tools/*dependency_archive.py', 'dependencies/**', '.github/workflows/reborn-windows-storage-b2.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,7 +33,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'TLS fixture generation failed.' }
           python tools/TestNginx.py $fixture
           if ($LASTEXITCODE -ne 0) { throw 'nginx TLS test failed.' }
+      - name: Test preservation, fallback and combined archives
+        if: github.ref_name == 'feat/windows-storage-d'
+        run: python -B -m unittest discover -s ../tools -p test_dependency_archive.py -v
       - name: Build test.5 with the exact published test.4 runtime
+        if: github.ref_name != 'feat/windows-storage-d'
         id: portable
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,7 +67,34 @@ jobs:
           $core = ./tools/TestStorageB1.ps1 -Artifacts $candidate -Stage B2
           "core=$core" >> $env:GITHUB_OUTPUT
           "baseline=$root" >> $env:GITHUB_OUTPUT
+      - name: Build Windows Storage D with the exact published test.5 runtime
+        if: github.ref_name == 'feat/windows-storage-d'
+        id: preservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'Storage D baseline'
+          $candidate = Join-Path (Get-Location) 'artifacts/candidate'
+          gh release download v0.3.3-test.5 --pattern GWENT-Reborn-Storage-B2-Windows-x64.zip --dir $base
+          if ($LASTEXITCODE -ne 0) { throw 'Published test.5 download failed.' }
+          $zip = Join-Path $base 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne 'e00a71be2f24bbfe23b2f9b2cbecd608ca19fe0c6be2cda61907bcac37c36557') {
+            throw 'Test.5 installer SHA-256 mismatch.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $base
+          $root = Join-Path $base 'GWENT Reborn'
+          $test5Core = Join-Path $root 'Core/Windows/0.3.3-test.5'
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.6' -Destination $candidate -ReuseRuntimeFrom $test5Core
+          $core = ./tools/TestStorageB1.ps1 -Artifacts $candidate -Stage B2
+          $module = Join-Path $core 'tools/dependency_archive.py'
+          & (Join-Path $core 'runtime/python/python.exe') -B $module --help
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled archive command failed.' }
+          dotnet run --project Tests/Tests.csproj -c Release -- --storage-d-update "$root" "$candidate/update"
+          if ($LASTEXITCODE -ne 0) { throw 'Storage D update verification failed.' }
+          "core=$core" >> $env:GITHUB_OUTPUT
       - name: Verify test.4 to test.5 with the pruned MelonLoader archive
+        if: github.ref_name != 'feat/windows-storage-d'
         env:
           REBORN_TEST_ROOT: ${{ steps.portable.outputs.baseline }}
         run: |
@@ -81,7 +112,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Prepared test.4 update verification failed.' }
       - name: Verify packaged Local Casual and profile behavior
         env:
-          REBORN_TEST_CORE: ${{ steps.portable.outputs.core }}
+          REBORN_TEST_CORE: ${{ steps.portable.outputs.core || steps.preservation.outputs.core }}
         run: |
           $core = $env:REBORN_TEST_CORE
           dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
@@ -92,7 +123,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Portable profiles regression failed.' }
       - name: Validate signed Unity patch and offline runtime
         env:
-          REBORN_TEST_CORE: ${{ steps.portable.outputs.core }}
+          REBORN_TEST_CORE: ${{ steps.portable.outputs.core || steps.preservation.outputs.core }}
         run: |
           $pins = Get-Content security/runtime-lock.json -Raw | ConvertFrom-Json
           $patch = Join-Path $env:RUNNER_TEMP 'UnityPlayerP.dll'
@@ -119,7 +150,7 @@ jobs:
           }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Storage-B2-Windows-test.5
+          name: ${{ github.ref_name == 'feat/windows-storage-d' && 'GWENT-Reborn-Storage-D-Windows-test.6' || 'GWENT-Reborn-Storage-B2-Windows-test.5' }}
           if-no-files-found: error
           path: |
             windows/artifacts/candidate/GWENT-Reborn-Storage-B2-Windows-x64.zip

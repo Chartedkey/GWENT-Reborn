@@ -100,17 +100,19 @@ internal static class MelonIntegrityTests
         }
     }
 
-    internal static async Task VerifyUpdate(string root, string update)
+    internal static async Task VerifyUpdate(string root, string update,
+        string installedVersion = "0.3.3-test.4", string candidateVersion = "0.3.3-test.5")
     {
         var storage = new PortableStorage(root);
         var versions = new PortableVersions(storage);
-        var previous = ReleaseVersion.Parse("0.3.3-test.4");
-        var updated = ReleaseVersion.Parse("0.3.3-test.5");
+        var previous = ReleaseVersion.Parse(installedVersion);
+        var updated = ReleaseVersion.Parse(candidateVersion);
         var oldCore = storage.PathFor($"Core/Windows/{previous}");
         var runtime = new OfflineRuntime(root, storage);
         await VerifyBootstrap(previous);
         var installer = Path.Combine(oldCore, "runtime", "ai", ".local", "downloads", "MelonLoader.x64.zip");
-        var test3Manifest = storage.PathFor("Core/Windows/0.3.3-test.3/SHA256SUMS");
+        var test3Manifest = installedVersion == "0.3.3-test.4"
+            ? storage.PathFor("Core/Windows/0.3.3-test.3/SHA256SUMS") : Path.Combine(oldCore, "SHA256SUMS");
         VerifyPreparedFiles(storage, test3Manifest, installer);
         var preserved = new Dictionary<string, string>
         {
@@ -148,7 +150,7 @@ internal static class MelonIntegrityTests
         Require(Pruned.All(name => !File.Exists(Module(storage, name))), "No deleted module was restored");
         Require(preserved.All(entry => File.ReadAllText(storage.PathFor(entry.Key)) == entry.Value),
             "Local data and original archives remain unchanged");
-        Console.WriteLine("PASS: test.4 → test.5 component update and repeat preflight preserve the prepared client, archives, profiles and settings.");
+        Console.WriteLine($"PASS: {previous} → {updated} preserves the prepared client, archives, profiles and settings.");
 
         async Task VerifyBootstrap(ReleaseVersion expected)
         {

@@ -49,7 +49,12 @@ try {
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
   Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, ../tools/local_profiles.py $tools
   if ($portableBuild) {
-    Copy-Item security/dependency-registry.json $bundle
+    if (Test-Path ../dependencies/registry.json) {
+      Copy-Item ../dependencies/registry.json (Join-Path $bundle 'dependency-registry.json')
+      Copy-Item ../tools/dependency_archive.py $tools
+    } else {
+      Copy-Item security/dependency-registry.json $bundle
+    }
     $module = Join-Path $tools 'local_profiles.py'
     $text = Get-Content -LiteralPath $module -Raw
     foreach ($pair in @(@('"server-data"', '"ServerData"'), @('"profiles"', '"ByProfile"'))) {

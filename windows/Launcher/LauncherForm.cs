@@ -220,7 +220,17 @@ internal sealed class LauncherForm : Form
         AddButton("Диагностика локального TLS", "Local TLS diagnostics", Diagnose);
         AddButton("Открыть папку игры", "Open game folder", () => OpenFolder(storage.Root));
         AddButton("Открыть папку журналов", "Open logs", () => OpenFolder(storage.PathFor("Logs")));
-        AddButton("Импортировать зависимости", "Import dependencies", ChooseDependencies);
+        var storageMenu = new ContextMenuStrip();
+        storageMenu.Items.Add(T("Проверить комплектность", "Check archived dependencies"), null, (_, _) => DependencyAction("check"));
+        storageMenu.Items.Add(T("Скачать недостающие файлы", "Download missing archives"), null, (_, _) => DependencyAction("download"));
+        storageMenu.Items.Add(T("Импортировать зависимости", "Import dependencies"), null, (_, _) => ChooseDependencies());
+        storageMenu.Items.Add(T("Экспортировать зависимости", "Export dependencies"), null, (_, _) => ExportDependencies());
+        storageMenu.Items.Add(T("Открыть папку зависимостей", "Open dependencies folder"), null, (_, _) =>
+            OpenFolder(storage.PathFor("Dependencies")));
+        var storageButton = AddButton("Хранилище", "Storage", () => { });
+        storageButton.ContextMenuStrip = storageMenu;
+        storageButton.Click += (_, _) => storageMenu.Show(storageButton, 0, storageButton.Height);
+        storageButton.Disposed += (_, _) => storageMenu.Dispose();
         AddButton("Восстановить компоненты", "Repair components", StartPreparation);
         AddButton("Восстановить предыдущую копию", "Restore previous copy", () => Perform(() =>
         {
@@ -417,15 +427,71 @@ internal sealed class LauncherForm : Form
         }
         else return;
 
+        DependencyAction("import", source);
+    }
+
+    private void ExportDependencies()
+    {
+        if (busy) return;
+        using var picker = new FolderBrowserDialog
+        {
+            Description = T("Выберите место для папки личного архива.", "Select a parent folder for the personal archive.")
+        };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        var path = Path.TrimEndingDirectorySeparator(picker.SelectedPath);
+        DependencyAction("export", Path.GetFileName(path) == "GWENT Reborn Archive"
+            ? path : Path.Combine(path, "GWENT Reborn Archive"));
+    }
+
+    private void DependencyAction(string action, string? path = null)
+    {
+        if (busy) return;
         activeSession = new CancellationTokenSource();
         var token = activeSession.Token;
+        var progress = new Progress<string>(line =>
+        {
+            if (!busy || IsDisposed) return;
+            status.Text = line;
+            preparation.Style = ProgressBarStyle.Marquee;
+            preparation.Visible = true;
+        });
         Perform(() =>
         {
             PackageIntegrity.Verify(AppContext.BaseDirectory);
-            var importer = new DependencyArchives(storage,
-                Path.Combine(AppContext.BaseDirectory, PortableStorage.RegistryName));
-            var count = importer.Import(source, token);
-            return T($"Проверено и сохранено файлов: {count}.", $"Verified files saved: {count}.");
+            var info = new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(AppContext.BaseDirectory, "runtime", "python", "python.exe"))
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+                StandardErrorEncoding = System.Text.Encoding.UTF8
+            };
+            foreach (var argument in new[] { "-B", Path.Combine(AppContext.BaseDirectory, "tools", "dependency_archive.py"),
+                "--registry", Path.Combine(AppContext.BaseDirectory, PortableStorage.RegistryName),
+                "--platform", "windows", "--root", storage.Root, action })
+                info.ArgumentList.Add(argument);
+            if (path is not null) info.ArgumentList.Add(path);
+            using var log = new StreamWriter(storage.PathFor("Logs/dependencies.log"), append: false);
+            using var process = System.Diagnostics.Process.Start(info) ?? throw new IOException("Cannot start storage tool.");
+            using var stop = token.Register(() =>
+            {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            });
+            var errors = process.StandardError.ReadToEndAsync();
+            while (process.StandardOutput.ReadLine() is { } line)
+            {
+                log.WriteLine(line);
+                if (line.EndsWith(" …", StringComparison.Ordinal)) progress.Report(line);
+            }
+            process.WaitForExit();
+            log.Write(errors.GetAwaiter().GetResult());
+            token.ThrowIfCancellationRequested();
+            return process.ExitCode == 0
+                ? T("Операция завершена. Отчёт в Logs/dependencies.log.", "Done. See Logs/dependencies.log.")
+                : T("Есть недостающие или повреждённые файлы. См. Logs/dependencies.log.",
+                    "Some archives are missing or invalid. See Logs/dependencies.log.");
         });
     }
 
