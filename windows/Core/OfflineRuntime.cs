@@ -161,9 +161,11 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
 
     public async Task CreateProfileAsync(string package, string username, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         using var operation = Lock();
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
+        Localization.Recover();
         CheckPreparedPackage(package);
         const string session = "runtime/ai/scripts/windows_session.py";
         if (!PreparedIntegrity.Read(Ready).Files.TryGetValue(session, out var expected) ||

@@ -10,7 +10,13 @@ def configure(source):
             raise ValueError("Unexpected Windows session while configuring local profiles.")
         source = source.replace(old, new)
 
-    replace('''        profiles = runpy.run_path(os.environ["REBORN_PROFILE_MODULE"])
+    # A fresh build starts from the upstream profile adapter. An incremental
+    # build reuses the already configured test.10 runtime byte for byte.
+    old_backend = '        start(name, [sys.executable, str(paths.SERVER / "deploy" / f"{name}.py")], env)'
+    previous_backend = '''        log = "server-registration" if name == "server" and "REBORN_CREATE_PROFILE" in env else name
+        start(log, [sys.executable, "-X", "utf8", str(paths.SERVER / "deploy" / f"{name}.py")], env)'''
+    if old_backend in source:
+        replace('''        profiles = runpy.run_path(os.environ["REBORN_PROFILE_MODULE"])
         profile = profiles["session_profile"](Path(os.environ.get("REBORN_PROFILES", paths.RUNTIME)), ls.request, ls.default_username,
                                                os.environ.get("REBORN_CREATE_PROFILE"))
         if "REBORN_CREATE_PROFILE" in os.environ:
@@ -22,11 +28,16 @@ def configure(source):
         profile = profiles["session_profile"](profile_root, ls.request, ls.default_username, create_profile)
         if create_profile is not None:
             return''')
-    replace('        start(name, [sys.executable, str(paths.SERVER / "deploy" / f"{name}.py")], env)',
-            '''        log = "server-registration" if name == "server" and "REBORN_CREATE_PROFILE" in env else name
-        start(log, [sys.executable, "-X", "utf8", str(paths.SERVER / "deploy" / f"{name}.py")], env)''')
-    replace('[sys.executable, str(paths.SERVER / "commservice.py"), "--standalone"]',
-            '[sys.executable, "-X", "utf8", str(paths.SERVER / "commservice.py"), "--standalone"]')
+        replace(old_backend, previous_backend)
+        replace('[sys.executable, str(paths.SERVER / "commservice.py"), "--standalone"]',
+                '[sys.executable, "-X", "utf8", str(paths.SERVER / "commservice.py"), "--standalone"]')
+    replace(previous_backend, '''        command = [sys.executable, "-X", "utf8", str(paths.SERVER / "deploy" / f"{name}.py")]
+        if name == "server" and "REBORN_CREATE_PROFILE" in env:
+            helper = Path(env["REBORN_PROFILE_MODULE"]).with_name("profile_registration.py")
+            definitions = ls.CLIENT / "Gwent_Data/StreamingAssets/data_definitions"
+            command = [sys.executable, "-X", "utf8", "-B", str(helper), command[-1], str(definitions)]
+            name = "server-registration"
+        start(name, command, env)''')
     return source
 
 

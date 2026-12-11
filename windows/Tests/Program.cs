@@ -3,6 +3,12 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--profile-definition-update", var installedTest10, var candidateRegistration])
+{
+    await MelonIntegrityTests.VerifyUpdate(installedTest10, candidateRegistration, "0.3.3-test.10", "0.3.3-test.11",
+        runtimeChanges: true, aiChanges: false);
+    return;
+}
 if (args is ["--profile-recovery-update", var installedTest9, var candidateRecovery])
 {
     await MelonIntegrityTests.VerifyUpdate(installedTest9, candidateRecovery, "0.3.3-test.9", "0.3.3-test.10",

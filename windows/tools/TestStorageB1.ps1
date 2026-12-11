@@ -34,6 +34,7 @@ try {
 
     Invoke-Probe '--verify-package'
     Invoke-Probe '--gui-self-test'
+    Invoke-Probe '--profile-cancel-self-test'
     Invoke-Probe ('--settings-self-test "' + (Join-Path (Resolve-Path $Artifacts) "Storage-$Stage-settings.png") + '"')
     if ((Get-FileHash -LiteralPath $sentinel).Hash -ne $legacyHash -or
         @(Get-ChildItem -LiteralPath $legacy -Force).Count -ne 1) { throw 'Legacy storage changed.' }

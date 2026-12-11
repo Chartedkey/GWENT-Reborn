@@ -62,8 +62,11 @@ internal static class Program
                 LauncherForm.VerifySettings(screenshot);
                 return 0;
             }
-            if (!interactive && args is not ["--gui-self-test"]) return 2;
+            if (!interactive && args is not (["--gui-self-test"] or ["--profile-cancel-self-test"])) return 2;
             using var form = new LauncherForm(storage, Directory.Exists(legacy), b2 && interactive);
+            if (args is ["--profile-cancel-self-test"])
+                return form.VerifyFirstProfileCancel() && !File.Exists(storage.PathFor("Profiles/ServerData/gwent.db"))
+                    ? 0 : 1;
             if (!interactive) form.Shown += (_, _) => form.BeginInvoke(form.Close);
             Application.Run(form);
             return 0;

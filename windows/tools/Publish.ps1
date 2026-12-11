@@ -49,7 +49,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Windows profile launch configuration failed.' }
   Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
-  Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, ../tools/local_profiles.py $tools
+  Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, tools/profile_registration.py, ../tools/local_profiles.py $tools
   if ($portableBuild) {
     if (Test-Path ../dependencies/registry.json) {
       Copy-Item ../dependencies/registry.json (Join-Path $bundle 'dependency-registry.json')

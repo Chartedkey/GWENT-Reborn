@@ -1,7 +1,7 @@
-name: Windows Profile Recovery
+name: Windows Profile Registration Fix
 on:
   push:
-    branches: [feat/windows-profile-recovery]
+    branches: [feat/windows-profile-definition-recovery]
     paths: ['windows/**', 'tools/*dependency_archive.py', 'tools/*storage_maintenance.py', 'dependencies/**', '.github/workflows/reborn-windows-storage-b2.yml']
   workflow_dispatch:
 permissions:
@@ -35,66 +35,44 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'nginx TLS test failed.' }
       - name: Verify backup, transactional restore and safe cleanup in fixtures
         run: python -B -m unittest discover -s ../tools -p test_storage_maintenance.py -v
-      - name: Build Windows Profile Recovery and verify update from published test.9
+      - name: Build Windows Profile Registration Fix and verify update from published test.10
         id: preservation
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          $base = Join-Path $env:RUNNER_TEMP 'First Login baseline'
+          $base = Join-Path $env:RUNNER_TEMP 'Accepted test.10'
           $candidate = Join-Path (Get-Location) 'artifacts/candidate'
-          $outer = Join-Path $env:RUNNER_TEMP 'approved-test7-artifact.zip'
-          gh api "repos/$env:GH_REPO/actions/artifacts/16535406852/zip" > $outer
-          if ($LASTEXITCODE -ne 0) { throw 'Approved test.7 artifact download failed.' }
-          if ((Get-FileHash -LiteralPath $outer).Hash -ne '4124ecafc241c7345601f017c4f73ab5feea7d1685c18a0f1d56c226e8e8f5c0') {
-            throw 'Test.7 CI artifact SHA-256 mismatch.'
+          $outer = Join-Path $env:RUNNER_TEMP 'approved-test10-artifact.zip'
+          gh api "repos/$env:GH_REPO/actions/artifacts/16571770310/zip" > $outer
+          if ($LASTEXITCODE -ne 0) { throw 'Approved test.10 artifact download failed.' }
+          if ((Get-FileHash -LiteralPath $outer).Hash -ne '578a6a95a91263923dbbbeab4ec0a2897400fe850d95ee17ae2651b4013e5a7d') {
+            throw 'Test.10 CI artifact SHA-256 mismatch.'
           }
-          $assets = Join-Path $env:RUNNER_TEMP 'approved-test7-assets'
+          $assets = Join-Path $env:RUNNER_TEMP 'approved-test10-assets'
           Expand-Archive -LiteralPath $outer -DestinationPath $assets
           $zip = Join-Path $assets 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
           $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split ' ')[0]
-          if ((Get-FileHash -LiteralPath $zip).Hash -ne $expected) { throw 'Test.7 installer SHA-256 mismatch.' }
-          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-test7.json'
-          curl.exe -fsSL "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.7/REBORN-STORAGE-UPDATE.json" -o $publicManifest
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $publicManifest).Hash -ne 'd61d0b43331b6feb93b65ad3ee4916743e827e38bded73b1e1b6fc4f1f2fe357') {
-            throw 'Published test.7 manifest SHA-256 mismatch.'
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $expected) { throw 'Test.10 installer SHA-256 mismatch.' }
+          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-test10.json'
+          curl.exe -fsSL "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.10/REBORN-STORAGE-UPDATE.json" -o $publicManifest
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $publicManifest).Hash -ne 'ae702de5ce972c7054c58c2783d66c635612b2827198bd05349ea599da177b52') {
+            throw 'Published test.10 manifest SHA-256 mismatch.'
           }
           Expand-Archive -LiteralPath $zip -DestinationPath $base
           $root = Join-Path $base 'GWENT Reborn'
-          $priorCore = Join-Path $root 'Core/Windows/0.3.3-test.7'
+          $priorCore = Join-Path $root 'Core/Windows/0.3.3-test.10'
           $public = Get-Content -LiteralPath $publicManifest -Raw | ConvertFrom-Json
           if ((Get-Content -LiteralPath (Join-Path $priorCore 'SHA256SUMS') -Raw) -cne $public.sums) {
-            throw 'Test.7 CI installer and published manifest differ.'
+            throw 'Test.10 CI installer and published manifest differ.'
           }
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.10' -Destination $candidate -ReuseRuntimeFrom $priorCore
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.11' -Destination $candidate -ReuseRuntimeFrom $priorCore
           $core = ./tools/TestStorageB1.ps1 -Artifacts $candidate -Stage B2
           $module = Join-Path $core 'tools/storage_maintenance.py'
           & (Join-Path $core 'runtime/python/python.exe') -B $module --help
           if ($LASTEXITCODE -ne 0) { throw 'Bundled maintenance command failed.' }
-          $baseline9 = Join-Path $env:RUNNER_TEMP 'Accepted test.9'
-          $test9 = Join-Path $env:RUNNER_TEMP 'approved-test9-artifact.zip'
-          gh api "repos/$env:GH_REPO/actions/artifacts/16566950643/zip" > $test9
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $test9).Hash -ne '063793b1a5f1dc1208dd21252aca34a2bbdddff6cb588d2bd24f60f74119f302') {
-            throw 'Test.9 CI artifact SHA-256 mismatch.'
-          }
-          $assets9 = Join-Path $env:RUNNER_TEMP 'approved-test9-assets'
-          Expand-Archive -LiteralPath $test9 -DestinationPath $assets9
-          $zip9 = Join-Path $assets9 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
-          $expected9 = ((Get-Content -LiteralPath "$zip9.sha256" -Raw).Trim() -split ' ')[0]
-          if ((Get-FileHash -LiteralPath $zip9).Hash -ne $expected9) { throw 'Test.9 installer SHA-256 mismatch.' }
-          Expand-Archive -LiteralPath $zip9 -DestinationPath $baseline9
-          $core9 = Join-Path $baseline9 'GWENT Reborn/Core/Windows/0.3.3-test.9'
-          $published9 = Join-Path $env:RUNNER_TEMP 'published-test9.json'
-          curl.exe -fsSL "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.9/REBORN-STORAGE-UPDATE.json" -o $published9
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $published9).Hash -ne 'aebd88416e27d9752a3f80f5d4cf5fb8a76b3a6956f90531cf8f3c262182dc12') {
-            throw 'Published test.9 manifest SHA-256 mismatch.'
-          }
-          $manifest9 = Get-Content -LiteralPath $published9 -Raw | ConvertFrom-Json
-          if ((Get-Content -LiteralPath (Join-Path $core9 'SHA256SUMS') -Raw) -cne $manifest9.sums) {
-            throw 'Test.9 CI installer and published manifest differ.'
-          }
-          dotnet run --project Tests/Tests.csproj -c Release -- --profile-recovery-update (Join-Path $baseline9 'GWENT Reborn') "$candidate/update"
-          if ($LASTEXITCODE -ne 0) { throw 'Profile Recovery update verification failed.' }
+          dotnet run --project Tests/Tests.csproj -c Release -- --profile-definition-update "$root" "$candidate/update"
+          if ($LASTEXITCODE -ne 0) { throw 'Profile Registration update verification failed.' }
           "core=$core" >> $env:GITHUB_OUTPUT
       - name: Verify stable GwentAI, Local Casual, Practice and HTTPS profile recovery
         env:
@@ -106,10 +84,10 @@ jobs:
           $expected = '543d6d2fe7210203a04b494edcfffad7adb1e764ca58bbf51391c1faf029140e'
           foreach ($variant in @('GwentAI.dll', 'host/GwentAI.dll', 'host-core/GwentAI.dll')) {
             if ((Get-FileHash -LiteralPath "$core/runtime/ai/dist/$variant").Hash -ne $expected) {
-              throw "AI binary differs from the accepted test.7 build: $variant"
+              throw "AI binary differs from the accepted test.10 build: $variant"
             }
           }
-          Write-Host 'PASS: accepted test.7 GwentAI in all three locations, with no first-login patch.'
+          Write-Host 'PASS: accepted test.10 GwentAI in all three locations, with no first-login patch.'
           & "$core/runtime/python/python.exe" -X utf8 -B tools/TestRegistrationServer.py "$core"
           if ($LASTEXITCODE -ne 0) { throw 'Real HTTPS profile recovery regression failed.' }
           $env:REBORN_TEST_AI = Join-Path $core 'runtime/ai'
@@ -145,7 +123,7 @@ jobs:
           }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Profile-Recovery-Windows-test.10
+          name: GWENT-Reborn-Profile-Registration-Windows-test.11
           if-no-files-found: error
           path: |
             windows/artifacts/candidate/GWENT-Reborn-Storage-B2-Windows-x64.zip

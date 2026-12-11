@@ -1,9 +1,10 @@
 """Check the real HTTPS registration and login routes in a separate process."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
+import sqlite3
 import socket
 import ssl
 import subprocess
@@ -12,16 +13,20 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from zipfile import ZipFile
 
 
 @contextmanager
-def backend(server, paths, output, wrapper=None):
+def backend(server, paths, output, command=(), definition=None):
     data, certs = paths
     context = ssl.create_default_context(cafile=str(certs / "fake.crt"))
     env = dict(os.environ, GWENT_CERT_DIR=str(certs), GWENT_DATA_DIR=str(data),
-               GWENT_BIND_HOST="127.0.0.1", GWENT_SERVER_IP="127.0.0.1", GWENT_USE_SQLITE="1")
+               GWENT_BIND_HOST="127.0.0.1", GWENT_SERVER_IP="127.0.0.1", GWENT_USE_SQLITE="1",
+               PYTHONUNBUFFERED="1")
     argv = [sys.executable, "-X", "utf8", "-B"]
-    argv += [str(server)] if wrapper is None else [str(wrapper), "--serve", str(server)]
+    argv += [*command, str(server)]
+    if definition is not None:
+        argv.append(str(definition))
     with output.open("w+", encoding="utf-8") as log, subprocess.Popen(argv, env=env, stdout=log, stderr=log) as process:
         try:
             stop = time.monotonic() + 15
@@ -33,7 +38,8 @@ def backend(server, paths, output, wrapper=None):
                 except (ConnectionRefusedError, TimeoutError):
                     time.sleep(0.1)
             else:
-                raise RuntimeError("The packaged SQLite server did not start.")
+                log.seek(0)
+                raise RuntimeError("The packaged SQLite server did not start.\n" + log.read())
 
             def request(route, values=None):
                 payload = json.dumps(values).encode("utf-8") if values is not None else None
@@ -54,9 +60,9 @@ def backend(server, paths, output, wrapper=None):
 
 def main():
     package = Path(sys.argv[1]).resolve()
-    # Optional local-only test input. The workflow uses a synthetic card template.
-    template = Path(sys.argv[2]) if len(sys.argv) > 2 else None
-    wrapper = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
+    # CI intentionally uses a client archive fixture. The optional argument
+    # exercises the exact same recovery against a privately held real archive.
+    original = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) > 2 else None
     sys.path.insert(0, str(package / "tools"))
     import local_profiles as profiles
     import selfsigned
@@ -64,26 +70,78 @@ def main():
     with tempfile.TemporaryDirectory(prefix="reborn-registration-") as directory:
         root = Path(directory)
         data, certs = root / "Profiles/ServerData", root / "certs"
-        definitions = data / "Data_definitions"
-        definitions.mkdir(parents=True)
-        if template is None:
-            (definitions / "Templates.xml").write_text(
-                '<Template Type="CardTemplate" Id="900001" Availability="1">'
-                '<Rarity>1</Rarity><Kind>1</Kind></Template>', encoding="utf-8")
+        data.mkdir(parents=True)
+        helper = package / "tools/profile_registration.py"
+        fixture = root / "Game/Client/Gwent_Data/StreamingAssets/data_definitions"
+        fixture.parent.mkdir(parents=True)
+        if original is None:
+            import profile_registration
+            payloads = {name: b"<fixture />" for name in profile_registration.MECHANICS}
+            payloads["Templates.xml"] = "".join(
+                f'<Template Type="CardTemplate" Id="{900000 + rarity}" Availability="1">'
+                f'<Rarity>{rarity}</Rarity><Kind>1</Kind></Template>' for rarity in (1, 2, 4, 8)
+            ).encode()
+            with ZipFile(fixture, "w") as archive:
+                for name, content in payloads.items():
+                    archive.writestr(name, content)
+            pins = {name: hashlib.sha256(content).hexdigest() for name, content in payloads.items()}
+            test_import = root / "fixture_pins.py"
+            test_import.write_text(
+                "import runpy, sys\n"
+                f"entry = runpy.run_path({str(helper)!r})['run_backend']\n"
+                f"entry.__globals__['MECHANICS'] = {pins!r}\n"
+                "from pathlib import Path\n"
+                f"entry(Path(sys.argv[1]), Path({str(fixture)!r}))\n", encoding="utf-8")
+            command = (str(test_import),)
+            expected_count = 16
         else:
-            shutil.copyfile(template, definitions / "Templates.xml")
+            # Command-line entry point takes the server path followed by the archive.
+            command = (str(helper),)
+            fixture = original
+            expected_count = 1750
         selfsigned.write(certs)
+
+        def start(folder, log):
+            return backend(server, (folder, certs), root / log, command,
+                           definition=fixture if original else None)
+
+        # First use the same registration route to make a pre-existing profile.
+        with start(data, "previous.log") as request:
+            previous = profiles.session_profile(data.parent, request, lambda: None, create="Before rename")
+        old = root / "Profiles_old"
+        data.parent.rename(old)
+        snapshots = {path.relative_to(old): path.read_bytes() for path in old.rglob("*") if path.is_file()}
+        data.mkdir(parents=True)
+        assert not (data / "Data_definitions/Templates.xml").exists()
+        assert profiles.catalog(data.parent) == {"profiles": [], "active_id": None}
 
         def never():
             raise AssertionError("A system username was used.")
 
-        with backend(server, (data, certs), root / "registration.log", wrapper) as request:
+        with start(data, "registration.log") as request:
             assert profiles.users(data.parent) == []
             first = profiles.session_profile(data.parent, request, never, create="Ведьмак-42")
             route = f"/users/{first['id']}"
             cards = request(route + "/cards")["items"]
             currencies = request(route + "/currencies")["items"]
-            assert cards and currencies and first["username"] == "Ведьмак-42"
+            assert len(cards) == expected_count and currencies and first["username"] == "Ведьмак-42"
+            assert first["id"] != previous["id"]
+            templates = data / "Data_definitions/Templates.xml"
+            with ZipFile(fixture) as archive:
+                assert templates.read_bytes() == archive.read("Templates.xml")
+            with closing(sqlite3.connect(data / "gwent.db")) as db, db:
+                db.execute("CREATE TRIGGER reject_profile BEFORE INSERT ON users "
+                           "BEGIN SELECT RAISE(ABORT,'CI forced registration failure'); END")
+            try:
+                profiles.session_profile(data.parent, request, never, create="Rejected profile")
+            except urllib.error.HTTPError as error:
+                assert error.code == 500 and b"CI forced registration failure" in error.read()
+            else:
+                raise AssertionError("Registration ignored the SQLite failure")
+            assert [row["id"] for row in profiles.users(data.parent)] == [first["id"]]
+            assert profiles.catalog(data.parent)["active_id"] == first["id"]
+            with closing(sqlite3.connect(data / "gwent.db")) as db, db:
+                db.execute("DROP TRIGGER reject_profile")
             request(route + "/decks", {"name": "Recovery fixture", "is_current": True})
             history = profiles.match_dir(data.parent / "History", first["id"]) / "fixture.json"
             history.write_bytes(b'{"kind":"practice"}')
@@ -91,7 +149,7 @@ def main():
             assert second["id"] != first["id"] and second["username"] == "New-Rival"
             profiles.select(data.parent, first["id"])
 
-        with backend(server, (data, certs), root / "login.log", wrapper) as request:
+        with start(data, "login.log") as request:
             assert profiles.session_profile(data.parent, request, never) == first
             assert request(route + "/cards")["items"] == cards
             assert request(route + "/currencies")["items"] == currencies
@@ -99,7 +157,9 @@ def main():
             assert history.read_bytes() == b'{"kind":"practice"}'
             profiles.select(data.parent, second["id"])
             assert profiles.session_profile(data.parent, request, never) == second
-    print("PASS: real HTTPS registration on empty SQLite and for an additional profile, UTF-8 names, IDs, login after restart, preserved cards, decks, resources and history.")
+        assert snapshots == {path.relative_to(old): path.read_bytes() for path in old.rglob("*") if path.is_file()}
+        assert "CI forced registration failure" in (root / "registration.log").read_text(encoding="utf-8")
+    print("PASS: renamed Profiles, recovered definitions, full collection, atomic SQLite failure, real HTTPS registration on empty SQLite and for an additional profile, UTF-8 names, IDs, login after restart, preserved cards, decks, resources and history.")
 
 
 if __name__ == "__main__":

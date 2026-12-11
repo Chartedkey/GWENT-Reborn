@@ -101,7 +101,7 @@ internal static class MelonIntegrityTests
     }
 
     internal static async Task VerifyUpdate(string root, string update,
-        string installedVersion = "0.3.3-test.4", string candidateVersion = "0.3.3-test.5", bool runtimeChanges = false)
+        string installedVersion = "0.3.3-test.4", string candidateVersion = "0.3.3-test.5", bool runtimeChanges = false, bool aiChanges = true)
     {
         var storage = new PortableStorage(root);
         var versions = new PortableVersions(storage);
@@ -135,7 +135,8 @@ internal static class MelonIntegrityTests
         var delta = storage.PathFor("Updates/Packages/test-delta");
         Directory.CreateDirectory(delta);
         string[] changedPackages = runtimeChanges
-            ? ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip", "component-runtime.zip", "component-ai-engine.zip"]
+            ? aiChanges ? ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip", "component-runtime.zip", "component-ai-engine.zip"]
+                        : ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip", "component-runtime.zip"]
             : ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip"];
         foreach (var name in changedPackages)
             File.Copy(Path.Combine(update, name), Path.Combine(delta, name));

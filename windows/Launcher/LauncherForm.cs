@@ -400,7 +400,9 @@ internal sealed partial class LauncherForm : Form
         });
     }
 
-    private string? AskForFirstProfile()
+    internal bool VerifyFirstProfileCancel() => AskForFirstProfile(probeCancel: true) is null;
+
+    private string? AskForFirstProfile(bool probeCancel = false)
     {
         using var dialog = new Form { Text = T("Локальный профиль", "Local profile"),
             ClientSize = new(420, 115), StartPosition = FormStartPosition.CenterParent,
@@ -416,6 +418,12 @@ internal sealed partial class LauncherForm : Form
         dialog.AcceptButton = confirm;
         dialog.CancelButton = cancel;
         dialog.ActiveControl = nickname;
+        if (probeCancel)
+            dialog.Shown += (_, _) => dialog.BeginInvoke((Action)(() =>
+            {
+                nickname.Text = "Ведьмак-42";
+                cancel.PerformClick();
+            }));
         return dialog.ShowDialog(this) == DialogResult.OK ? nickname.Text.Trim() : null;
     }
 
