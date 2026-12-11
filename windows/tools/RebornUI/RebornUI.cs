@@ -370,9 +370,12 @@ namespace RebornUI
                     if (popup == null || popup.IsPopupVisible()) return;
                     var control = (PopupControl)popupControlField.GetValue(popup);
                     if (control == null || control.CurrentPopupData != null) return;
-                    RectTransform parent = control.transform.parent as RectTransform;
-                    if (parent == null || parent.GetComponentInParent<Canvas>() == null)
+                    Canvas popupCanvas = control.GetComponentInParent<Canvas>();
+                    RectTransform parent = popupCanvas == null ? null : popupCanvas.rootCanvas.transform as RectTransform;
+                    if (parent == null || control.transform == parent)
                         throw new InvalidOperationException("The native popup Canvas is unavailable.");
+                    Transform popupBranch = control.transform;
+                    while (popupBranch.parent != parent) popupBranch = popupBranch.parent;
 
                     ownPopup = new PopupData { title = title, titleIsLocKey = false, messageIsLocKey = false };
                     ownPopup.ValidResults.Add(PopupData.EResult.Cancel);
@@ -383,7 +386,7 @@ namespace RebornUI
                         backdrop = new GameObject("RebornUI.StarterDeckScreen", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
                         RectTransform rect = (RectTransform)backdrop.transform;
                         rect.SetParent(parent, false);
-                        rect.SetSiblingIndex(control.transform.GetSiblingIndex());
+                        rect.SetSiblingIndex(popupBranch.GetSiblingIndex());
                         rect.anchorMin = Vector2.zero;
                         rect.anchorMax = Vector2.one;
                         rect.offsetMin = Vector2.zero;
