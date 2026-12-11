@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import tempfile
 import uuid
 import zipfile
@@ -233,16 +234,38 @@ class Storage:
             raise ValueError("В выбранном расположении нет поддерживаемых архивов macOS.")
         return count
 
-    def seed_downloads(self):
+    def seed_downloads(self, fetch, env):
         registry = self.dependencies()
         for name in ("MelonLoader.x64.zip", "wine-stable-11.0_1-macos-x64.tar.xz",
                      "dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz", "uv-aarch64-apple-darwin.tar.gz"):
             entry = registry[name]
             archive = self.archive_for(entry)
+            staging = self.path(f"Cache/Downloads/{name}")
+            mirror = self.mirror(entry)
+            if not archive.exists() and mirror:
+                archive.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+                try:
+                    fetch(mirror, entry["sha256"], archive, env)
+                except (ValueError, subprocess.SubprocessError):
+                    # The stock installer attempts the original pinned URL.
+                    pass
             if archive.is_file():
-                staging = self.path(f"Cache/Downloads/{name}")
                 self.verify(archive, entry["sha256"], entry["size_bytes"])
                 self.persist(archive, staging, entry["sha256"], entry["size_bytes"])
+
+    @staticmethod
+    def mirror(entry):
+        registry = REGISTRY.with_name("preservation-registry.json")
+        if not registry.is_file():
+            registry = REGISTRY.parent.parent / "dependencies" / "registry.json"
+        if registry.is_file():
+            for record in json.loads(registry.read_text())["components"]:
+                if (record["id"] == entry["id"] and record["sha256"] == entry["sha256"]
+                        and record["size_bytes"] == entry["size_bytes"] and record["status"] == "published_verified"):
+                    url = record.get("target_url")
+                    if url and url.startswith("https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-"):
+                        return url
+        return None
 
     def fetch(self, fallback, url, expected, target, env):
         entry = self.dependencies().get(target.name)
@@ -253,7 +276,17 @@ class Storage:
             raise ValueError(f"Inconsistent dependency pin: {target.name}")
         archive = self.archive_for(entry)
         archive.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fallback(url, expected, archive, env)
+        if not archive.exists():
+            if entry["id"] == "mac-template":
+                raise ValueError(f"Импортируйте локальный архив {entry['file']} (SHA-256 {expected}).")
+            mirror = self.mirror(entry)
+            if mirror:
+                try:
+                    fallback(mirror, expected, archive, env)
+                except (ValueError, subprocess.SubprocessError):
+                    fallback(url, expected, archive, env)
+            else:
+                fallback(url, expected, archive, env)
         self.verify(archive, expected, entry["size_bytes"])
         if target != archive:
             self.persist(archive, target, expected, entry["size_bytes"])

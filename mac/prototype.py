@@ -418,7 +418,19 @@ def prepare(root, archive, ready, storage=None):
     print("Preparing the upstream macOS runtime…", flush=True)
     if storage:
         storage.bind()
-        storage.seed_downloads()
+        storage.seed_downloads(fetch, env)
+        registry = Path(__file__).with_name("preservation-registry.json")
+        if registry.is_file():
+            from dependency_archive import fetch as fetch_preserved, registry as read_registry
+            wheel = next(item for item in read_registry(registry) if item["id"] == "websockets-mac")
+            saved = storage.archive_for(wheel)
+            if not saved.exists():
+                from urllib.request import build_opener
+                from dependency_archive import HTTPSOnly
+                fetch_preserved(wheel, saved, build_opener(HTTPSOnly()).open)
+            storage.verify(saved, wheel["sha256"], wheel["size_bytes"])
+            # Install the pinned wheel from local files, including on an offline Mac.
+            env |= {"UV_NO_INDEX": "1", "UV_FIND_LINKS": str(saved.parent)}
     prepare_log = storage.path("Logs/macOS/prepare.log") if storage else root / "prepare.log"
     with prepare_log.open("w") as log:
         print(f"Setup log: {log.name}", flush=True)

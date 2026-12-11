@@ -134,7 +134,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var profiles = button("Локальные профили…", #selector(manageProfiles))
     private lazy var export = button("Экспорт журналов…", #selector(exportLogs))
     private lazy var openRoot = button("Открыть папку игры", #selector(openGameFolder))
-    private lazy var dependencies = button("Импорт зависимостей…", #selector(importDependencies))
+    private lazy var dependencies = button("Хранилище…", #selector(showStorage))
     private lazy var update = button("Проверить обновления", #selector(checkUpdates))
     private lazy var rollback = button("Откатить версию", #selector(rollbackUpdate))
     private lazy var importLegacy = button("Перенос прежних профилей…", #selector(confirmMigration))
@@ -708,20 +708,54 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWorkspace.shared.open(root)
     }
 
-    @objc private func importDependencies() {
+    @objc private func showStorage() {
+        let menu = NSMenu()
+        let actions: [(String, Selector)] = [
+            ("Проверить комплектность", #selector(checkDependencies)),
+            ("Скачать недостающие файлы", #selector(downloadDependencies)),
+            ("Импортировать зависимости…", #selector(importDependencies)),
+            ("Экспортировать зависимости…", #selector(exportDependencies)),
+            ("Открыть папку зависимостей", #selector(openDependencies))
+        ]
+        for (title, action) in actions {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: dependencies.bounds.height), in: dependencies)
+    }
+
+    @objc private func checkDependencies() { dependencyAction("check") }
+    @objc private func downloadDependencies() { dependencyAction("download") }
+    @objc private func openDependencies() {
+        NSWorkspace.shared.open(root.appendingPathComponent("Dependencies"))
+    }
+
+    @objc private func importDependencies() { selectDependencyPath(exporting: false) }
+    @objc private func exportDependencies() { selectDependencyPath(exporting: true) }
+
+    private func selectDependencyPath(exporting: Bool) {
         let picker = NSOpenPanel()
-        picker.title = "Выберите архив зависимости или папку с архивами"
-        picker.canChooseFiles = true
+        picker.title = exporting ? "Выберите место для папки личного архива" : "Выберите файл или папку с архивами"
+        picker.canChooseFiles = !exporting
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = false
         picker.beginSheetModal(for: window) { [weak self] result in
-            guard let self, result == .OK, let url = picker.url else { return }
-            self.start("Проверка SHA-256 и импорт зависимостей…")
-            self.invoke("prototype.py", ["--root", self.root.path, "import-dependencies", url.path],
-                        showProgress: true) { code, output in
-                self.finish(code == 0 ? output.trimmingCharacters(in: .whitespacesAndNewlines) :
-                    self.errorText(output, fallback: "Не удалось импортировать зависимости."))
+            guard let self, result == .OK, var url = picker.url else { return }
+            if exporting && url.lastPathComponent != "GWENT Reborn Archive" {
+                url.appendPathComponent("GWENT Reborn Archive")
             }
+            self.dependencyAction(exporting ? "export" : "import", path: url.path)
+        }
+    }
+
+    private func dependencyAction(_ action: String, path: String? = nil) {
+        start("Проверка локальных архивов…")
+        let log = root.appendingPathComponent("Logs/macOS/dependencies.log")
+        var arguments = ["--registry", mac.appendingPathComponent("preservation-registry.json").path,
+                         "--platform", "macos", "--root", root.path, "--log", log.path, action]
+        if let path { arguments.append(path) }
+        invoke("dependency_archive.py", arguments, showProgress: true) { code, _ in
+            self.finish(code == 0 ? "Операция завершена. Отчёт в Logs/macOS/dependencies.log." :
+                "Есть недостающие или повреждённые файлы. См. Logs/macOS/dependencies.log.")
         }
     }
 
