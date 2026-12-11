@@ -1,0 +1,183 @@
+name: Publish and verify Windows First Login
+on:
+  push:
+    branches: [ops/publish-windows-first-login]
+    paths: ['.github/workflows/publish-windows-first-login.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: windows-first-login-publication
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.3.3-test.8
+      SHA: 02dbacce116de9f592cf90df78ded2862bfd6487
+      RUN: '48857757857'
+    steps:
+      - name: Require all CI checks for the exact release commit
+        run: |
+          set -euo pipefail
+          timeout 900s gh run watch "$RUN" --interval 20 --exit-status
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg sha "$SHA" '
+            .head_sha == $sha and .head_branch == "feat/windows-first-login"
+            and .path == ".github/workflows/reborn-windows-storage-b2.yml" and .conclusion == "success"' >/dev/null
+          gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" | jq -e '
+            (.jobs[0].steps | map(select(.conclusion == "success").name)) as $passed |
+            .total_count == 1 and ([
+              "Verify backup, transactional restore and safe cleanup in fixtures",
+              "Build Windows First Login with the exact test.7 baseline",
+              "Verify packaged first login and Local Casual and Practice",
+              "Validate signed Unity patch and offline runtime"] - $passed == [])' >/dev/null
+          candidate=$(gh api "repos/$GH_REPO/actions/runs/$RUN/artifacts" | jq -ec '
+            [.artifacts[] | select(.name == "GWENT-Reborn-First-Login-Windows-test.8" and (.expired|not))]
+            | select(length == 1) | .[0] | select(.digest | test("^sha256:[0-9a-f]{64}$"))')
+          artifact=$(jq -er .id <<< "$candidate")
+          outer=$(jq -er '.digest | ltrimstr("sha256:")' <<< "$candidate")
+          gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > win.zip
+          printf '%s  win.zip\n' "$outer" | sha256sum -c
+          unzip -q win.zip -d win
+          (cd win; tr -d '\r' < GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256 | sha256sum -c)
+          (cd win/update; tr -d '\r' < UPDATE-SHA256SUMS | sha256sum -c)
+      - name: Confirm updater files, version and protected runtime scope
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/v0.3.3-test.7/REBORN-STORAGE-UPDATE.json" -o base.json
+          printf '%s  base.json\n' d61d0b43331b6feb93b65ad3ee4916743e827e38bded73b1e1b6fc4f1f2fe357 | sha256sum -c
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json, os
+          folder = Path("win/update")
+          before = json.loads(Path("base.json").read_bytes())
+          after = json.loads((folder / "REBORN-STORAGE-UPDATE.json").read_bytes())
+          version = os.environ["TAG"][1:]
+          assert after["version"] == version
+          assert after["schema"] == before["schema"]
+          assert before["components"].keys() == after["components"].keys()
+          groups = {name for name, files in after["components"].items() if files != before["components"][name]}
+          assert groups == {"component-ai-engine.zip", "component-launcher.zip", "component-runtime.zip"}, groups
+          def runtime(manifest):
+              return {file["path"]: file["sha256"] for items in manifest["components"].values()
+                      for file in items if file["path"].startswith("runtime/")}
+          old, new = runtime(before), runtime(after)
+          assert old.keys() == new.keys()
+          assert {key for key, digest in new.items() if old[key] != digest} == {
+              "runtime/ai/dist/GwentAI.dll", "runtime/ai/dist/host/GwentAI.dll",
+              "runtime/ai/dist/host-core/GwentAI.dll", "runtime/ai/scripts/windows_session.py",
+          }
+          expected = set(after["components"]) | {
+              "GWENT-Reborn-Storage-Windows-x64.zip", "REBORN-STORAGE-UPDATE.json", "UPDATE-SHA256SUMS",
+          }
+          assert {file.name for file in folder.iterdir()} == expected
+          with ZipFile(folder / "GWENT-Reborn-Storage-Windows-x64.zip") as full:
+              assert full.read("REBORN-VERSION").decode().strip() == version
+              assert full.read("REBORN-STORAGE-LAYOUT").decode().strip() == "2"
+              assert full.read("SHA256SUMS").decode() == after["sums"]
+          with ZipFile("win/GWENT-Reborn-Storage-B2-Windows-x64.zip") as installer:
+              name = f"GWENT Reborn/Core/Windows/{version}/SHA256SUMS"
+              assert installer.read(name).decode() == after["sums"]
+          PY
+      - name: Publish the tested Windows assets as an immutable prerelease
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          gh release create "$TAG" --target "$SHA" --draft --prerelease --latest=false \
+            --title "GWENT Reborn Windows 0.3.3-test.8" \
+            --notes "Первый вход с локальным никнеймом внутри GWENT. Доставка через тестовые обновления из Windows 0.3.3-test.7. Существующие профили и полная тестовая коллекция сохранены. Выбор стартовой колоды представлен отдельным макетом. Проверенная сборка https://github.com/$GH_REPO/actions/runs/$RUN"
+          id=$(gh release view "$TAG" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+          assets=(win/update/*)
+          gh release upload "$TAG" "${assets[@]}"
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$TAG" --arg sha "$SHA" \
+            '.draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+          gh api "repos/$GH_REPO/releases/$id/assets" > uploaded.json
+          test "$(jq length uploaded.json)" = "${#assets[@]}"
+          for file in "${assets[@]}"; do
+            expected="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            jq -e --arg name "${file##*/}" --arg sha "$expected" '
+              any(.[]; .name == $name and .state == "uploaded" and .digest == $sha)' uploaded.json >/dev/null
+          done
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -e --arg tag "$TAG" '
+            .immutable and (.draft|not) and .prerelease and .tag_name == $tag' >/dev/null
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
+  windows-delivery:
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.404
+      - name: Update the original test.7 installation from the public feed
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'First Login live'
+          $outer = Join-Path $env:RUNNER_TEMP 'test7.zip'
+          gh api "repos/$env:GH_REPO/actions/artifacts/16535406852/zip" > $outer
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $outer).Hash -ne '4124ecafc241c7345601f017c4f73ab5feea7d1685c18a0f1d56c226e8e8f5c0') {
+            throw 'Test.7 CI artifact checksum failed.'
+          }
+          $artifacts = Join-Path $env:RUNNER_TEMP 'test7-assets'
+          Expand-Archive -LiteralPath $outer -DestinationPath $artifacts
+          Expand-Archive -LiteralPath (Join-Path $artifacts 'GWENT-Reborn-Storage-B2-Windows-x64.zip') -DestinationPath $base
+          $env:REBORN_PROBE_ROOT = Join-Path $base 'GWENT Reborn'
+          $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $probe = New-Item -ItemType Directory -Path (Join-Path $base 'Probe')
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+            <ItemGroup><Reference Include="Core"><HintPath>../GWENT Reborn/Core/Windows/0.3.3-test.7/Core.dll</HintPath></Reference></ItemGroup>
+          </Project>
+          '@ | Set-Content -LiteralPath (Join-Path $probe Probe.csproj)
+          @'
+          using Reborn;
+          using var time = new CancellationTokenSource(TimeSpan.FromMinutes(6));
+          var storage = new PortableStorage(Environment.GetEnvironmentVariable("REBORN_PROBE_ROOT")!);
+          storage.Initialize();
+          var files = new[] { "Original/Archives/input.fixture", "Dependencies/Archives/dependency.fixture", "Profiles/ServerData/progress.fixture",
+              "Profiles/History/first-login.fixture", "Game/Client/client.fixture", "Runtime/Windows/runtime.fixture", "Settings/settings.fixture" };
+          foreach (var file in files)
+          {
+              Directory.CreateDirectory(Path.GetDirectoryName(storage.PathFor(file))!);
+              File.WriteAllText(storage.PathFor(file), file);
+          }
+          var from = ReleaseVersion.Parse("0.3.3-test.7");
+          var to = ReleaseVersion.Parse("0.3.3-test.8");
+          if (await ReleaseUpdates.CheckAsync(from, false, time.Token, portable: true) is not null)
+              throw new Exception("Test release offered without opt-in");
+          var release = await ReleaseUpdates.CheckAsync(from, true, time.Token, portable: true);
+          if (release?.Tag != "v0.3.3-test.8") throw new Exception("Wrong release or platform");
+          var versions = new PortableVersions(storage);
+          await versions.InstallAsync(release, from, time.Token);
+          Check(to);
+          versions.Rollback(to);
+          Check(from);
+          await versions.InstallAsync(release, from, time.Token);
+          Check(to);
+          var packages = Directory.GetFiles(storage.PathFor("Updates/Packages"), "*.zip", SearchOption.AllDirectories)
+              .Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+          if (!packages.SetEquals(new[] { "component-launcher.zip", "component-runtime.zip", "component-ai-engine.zip" }))
+              throw new Exception("Unexpected updater downloads: " + string.Join(", ", packages));
+          Console.WriteLine("PASS: original Windows updater discovered and installed public test.8, rolled back and reapplied; fixture data preserved");
+          void Check(ReleaseVersion version)
+          {
+              versions.VerifyActive(storage.PathFor($"Core/Windows/{version}"), version);
+              if (files.Any(file => File.ReadAllText(storage.PathFor(file)) != file)) throw new Exception("Data changed");
+          }
+          '@ | Set-Content -LiteralPath (Join-Path $probe Probe.csproj)
+          dotnet run --project (Join-Path $probe Probe.csproj) -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Windows delivery probe failed.' }
