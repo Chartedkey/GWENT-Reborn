@@ -1,0 +1,233 @@
+name: Publish and verify Storage E
+on:
+  push:
+    branches: [ops/publish-storage-e]
+    paths: ['.github/workflows/publish-storage-e.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency: storage-e-publication
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 73cca0557dc1451fccfb6abe26c8d26f906514f8
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.404
+      - name: Verify the two approved builds and package checksums
+        run: |
+          set -euo pipefail
+          fetch() {
+            local platform=$1 run=$2 sha=$3 workflow=$4 branch=$5 artifact=$6 outer=$7 name=$8
+            gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg sha "$sha" --arg branch "$branch" --arg workflow "$workflow" '
+              .head_sha == $sha and .head_branch == $branch and .path == $workflow and .conclusion == "success"' >/dev/null
+            gh api "repos/$GH_REPO/actions/artifacts/$artifact" | jq -e --arg run "$run" --arg outer "sha256:$outer" --arg name "$name" '
+              .name == $name and (.workflow_run.id|tostring) == $run and .digest == $outer and (.expired|not)' >/dev/null
+            gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > "$platform.zip"
+            printf '%s  %s.zip\n' "$outer" "$platform" | sha256sum --check
+            unzip -q "$platform.zip" -d "$platform"
+          }
+          fetch win 48806026729 73cca0557dc1451fccfb6abe26c8d26f906514f8 .github/workflows/reborn-windows-storage-b2.yml feat/windows-storage-e 16534528727 b66494bfbc0f781b565ebcc45fd60bb80b9388d0f17e1383dcc1cb4f0fd4fd36 GWENT-Reborn-Storage-E-Windows-test.7
+          fetch mac 48806244919 b75e95bd82444ac0484dcdd25bc74992e36bc24f .github/workflows/reborn-mac-storage-c2.yml feat/mac-storage-e 16532249037 f0d3c019689303c4aa35d0ffa23a4b3e141cf7fe6670776ea3ecdf4daa9b2ff8 GWENT-Reborn-macOS-Storage-D-test.7
+          (cd win; tr -d '\r' < GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256 | sha256sum -c)
+          (cd win/update; tr -d '\r' < UPDATE-SHA256SUMS | sha256sum -c)
+          (cd mac; tr -d '\r' < SHA256SUMS | sha256sum -c)
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/v0.3.3-test.6/REBORN-STORAGE-UPDATE.json" -o base-win.json
+          printf '%s  base-win.json\n' b61043a30dbfca2288bde09399bad551356aebbb8792afe2a4b486380dfe3f95 | sha256sum -c
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/mac-v0.1.8-test.7/GWENT-Reborn-macOS-Storage-update.json" -o base-mac.json
+          printf '%s  base-mac.json\n' d6feda6a45fbcd7ce2b9935cc4ddf0fbc5abcc7bbf1e083cba6e19a654aa6917 | sha256sum -c
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          from zipfile import ZipFile
+          def digest(path):
+              with Path(path).open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+          def read(path):
+              return json.loads(Path(path).read_bytes())
+          old, new = read("base-win.json"), read("win/update/REBORN-STORAGE-UPDATE.json")
+          assert new["version"] == "0.3.3-test.7" and old["version"] == "0.3.3-test.6"
+          assert old["components"].keys() == new["components"].keys()
+          assert [n for n, value in new["components"].items() if old["components"][n] != value] == ["component-launcher.zip"]
+          with ZipFile("win/update/GWENT-Reborn-Storage-Windows-x64.zip") as full:
+              assert full.read("REBORN-VERSION").decode().strip() == new["version"]
+              assert full.read("REBORN-STORAGE-LAYOUT").decode().strip() == "2"
+              assert full.read("SHA256SUMS").decode() == new["sums"]
+          with ZipFile("win/GWENT-Reborn-Storage-B2-Windows-x64.zip") as installer:
+              assert installer.read("GWENT Reborn/Core/Windows/0.3.3-test.7/SHA256SUMS").decode() == new["sums"]
+          old, new = read("base-mac.json"), read("mac/GWENT-Reborn-macOS-Storage-update.json")
+          assert new["tag"] == "mac-v0.1.8-test.8" and new["platform"] == "macos-arm64"
+          assert new["layout"] == 1 and new["min_macos"] == "15.0"
+          assert new["runtime_sha256"] == old["runtime_sha256"]
+          mac = "mac/GWENT-Reborn-macOS-Storage-arm64"
+          assert digest(mac + ".zip") == new["full_sha256"]
+          assert digest(mac + "-app.zip") == new["component_sha256"]
+          with ZipFile(mac + ".zip") as full:
+              with full.open("GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/support/runtime.tar.xz") as stream:
+                  assert hashlib.file_digest(stream, "sha256").hexdigest() == new["runtime_sha256"]
+          print("Windows installer SHA-256", digest("win/GWENT-Reborn-Storage-B2-Windows-x64.zip"))
+          print("macOS installer SHA-256", new["full_sha256"])
+          PY
+      - name: Verify Casual and Practice hooks from the signed macOS candidate
+        run: |
+          set -euo pipefail
+          player='GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/session-assets/GwentAI.dll'
+          unzip -p mac/GWENT-Reborn-macOS-Storage-arm64.zip "$player" > mac/GwentAI.dll
+          DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+            dotnet run --project windows/tools/TestCasual/TestCasual.csproj -c Release -- "$PWD/mac/GwentAI.dll"
+      - name: Stage assets, inspect their digests and publish both immutable prereleases
+        run: |
+          set -euo pipefail
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          stage() {
+            local tag=$1 sha=$2 title=$3 run=$4
+            shift 4
+            gh release create "$tag" --target "$sha" --draft --prerelease --latest=false --title "$title" \
+              --notes "Storage E для пользовательской проверки. Включите тестовые обновления в установленном лаунчере. Резервное копирование, восстановление и обратимый карантин доступны в «Хранилище». Пользовательский тест остаётся отдельной проверкой. Инструкция https://github.com/$GH_REPO/blob/docs/storage-e/docs/STORAGE-E.md . Проверенная сборка https://github.com/$GH_REPO/actions/runs/$run"
+            local id expected
+            id=$(gh release view "$tag" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg sha "$sha" --arg tag "$tag" '.draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+            gh release upload "$tag" "$@"
+            gh api "repos/$GH_REPO/releases/$id/assets" > uploaded.json
+            test "$(jq length uploaded.json)" = "$#"
+            for file in "$@"; do
+              expected="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+              jq -e --arg name "${file##*/}" --arg sha "$expected" '
+                any(.[]; .name == $name and .state == "uploaded" and .digest == $sha)' uploaded.json >/dev/null
+            done
+          }
+          publish() {
+            local tag=$1 sha=$2
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+            gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg tag "$tag" --arg repo "$GH_REPO" '
+              .immutable and (.draft|not) and .prerelease and .tag_name == $tag and all(.assets[];
+              .state == "uploaded" and .browser_download_url == ("https://github.com/" + $repo + "/releases/download/" + $tag + "/" + .name))' >/dev/null
+            test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$sha"
+          }
+          stage v0.3.3-test.7 73cca0557dc1451fccfb6abe26c8d26f906514f8 "GWENT Reborn Windows 0.3.3-test.7" 48806026729 \
+            win/update/*
+          stage mac-v0.1.8-test.8 b75e95bd82444ac0484dcdd25bc74992e36bc24f "GWENT Reborn macOS 0.1.8-test.8" 48806244919 \
+            mac/GWENT-Reborn-macOS-Storage-*.zip mac/GWENT-Reborn-macOS-Storage-update.json mac/SHA256SUMS
+          publish v0.3.3-test.7 73cca0557dc1451fccfb6abe26c8d26f906514f8
+          publish mac-v0.1.8-test.8 b75e95bd82444ac0484dcdd25bc74992e36bc24f
+  windows-delivery:
+    needs: publish
+    runs-on: windows-2025
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.404
+      - name: Update the original test.6 installation from the public feed
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'Storage E live'
+          gh release download v0.3.3-test.6 --pattern GWENT-Reborn-Storage-B2-Windows-x64.zip --dir $base
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline download failed' }
+          $zip = Join-Path $base 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne '06e8de244ae22401ca2d658c5df7d1cd8c2a32b8c5e330c3e6c77931f8242066') { throw 'Baseline hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $base
+          $env:REBORN_PROBE_ROOT = Join-Path $base 'GWENT Reborn'
+          $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $probe = New-Item -ItemType Directory -Path (Join-Path $base 'Probe')
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+            <ItemGroup><Reference Include="Core"><HintPath>../GWENT Reborn/Core/Windows/0.3.3-test.6/Core.dll</HintPath></Reference></ItemGroup>
+          </Project>
+          '@ | Set-Content -LiteralPath (Join-Path $probe Probe.csproj)
+          @'
+          using Reborn;
+          using var time = new CancellationTokenSource(TimeSpan.FromMinutes(6));
+          var root = Environment.GetEnvironmentVariable("REBORN_PROBE_ROOT")!;
+          var storage = new PortableStorage(root);
+          storage.Initialize();
+          var files = new[] { "Original/Archives/input.fixture", "Dependencies/Archives/dependency.fixture", "Profiles/ServerData/progress.fixture", "Runtime/Windows/runtime.fixture", "Settings/settings.fixture" };
+          foreach (var file in files)
+          {
+              Directory.CreateDirectory(Path.GetDirectoryName(storage.PathFor(file))!);
+              File.WriteAllText(storage.PathFor(file), file);
+          }
+          var from = ReleaseVersion.Parse("0.3.3-test.6");
+          var to = ReleaseVersion.Parse("0.3.3-test.7");
+          if (await ReleaseUpdates.CheckAsync(from, false, time.Token, portable: true) is not null)
+              throw new Exception("Test release offered without opt-in");
+          var release = await ReleaseUpdates.CheckAsync(from, true, time.Token, portable: true);
+          if (release?.Tag != "v0.3.3-test.7") throw new Exception("Wrong release or platform");
+          var versions = new PortableVersions(storage);
+          await versions.InstallAsync(release, from, time.Token);
+          Check(to);
+          versions.Rollback(to);
+          Check(from);
+          await versions.InstallAsync(release, from, time.Token);
+          Check(to);
+          if (Directory.GetFiles(storage.PathFor("Updates/Packages"), "*", SearchOption.AllDirectories)
+              .Any(path => path.EndsWith("GWENT-Reborn-Storage-Windows-x64.zip", StringComparison.OrdinalIgnoreCase)))
+              throw new Exception("Full update downloaded when only the launcher changed");
+          Console.WriteLine("PASS: original Windows updater discovered and installed public test.7, rolled back and reapplied; fixture data preserved");
+          void Check(ReleaseVersion version)
+          {
+              versions.VerifyActive(storage.PathFor($"Core/Windows/{version}"), version);
+              if (files.Any(file => File.ReadAllText(storage.PathFor(file)) != file)) throw new Exception("Data changed");
+          }
+          '@ | Set-Content -LiteralPath (Join-Path $probe Program.cs)
+          dotnet run --project (Join-Path $probe Probe.csproj) -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Windows delivery probe failed' }
+  mac-delivery:
+    needs: publish
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Update the original accepted installation from the public feed
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          base=https://github.com/${{ github.repository }}/releases/download/mac-v0.1.8-test.7
+          full=GWENT-Reborn-macOS-Storage-arm64.zip
+          curl -fsSL --retry 3 "$base/$full" -o "$full"
+          printf '%s  %s\n' 3efdd6fce2dbda774ad4ddf38f20cd26f19bbd3ce574897c5db97c9dd6d970a5 "$full" | shasum -a 256 -c
+          ditto -x -k "$full" .
+          root="$PWD/GWENT Reborn"
+          app="$root/GWENT Reborn.app"
+          resources="$app/Contents/Resources"
+          codesign --verify --deep --strict "$app"
+          "$resources/python/bin/python3" -E -s -B "$resources/mac/prototype.py" --portable --root "$root" init
+          for folder in Original Dependencies Profiles Settings Runtime Game; do
+            printf '%s\n' "$folder" > "$root/$folder/c2-live-preservation.txt"
+          done
+          tag() { /usr/libexec/PlistBuddy -c 'Print :RebornReleaseTag' "$app/Contents/Info.plist"; }
+          update() {
+            local current
+            current=$(tag)
+            "$resources/python/bin/python3" -E -s -B "$resources/mac/app/portable_updates.py" --root "$root" --tag "$current" "$@"
+          }
+          test "$(tag)" = mac-v0.1.8-test.7
+          update check | grep -Fx 'REBORN_UPDATE='
+          update --test-builds check | grep -Fx 'REBORN_UPDATE=mac-v0.1.8-test.8'
+          update --test-builds install mac-v0.1.8-test.8
+          test "$(tag)" = mac-v0.1.8-test.8
+          codesign --verify --deep --strict "$app"
+          update rollback
+          test "$(tag)" = mac-v0.1.8-test.7
+          codesign --verify --deep --strict "$app"
+          update --test-builds install mac-v0.1.8-test.8
+          test "$(tag)" = mac-v0.1.8-test.8
+          codesign --verify --deep --strict "$app"
+          for folder in Original Dependencies Profiles Settings Runtime Game; do
+            grep -Fx "$folder" "$root/$folder/c2-live-preservation.txt"
+          done
+          test "$(find "$root/Updates/Packages" -name '*arm64-app.zip' | wc -l | tr -d ' ')" = 1
+          test "$(find "$root/Updates/Packages" -name '*Storage-arm64.zip' | wc -l | tr -d ' ')" = 0
+          echo 'PASS: original macOS updater discovered immutable test.8, installed component, rolled back and reapplied; signature and fixture data preserved'
