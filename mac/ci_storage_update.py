@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-source, target = map(lambda value: Path(value).resolve(), sys.argv[1:])
+source, target = map(lambda value: Path(value).resolve(), sys.argv[1:3])
 resources = source / "install/GWENT Reborn/GWENT Reborn.app/Contents/Resources"
 sys.path[:0] = [str(resources / "mac"), str(resources / "mac/app")]
 import portable
@@ -16,7 +16,7 @@ import updates as legacy
 
 
 def main():
-    before, after = "mac-v0.1.8-test.5", "mac-v0.1.8-test.6"
+    before, after = sys.argv[3:] or ("mac-v0.1.8-test.5", "mac-v0.1.8-test.6")
     assets = []
     for name in (update.MANIFEST, update.COMPONENT, update.FULL):
         asset = target / name
