@@ -1,0 +1,43 @@
+"""Require a selected or explicitly requested profile in the pinned Windows session."""
+import argparse
+from pathlib import Path
+
+
+def configure(source):
+    def replace(old, new):
+        nonlocal source
+        if source.count(old) != 1:
+            raise ValueError("Unexpected Windows session while configuring local profiles.")
+        source = source.replace(old, new)
+
+    replace('''        profiles = runpy.run_path(os.environ["REBORN_PROFILE_MODULE"])
+        profile = profiles["session_profile"](Path(os.environ.get("REBORN_PROFILES", paths.RUNTIME)), ls.request, ls.default_username,
+                                               os.environ.get("REBORN_CREATE_PROFILE"))
+        if "REBORN_CREATE_PROFILE" in os.environ:
+            return''', '''        profiles = runpy.run_path(os.environ["REBORN_PROFILE_MODULE"])
+        profile_root = Path(os.environ.get("REBORN_PROFILES", paths.RUNTIME))
+        create_profile = os.environ.get("REBORN_CREATE_PROFILE")
+        if create_profile is None and not profiles["users"](profile_root):
+            raise ValueError("Create a local profile in the launcher before starting the game.")
+        profile = profiles["session_profile"](profile_root, ls.request, ls.default_username, create_profile)
+        if create_profile is not None:
+            return''')
+    replace('        start(name, [sys.executable, str(paths.SERVER / "deploy" / f"{name}.py")], env)',
+            '''        log = "server-registration" if name == "server" and "REBORN_CREATE_PROFILE" in env else name
+        start(log, [sys.executable, "-X", "utf8", str(paths.SERVER / "deploy" / f"{name}.py")], env)''')
+    replace('[sys.executable, str(paths.SERVER / "commservice.py"), "--standalone"]',
+            '[sys.executable, "-X", "utf8", str(paths.SERVER / "commservice.py"), "--standalone"]')
+    return source
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("session", type=Path)
+    path = parser.parse_args().session
+    patched = configure(path.read_text(encoding="utf-8"))
+    compile(patched, str(path), "exec")
+    path.write_text(patched, encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    main()

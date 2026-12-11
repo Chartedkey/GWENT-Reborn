@@ -66,7 +66,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
 
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
         CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock,
-        PracticePace pace = PracticePace.Original, bool russian = true)
+        PracticePace pace = PracticePace.Original)
     {
         var arguments = SessionArguments(windowed, searchWorkers);
         using var operation = Lock();
@@ -108,7 +108,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         var definitions = Path.Combine(Client, CardLocalization.RelativePath);
         CardLocalization.VerifyMechanics(definitions);
         localization.Apply(textOptions);
-        try { await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package), russian: russian); }
+        try { await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package)); }
         finally { localization.Recover(); }
         return ProfileMatchReports().Count(path => !previous.Contains(path));
     }
@@ -570,7 +570,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
 
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
         SearchSpeed speed = SearchSpeed.Stock, PracticePace pace = PracticePace.Original,
-        string? profileModule = null, string? createProfile = null, bool russian = true)
+        string? profileModule = null, string? createProfile = null)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
@@ -578,7 +578,6 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         info.Environment.Remove("REBORN_FIRST_LOGIN_FILE");
         info.Environment.Remove("REBORN_FIRST_LOGIN_DIAGNOSTICS");
         info.Environment.Remove("REBORN_FIRST_LOGIN_ROOT");
-        info.Environment["REBORN_FIRST_LOGIN_LANGUAGE"] = russian ? "ru" : "en";
         info.Environment.Remove("REBORN_PROFILE_MODULE");
         info.Environment.Remove("REBORN_CLIENT_DIR");
         if (storage is { } portable)
@@ -613,16 +612,14 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         if (process.ExitCode != 0)
         {
             if (createProfile is not null)
-                throw new IOException((await stderr).Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                    .LastOrDefault()?.Trim() ?? "Local profile creation failed.");
+                throw new IOException(((await stderr).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .LastOrDefault()?.Trim() ?? "Local profile creation failed.") + " (server-registration.log)");
             throw new IOException(DiagnoseRuntime(await stdout + "\n" + await stderr));
         }
     }
 
     internal static string DiagnoseRuntime(string transcript)
     {
-        if (transcript.Contains("first-login-diagnostics.log", StringComparison.Ordinal))
-            return "Не удалось открыть окно первого входа. Диагностика сохранена в Logs/Windows/logs/first-login-diagnostics.log.";
         if (transcript.Contains("port",StringComparison.OrdinalIgnoreCase) &&
             (transcript.Contains("in use",StringComparison.OrdinalIgnoreCase) ||
              transcript.Contains("busy",StringComparison.OrdinalIgnoreCase)))

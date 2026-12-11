@@ -365,18 +365,58 @@ internal sealed partial class LauncherForm : Form
         });
     }
 
-    private void Play()
+    private async void Play()
     {
         if (busy || !packageVerified || offline.LaunchBlocker() is not null) return;
+        var catalog = await ReadProfileCatalogAsync();
+        if (catalog is null || IsDisposed) return;
+
+        string? username = null;
+        if (catalog.Profiles.Length == 0)
+        {
+            username = AskForFirstProfile();
+            if (username is null) return;
+        }
+        else if (catalog.ActiveId is null)
+        {
+            ShowProfiles(catalog);
+            return;
+        }
+
         var session = new CancellationTokenSource();
         activeSession = session;
         Perform(() =>
         {
+            if (username is not null)
+            {
+                using var registration = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+                registration.CancelAfter(TimeSpan.FromMinutes(2));
+                offline.CreateProfileAsync(AppContext.BaseDirectory, username, registration.Token).GetAwaiter().GetResult();
+            }
             var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
                 preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed,
-                preferences.Pace, preferences.Russian).GetAwaiter().GetResult();
+                preferences.Pace).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
+    }
+
+    private string? AskForFirstProfile()
+    {
+        using var dialog = new Form { Text = T("Локальный профиль", "Local profile"),
+            ClientSize = new(420, 115), StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        var nickname = new TextBox { Left = 12, Top = 32, Width = 395, MaxLength = 40 };
+        var confirm = new Button { Left = 12, Top = 67, AutoSize = true, Enabled = false,
+            Text = T("Создать профиль", "Create profile"), DialogResult = DialogResult.OK };
+        var cancel = new Button { Left = 174, Top = 67, AutoSize = true,
+            Text = T("Отмена", "Cancel"), DialogResult = DialogResult.Cancel };
+        nickname.TextChanged += (_, _) => confirm.Enabled = !string.IsNullOrWhiteSpace(nickname.Text);
+        dialog.Controls.AddRange([new Label { Left = 12, Top = 12, AutoSize = true,
+            Text = T("Игровой никнейм", "In-game nickname") }, nickname, confirm, cancel]);
+        dialog.AcceptButton = confirm;
+        dialog.CancelButton = cancel;
+        dialog.ActiveControl = nickname;
+        return dialog.ShowDialog(this) == DialogResult.OK ? nickname.Text.Trim() : null;
     }
 
     private int ResolveSearchWorkers()
@@ -696,19 +736,24 @@ internal sealed partial class LauncherForm : Form
     private async void ManageProfiles()
     {
         if (busy || !packageVerified || offline.LaunchBlocker() is not null) return;
+        var catalog = await ReadProfileCatalogAsync();
+        if (catalog is not null && !IsDisposed) ShowProfiles(catalog);
+    }
+
+    private async Task<OfflineRuntime.ProfileCatalog?> ReadProfileCatalogAsync()
+    {
         busy = true;
         table.Enabled = false;
-        OfflineRuntime.ProfileCatalog catalog;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            catalog = await offline.ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
+            return await offline.ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
         }
         catch (Exception error)
         {
             Log(error);
             MessageBox.Show(this, error.Message, T("Локальные профили", "Local profiles"));
-            return;
+            return null;
         }
         finally
         {
@@ -716,7 +761,10 @@ internal sealed partial class LauncherForm : Form
             table.Enabled = true;
             RefreshPlay();
         }
+    }
 
+    private void ShowProfiles(OfflineRuntime.ProfileCatalog catalog)
+    {
         using var dialog = new Form { Text = T("Локальные профили", "Local profiles"),
             ClientSize = new(420, 212), StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };

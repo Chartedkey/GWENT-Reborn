@@ -76,21 +76,6 @@ internal static class ClockPatch
         return output.ToArray();
     }
 
-    internal static byte[] AddFirstLogin(byte[] input)
-    {
-        using var source = new MemoryStream(input, writable: false);
-        using var resolver = new EnumConstantResolver();
-        using var assembly = AssemblyDefinition.ReadAssembly(source, new ReaderParameters
-        {
-            InMemory = true,
-            AssemblyResolver = resolver
-        });
-        FirstLoginPatch.Inject(assembly.MainModule);
-        using var output = new MemoryStream();
-        assembly.Write(output);
-        return output.ToArray();
-    }
-
     // Cecil re-encodes metadata constants when it writes. These three external
     // enums are all Int32 in the pinned mod's constant table. Resolve just their
     // storage type in memory so CI can patch the mod without the client.

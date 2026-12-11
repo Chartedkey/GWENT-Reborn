@@ -5,7 +5,7 @@ internal static class CasualPatch
 {
     internal static void Apply(ModuleDefinition module)
     {
-        var hooks = AddHooks(module, nameof(LocalCasual));
+        var hooks = AddHooks(module);
         var practice = module.GetType("GwentAI.Practice.PracticeAI");
         var install = practice.Methods.Single(method => method.Name == "Install");
         var first = install.Body.Instructions[0];
@@ -54,10 +54,10 @@ internal static class CasualPatch
 
     // Only the reflection hooks are transplanted. Rebind the template's BCL
     // references to the original mod's CLR 2.0 assemblies.
-    internal static TypeDefinition AddHooks(ModuleDefinition module, string templateName)
+    private static TypeDefinition AddHooks(ModuleDefinition module)
     {
         using var template = ModuleDefinition.ReadModule(typeof(CasualPatch).Assembly.Location);
-        var source = template.GetType(templateName);
+        var source = template.GetType(nameof(LocalCasual));
         var hooks = new TypeDefinition("GwentAI.Practice", source.Name, source.Attributes, module.TypeSystem.Object);
         module.Types.Add(hooks);
         foreach (var field in source.Fields)
@@ -121,17 +121,15 @@ internal static class CasualPatch
             }
             if (type is GenericParameter) return type;
             if (type.Namespace != "System" && !type.Namespace.StartsWith("System.", StringComparison.Ordinal))
-                throw new InvalidDataException($"Unexpected local hook type: {type.FullName}");
+                throw new InvalidDataException($"Unexpected local Casual type: {type.FullName}");
             return type.MetadataType switch
             {
                 MetadataType.Void => module.TypeSystem.Void,
                 MetadataType.Object => module.TypeSystem.Object,
                 MetadataType.String => module.TypeSystem.String,
                 MetadataType.Boolean => module.TypeSystem.Boolean,
-                MetadataType.Char => module.TypeSystem.Char,
                 MetadataType.Int32 => module.TypeSystem.Int32,
                 MetadataType.Single => module.TypeSystem.Single,
-                MetadataType.Double => module.TypeSystem.Double,
                 _ => new TypeReference(type.Namespace, type.Name, module, module.TypeSystem.CoreLibrary, type.IsValueType)
             };
         }

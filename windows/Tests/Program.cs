@@ -3,9 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
-if (args is ["--first-login-update", var installedTest8, var candidateFirstLogin])
+if (args is ["--profile-recovery-update", var installedTest9, var candidateRecovery])
 {
-    await MelonIntegrityTests.VerifyUpdate(installedTest8, candidateFirstLogin, "0.3.3-test.8", "0.3.3-test.9",
+    await MelonIntegrityTests.VerifyUpdate(installedTest9, candidateRecovery, "0.3.3-test.9", "0.3.3-test.10",
         runtimeChanges: true);
     return;
 }
