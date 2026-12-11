@@ -1,5 +1,7 @@
 """Exercise both runtime paths with real Wine, TLS and SCM; the client is a fixture."""
 import os
+import json
+import sqlite3
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +11,39 @@ import ci_dxmt_runtime as ci
 import graphics
 import portable
 import prototype
+
+
+def test_profile_creation(storage):
+    # Exercise the launcher runtime's actual temporary session overlay and
+    # native Python backend. Profile creation exits before starting Wine.
+    from importlib.util import module_from_spec, spec_from_file_location
+    spec = spec_from_file_location("packaged_local_profiles", os.environ["REBORN_CI_PROFILE_MODULE"])
+    profiles = module_from_spec(spec)
+    spec.loader.exec_module(profiles)
+    prototype.local_profiles = profiles
+    directory = storage.path("Profiles")
+    templates = directory / "ServerData/Data_definitions/Templates.xml"
+    templates.write_text('<Template Type="CardTemplate" Id="900001" Availability="1">'
+                         '<Rarity>1</Rarity><Kind>1</Kind></Template>', encoding="utf-8")
+    assert profiles.catalog(directory) == {"profiles": [], "active_id": None}
+
+    def create(name):
+        prototype.session(storage.work, False, 0, "profile-create", create_profile=name, storage=storage)
+        uid = profiles.catalog(directory)["active_id"]
+        assert uid > 0 and profiles.cached(directory)["username"] == name
+        return uid
+
+    first = create("Ведьмак-42")
+    second = create("New Rival")
+    assert first != second
+    assert {row["id"] for row in profiles.users(directory)} == {first, second}
+    database = directory / "ServerData/gwent.db"
+    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
+        data = json.loads(db.execute("SELECT data FROM users WHERE id=?", (first,)).fetchone()[0])
+    assert len(data["cards"]) == 6 and data["decks"] and data["currencies"]
+    profiles.select(directory, first)
+    assert profiles.catalog(directory)["active_id"] == first
+    print("PASS: launcher registration through actual local TLS backend, EN/RU names, stable IDs, full fixture collection and selection")
 
 
 def main():
@@ -23,6 +58,8 @@ def main():
         env = prototype.storage_env(storage)
         ai = ci.install_fixture(storage.work, support, uv, env, storage)
         ci.test_session(ai, graphics, env, "dxvk", smoke=True, storage=storage)
+        if os.environ.get("REBORN_CI_PROFILE_MODULE"):
+            test_profile_creation(storage)
         ci.test_session(ai, graphics, env, "dxvk", storage=storage)
         dxvk = storage.path("Runtime/macOS/Prefixes/DXVK")
         dxmt = storage.path("Runtime/macOS/Prefixes/DXMT")

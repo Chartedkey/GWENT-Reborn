@@ -192,9 +192,12 @@ def configure_profiles(text, storage=None):
     text = overlay.replace_once(text, "            profile = session_profile(RUNTIME, args.username)", f'''
             import runpy
             profiles = runpy.run_path({str(Path(local_profiles.__file__).resolve())!r})
-            profile = profiles["session_profile"]({profile_root}, request, default_username,
-                                                   os.environ.get("REBORN_CREATE_PROFILE"))
-            if "REBORN_CREATE_PROFILE" in os.environ:
+            profile_root = {profile_root}
+            create_profile = os.environ.get("REBORN_CREATE_PROFILE")
+            if create_profile is None and not profiles["users"](profile_root):
+                raise ValueError("Сначала создайте локальный профиль в лаунчере.")
+            profile = profiles["session_profile"](profile_root, request, default_username, create_profile)
+            if create_profile is not None:
                 return'''.lstrip("\n"))
     text = overlay.replace_once(text, "        session.game_environment(args, env)", f'''
         session.game_environment(args, env)
@@ -474,7 +477,9 @@ def main():
     commands.add_parser("export").add_argument("output", type=Path)
     profile_tools = commands.add_parser("profiles")
     profile_tools.add_argument("--select", type=int)
-    commands.add_parser("profile-create").add_argument("username")
+    new_profile = commands.add_parser("profile-create")
+    new_profile.add_argument("--first", action="store_true")
+    new_profile.add_argument("username")
     commands.add_parser("discover").add_argument("folder", type=Path)
     play = commands.add_parser("play")
     play.add_argument("--difficulty", choices=("easy", "normal", "hard", "impossible"), default="hard")
@@ -543,8 +548,16 @@ def main():
                 require_ready(root, ready, boundary)
                 renderer = args.renderer if args.action == "play" else "dxvk"
                 if args.action == "profile-create":
+                    if args.first and local_profiles.users(runtime):
+                        raise ValueError("Локальный профиль уже существует. Нажмите «Играть» снова.")
                     session(root, False, 0, "profile-create", create_profile=args.username, storage=storage)
                     return
+                if args.action == "play":
+                    catalog = local_profiles.catalog(runtime)
+                    if not catalog["profiles"]:
+                        raise ValueError("Сначала создайте локальный профиль в лаунчере.")
+                    if catalog["active_id"] is None:
+                        raise ValueError("Сначала выберите локальный профиль в лаунчере.")
                 session(root, True, 1, "check", renderer=renderer, storage=storage)
                 if args.action == "play":
                     before = reports(root, storage)

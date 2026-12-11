@@ -111,6 +111,13 @@ private struct LocalProfile: Decodable {
 private struct LocalProfiles: Decodable {
     let profiles: [LocalProfile]
     let activeId: Int64?
+
+    enum PlayAction { case create, select, launch }
+
+    var playAction: PlayAction {
+        if profiles.isEmpty { return .create }
+        return profiles.contains { $0.id == activeId } ? .launch : .select
+    }
 }
 
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -439,7 +446,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func runGame() {
-        guard !busy else { return }
+        guard ready && !busy else { return }
+        readProfiles { catalog in
+            switch catalog.playAction {
+            case .create: self.newProfile(startGame: true, first: true)
+            case .select: self.showProfiles(catalog, startGame: true)
+            case .launch: self.launchGame()
+            }
+        }
+    }
+
+    private func launchGame() {
         window.makeFirstResponder(nil)
         rememberOptions()
         let tier = difficulty.indexOfSelectedItem
@@ -466,6 +483,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func manageProfiles() {
         guard ready && !busy else { return }
+        readProfiles { self.showProfiles($0) }
+    }
+
+    private func readProfiles(_ completed: @escaping (LocalProfiles) -> Void) {
         start("Загрузка локальных профилей…")
         invoke("prototype.py", ["--root", root.path, "profiles"], showProgress: true) { code, output in
             let decoder = JSONDecoder()
@@ -475,55 +496,66 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.finish(self.errorText(output, fallback: "Не удалось загрузить локальные профили."))
                 return
             }
-            let alert = NSAlert()
-            alert.messageText = "Локальные профили"
-            let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 28), pullsDown: false)
-            picker.addItems(withTitles: catalog.profiles.map { $0.username })
-            if let active = catalog.profiles.firstIndex(where: { $0.id == catalog.activeId }) {
-                picker.selectItem(at: active)
-            }
-            alert.accessoryView = picker
-            let select = alert.addButton(withTitle: "Выбрать")
-            select.isEnabled = !catalog.profiles.isEmpty
-            alert.addButton(withTitle: "Новый профиль…")
-            alert.addButton(withTitle: "Отмена")
-            alert.beginSheetModal(for: self.window) { response in
-                if response == .alertFirstButtonReturn && picker.indexOfSelectedItem >= 0 {
-                    let profile = catalog.profiles[picker.indexOfSelectedItem]
-                    self.invoke("prototype.py", ["--root", self.root.path, "profiles", "--select", String(profile.id)],
-                                showProgress: true) { result, details in
+            completed(catalog)
+        }
+    }
+
+    private func showProfiles(_ catalog: LocalProfiles, startGame: Bool = false) {
+        let alert = NSAlert()
+        alert.messageText = "Локальные профили"
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 28), pullsDown: false)
+        picker.addItems(withTitles: catalog.profiles.map { $0.username })
+        if let active = catalog.profiles.firstIndex(where: { $0.id == catalog.activeId }) {
+            picker.selectItem(at: active)
+        }
+        alert.accessoryView = picker
+        let select = alert.addButton(withTitle: "Выбрать")
+        select.isEnabled = !catalog.profiles.isEmpty
+        alert.addButton(withTitle: "Новый профиль…")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn && picker.indexOfSelectedItem >= 0 {
+                let profile = catalog.profiles[picker.indexOfSelectedItem]
+                self.invoke("prototype.py", ["--root", self.root.path, "profiles", "--select", String(profile.id)],
+                            showProgress: true) { result, details in
+                    if result == 0 && startGame { self.launchGame() }
+                    else {
                         self.finish(result == 0 ? "Выбран профиль \(profile.username)." :
                                     self.errorText(details, fallback: "Не удалось выбрать профиль."))
                     }
-                } else if response == .alertSecondButtonReturn {
-                    self.newProfile()
-                } else {
-                    self.finish("Окружение готово.")
                 }
+            } else if response == .alertSecondButtonReturn {
+                self.newProfile(startGame: startGame)
+            } else {
+                self.finish("Окружение готово.")
             }
         }
     }
 
-    private func newProfile() {
+    private func newProfile(startGame: Bool = false, first: Bool = false) {
         let alert = NSAlert()
-        alert.messageText = "Имя нового профиля"
+        alert.messageText = "Введите игровой никнейм"
         let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         alert.accessoryView = name
         alert.window.initialFirstResponder = name
-        alert.addButton(withTitle: "Создать")
-        alert.addButton(withTitle: "Отмена")
+        alert.addButton(withTitle: "Создать профиль")
+        alert.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { response in
             guard response == .alertFirstButtonReturn else { self.finish("Окружение готово."); return }
             let username = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !username.isEmpty && username.count <= 40 else {
-                self.finish("Введите имя профиля от 1 до 40 символов.")
+            guard !username.isEmpty && username.unicodeScalars.count <= 40 &&
+                !username.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else {
+                self.finish("Введите имя профиля от 1 до 40 символов без управляющих знаков.")
                 return
             }
             self.start("Создание локального профиля…")
-            self.invoke("prototype.py", ["--root", self.root.path, "profile-create", "--", username],
-                        showProgress: true) { result, details in
-                self.finish(result == 0 ? "Создан профиль \(username)." :
-                            self.errorText(details, fallback: "Не удалось создать профиль."))
+            let args = ["--root", self.root.path, "profile-create"] + (first ? ["--first"] : []) + ["--", username]
+            self.invoke("prototype.py", args, showProgress: true) { result, details in
+                if result == 0 && startGame { self.launchGame() }
+                else {
+                    self.finish(result == 0 ? "Создан профиль \(username)." :
+                                self.errorText(details, fallback: "Не удалось создать профиль."))
+                }
                 if details.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
             }
         }
@@ -890,6 +922,15 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
                                primaryTop: 900) == "-1600,-900,0,0,0,0,90,0"
     else { exit(1) }
     print("PASS: macOS preferences, automatic workers, Retina sizing and native work area")
+} else if CommandLine.arguments.contains("--reborn-ci-profiles") {
+    let first = LocalProfile(id: 17, username: "Ведьмак")
+    let other = LocalProfile(id: 29, username: "Rival")
+    guard LocalProfiles(profiles: [], activeId: nil).playAction == .create,
+          LocalProfiles(profiles: [first], activeId: 17).playAction == .launch,
+          LocalProfiles(profiles: [first, other], activeId: nil).playAction == .select,
+          LocalProfiles(profiles: [first, other], activeId: 42).playAction == .select
+    else { exit(1) }
+    print("PASS: launcher chooses creation, selection or launch from the profile catalog")
 } else if CommandLine.arguments.contains("--reborn-ci-smoke") {
     // Foundation and the bundle are exercised without an interactive WindowServer.
     print(Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String ?? "")
