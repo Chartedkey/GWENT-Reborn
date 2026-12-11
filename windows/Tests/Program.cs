@@ -3,6 +3,11 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--reborn-ui-shop-update", var installedTest12, var shopCandidate])
+{
+    await MelonIntegrityTests.VerifyUpdate(installedTest12, shopCandidate, "0.3.3-test.12", "0.3.3-test.13");
+    return;
+}
 if (args is ["--reborn-ui-update", var installedTest11, var candidateUi])
 {
     await MelonIntegrityTests.VerifyUpdate(installedTest11, candidateUi, "0.3.3-test.11", "0.3.3-test.12");
@@ -98,6 +103,7 @@ Directory.CreateDirectory(root);
 try
 {
     RebornUiTests.Verify(root);
+    ShopPlacementTests.Verify();
     var melon = new PortableStorage(Path.Combine(root, "melon-integrity"));
     var fixtureManifest = Path.Combine(root, "melon-package-manifest");
     File.WriteAllText(fixtureManifest, "test.4 package manifest");
