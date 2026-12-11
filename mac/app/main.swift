@@ -120,6 +120,21 @@ private struct LocalProfiles: Decodable {
     }
 }
 
+private enum ProfileReply: Equatable {
+    case cancelled, invalid, confirmed(String)
+
+    init(_ response: NSApplication.ModalResponse, text: String) {
+        guard response == .alertFirstButtonReturn else { self = .cancelled; return }
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty || name.unicodeScalars.count > 40 ||
+            name.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) {
+            self = .invalid
+        } else {
+            self = .confirmed(name)
+        }
+    }
+}
+
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 550, height: 565),
@@ -541,12 +556,16 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: "Создать профиль")
         alert.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { response in
-            guard response == .alertFirstButtonReturn else { self.finish("Окружение готово."); return }
-            let username = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !username.isEmpty && username.unicodeScalars.count <= 40 &&
-                !username.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else {
+            let username: String
+            switch ProfileReply(response, text: name.stringValue) {
+            case .cancelled:
+                self.finish("Окружение готово.")
+                return
+            case .invalid:
                 self.finish("Введите имя профиля от 1 до 40 символов без управляющих знаков.")
                 return
+            case .confirmed(let value):
+                username = value
             }
             self.start("Создание локального профиля…")
             let args = ["--root", self.root.path, "profile-create"] + (first ? ["--first"] : []) + ["--", username]
@@ -928,9 +947,13 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     guard LocalProfiles(profiles: [], activeId: nil).playAction == .create,
           LocalProfiles(profiles: [first], activeId: 17).playAction == .launch,
           LocalProfiles(profiles: [first, other], activeId: nil).playAction == .select,
-          LocalProfiles(profiles: [first, other], activeId: 42).playAction == .select
+          LocalProfiles(profiles: [first, other], activeId: 42).playAction == .select,
+          ProfileReply(.alertSecondButtonReturn, text: "Ведьмак") == .cancelled,
+          ProfileReply(.alertFirstButtonReturn, text: " Ведьмак ") == .confirmed("Ведьмак"),
+          ProfileReply(.alertFirstButtonReturn, text: "Rival") == .confirmed("Rival"),
+          ProfileReply(.alertFirstButtonReturn, text: " ") == .invalid
     else { exit(1) }
-    print("PASS: launcher chooses creation, selection or launch from the profile catalog")
+    print("PASS: launcher routes existing profiles, confirms EN/RU names and discards cancelled input")
 } else if CommandLine.arguments.contains("--reborn-ci-smoke") {
     // Foundation and the bundle are exercised without an interactive WindowServer.
     print(Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String ?? "")
