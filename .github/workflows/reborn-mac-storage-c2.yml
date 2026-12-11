@@ -85,6 +85,6 @@ jobs:
           name: GWENT-Reborn-macOS-Storage-D-test.7
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/storage-c2-5/GWENT-Reborn-macOS-Storage-*.zip
-            ${{ runner.temp }}/storage-c2-5/GWENT-Reborn-macOS-Storage-update.json
-            ${{ runner.temp }}/storage-c2-5/SHA256SUMS
+            ${{ runner.temp }}/storage-d-7/GWENT-Reborn-macOS-Storage-*.zip
+            ${{ runner.temp }}/storage-d-7/GWENT-Reborn-macOS-Storage-update.json
+            ${{ runner.temp }}/storage-d-7/SHA256SUMS
