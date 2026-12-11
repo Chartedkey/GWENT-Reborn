@@ -42,6 +42,8 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.put("Profiles/History/ByProfile/17/match.json", '{"mode":"casual"}')
         self.put("Settings/Launcher.json", '{"Difficulty":2}')
         self.put("Settings/AI/Windows/env", "export GWENT_AI_THINK_MS=15000\n")
+        self.put("Settings/AI/Windows/env.registered", "export GWENT_AI_THINK_MS=20000\n")
+        self.put(e.rival_history("windows"), '{"schema":1,"games":[{"result":"win"}]}')
         self.put("Game/Client/UserData/MelonPreferences.cfg", "volume = 0.3")
         self.put("Original/Archives/client.zip", "original fixture")
         self.put("Profiles/ServerData/Data_definitions/generated.json", "{}")
@@ -70,6 +72,8 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.db.close()
         self.put("Profiles/History/ByProfile/17/match.json", '{"mode":"practice"}')
         self.put("Settings/Launcher.json", '{"Difficulty":1}')
+        self.put("Settings/AI/Windows/env.registered", "export GWENT_AI_THINK_MS=5000\n")
+        self.put(e.rival_history("windows"), '{"schema":1,"games":[]}')
         previous = e.restore(self.root, archive, "windows")
         self.assertTrue(previous.is_file())
         self.assertEqual(self.ore(), 44)
@@ -79,6 +83,10 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.assertEqual((self.root / "Profiles/History/ByProfile/17/match.json").read_text(), '{"mode":"casual"}')
         self.assertEqual((self.root / "Profiles/ServerData/Data_definitions/generated.json").read_text(), "{}")
         self.assertEqual((self.root / "Settings/Launcher.json").read_text(), '{"Difficulty":2}')
+        self.assertEqual((self.root / "Settings/AI/Windows/env.registered").read_text(),
+                         "export GWENT_AI_THINK_MS=20000\n")
+        self.assertEqual(json.loads((self.root / e.rival_history("windows")).read_bytes())["games"],
+                         [{"result":"win"}])
 
     def test_interruption_rolls_back_before_a_new_session(self):
         archive = self.space / "backup.zip"

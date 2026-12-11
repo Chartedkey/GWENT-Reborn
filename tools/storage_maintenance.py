@@ -82,8 +82,16 @@ def atomic_json(path, value):
 def scopes(platform):
     return (DB, "Profiles/profile.json", "Profiles/profiles.json",
             "Profiles/History/Legacy", "Profiles/History/ByProfile", "Settings/Launcher.json",
-            "Settings/AI/" + ("Windows" if platform == "windows" else "macOS"),
-            "Game/Client/UserData/MelonPreferences.cfg")
+            ai_settings(platform), "Game/Client/UserData/MelonPreferences.cfg", rival_history(platform))
+
+
+def ai_settings(platform):
+    return "Settings/AI/" + ("Windows" if platform == "windows" else "macOS")
+
+
+def rival_history(platform):
+    return ("Runtime/Windows/ai/.runtime/playtest/rivals.json" if platform == "windows"
+            else "Settings/AI/macOS/rivals.json")
 
 
 def permitted(name, platform):
@@ -98,7 +106,7 @@ def permitted(name, platform):
         return True
     if name.startswith(("Profiles/History/Legacy/", "Profiles/History/ByProfile/")):
         return name.endswith(".json")
-    return name == scopes(platform)[-2] + "/env"
+    return name in {ai_settings(platform) + "/env", ai_settings(platform) + "/env.registered", rival_history(platform)}
 
 
 def profiles(tree):
@@ -106,9 +114,9 @@ def profiles(tree):
     users = {}
     if database.exists():
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
             if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise ValueError("Invalid SQLite snapshot")
-            db.execute("PRAGMA trusted_schema=OFF")
             if db.execute("SELECT type FROM sqlite_master WHERE name='users'").fetchone() != ("table",):
                 raise ValueError("Missing SQLite users table")
             for uid, username in db.execute("SELECT id, username FROM users"):
@@ -300,7 +308,11 @@ def unpack(source, tree, platform):
     preferences = tree / "Settings/Launcher.json"
     if preferences.exists() and not isinstance(json.loads(preferences.read_text(encoding="utf-8-sig")), dict):
         raise ValueError("Invalid launcher settings")
-    settings(tree / scopes(platform)[-2] / "env", platform)
+    for name in ("env", "env.registered"):
+        settings(tree / ai_settings(platform) / name, platform)
+    ledger = tree / rival_history(platform)
+    if ledger.exists() and not isinstance(json.loads(ledger.read_bytes()), dict):
+        raise ValueError("Invalid local rivals history")
     validate_player(json.loads((tree / PREF_FILE).read_bytes()), platform)
 
 
