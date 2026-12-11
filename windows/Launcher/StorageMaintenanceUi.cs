@@ -52,7 +52,16 @@ internal sealed partial class LauncherForm
     private string Maintenance(string action, string? value = null)
     {
         PackageIntegrity.Verify(AppContext.BaseDirectory);
-        return RunStorageMaintenance(storage, offline, action, value);
+        try
+        {
+            return RunStorageMaintenance(storage, offline, action, value);
+        }
+        finally
+        {
+            // If recovery itself was interrupted, only the startup recovery
+            // path may run next. Do not return control to the current session.
+            if (File.Exists(storage.PathFor(PendingRestore))) restartRequired = true;
+        }
     }
 
     private void AddMaintenanceMenu(ContextMenuStrip menu)
