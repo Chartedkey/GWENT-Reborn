@@ -148,7 +148,7 @@ internal static class MelonIntegrityTests
         var initial = PreparedIntegrity.Read(receipt);
         Require(initial.Package == UnityPatch.Digest(test3Manifest), "The receipt still points to test.3 after the test.4 failure");
         var expectedPackage = UnityPatch.Digest(Path.Combine(newCore, "SHA256SUMS"));
-        foreach (var manifestBeforeUpdate in new[] { test3Manifest, Path.Combine(oldCore, "SHA256SUMS") })
+        foreach (var manifestBeforeUpdate in new[] { test3Manifest, Path.Combine(oldCore, "SHA256SUMS") }.Distinct())
         {
             PreparedIntegrity.Write(receipt, initial with { Package = UnityPatch.Digest(manifestBeforeUpdate) });
             runtime.CheckPreparedPackage(newCore);
