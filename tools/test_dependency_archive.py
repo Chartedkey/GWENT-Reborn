@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -87,6 +88,18 @@ class ArchiveTests(unittest.TestCase):
         def offline(*_, **__):
             self.fail("cached source should prevent a request")
         self.assertEqual(self.run_archive("collect", opener=offline), 0)
+
+    @unittest.skipIf(os.name == "nt", "Windows rename already rejects existing targets")
+    def test_fallback_publish_preserves_an_existing_file(self):
+        target = self.root / "archive.zip"
+        first, second = self.root / "first", self.root / "second"
+        first.write_bytes(b"first")
+        second.write_bytes(b"second")
+        archive.publish_with_lock(first, target)
+        with self.assertRaises(FileExistsError):
+            archive.publish_with_lock(second, target)
+        self.assertEqual(target.read_bytes(), b"first")
+        self.assertEqual(second.read_bytes(), b"second")
 
     def test_bad_pins_and_private_only_template(self):
         for name in ("../escape", "a/b", "NUL.zip", " C:", "readme. "):

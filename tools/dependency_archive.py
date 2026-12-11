@@ -3,6 +3,7 @@ import argparse
 import ctypes
 import errno
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -101,9 +102,26 @@ def publish(source, target):
     if result:
         error = ctypes.get_errno()
         if error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
-            os.link(source, target)
+            publish_with_lock(source, target)
         else:
             raise OSError(error, os.strerror(error), target)
+
+
+def publish_with_lock(source, target):
+    # Some removable volumes implement rename but lack exclusive rename flags
+    # or hard links. All fallback writers cooperate with this OS-owned lock.
+    # An interrupted process releases it automatically.
+    import fcntl
+    lock_path = ordinary(target.parent / ".reborn-archive.lock")
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "rb") as lock:
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+            raise ValueError(f"Invalid archive lock: {lock_path}")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        ordinary(target)
+        if target.exists():
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
+        source.rename(target)
 
 
 class HTTPSOnly(urllib.request.HTTPRedirectHandler):
@@ -132,7 +150,7 @@ def fetch(item, target, open_url):
             with open_url(request, timeout=30) as stream:
                 save(stream, target, item["size_bytes"], item["sha256"])
             return
-        except (urllib.error.URLError, TimeoutError, ValueError) as error:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, ValueError) as error:
             failures.append(str(error))
     raise ValueError(f"{item['file']}: {' | '.join(failures) or 'local import required'}")
 
