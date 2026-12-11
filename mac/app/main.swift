@@ -88,6 +88,14 @@ private struct GameOptions {
             .map { String($0) }.joined(separator: ",")
     }
 
+    static func currentWorkAreas() -> String {
+        let screens = NSScreen.screens
+        guard let primary = screens.first else { return "" }
+        return screens.compactMap {
+            workArea(frame: $0.frame, visible: $0.visibleFrame, primaryTop: primary.frame.maxY)
+        }.joined(separator: ";")
+    }
+
     static func launchSize(visible: NSSize, scale: CGFloat) -> (Int, Int) {
         // Wine RetinaMode uses backing pixels. Leave room for window chrome.
         (max(1, min(1280, Int(visible.width * scale))),
