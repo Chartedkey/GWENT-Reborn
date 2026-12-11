@@ -1,0 +1,146 @@
+name: Publish and verify Windows Profile Recovery
+on:
+  push:
+    branches: [ops/publish-windows-profile-recovery]
+    paths: ['.github/workflows/publish-windows-profile-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: windows-first-login-publication
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.3.3-test.10
+      SHA: 0c394df3dc4038300a673db7431511d44fd0a093
+      RUN: '48878099842'
+    steps:
+      - name: Require all CI checks for the exact release commit
+        run: |
+          set -euo pipefail
+          timeout 900s gh run watch "$RUN" --interval 20 --exit-status
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg sha "$SHA" '
+            .head_sha == $sha and .head_branch == "feat/windows-profile-recovery"
+            and .path == ".github/workflows/reborn-windows-storage-b2.yml" and .conclusion == "success"' >/dev/null
+          gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" | jq -e '
+            (.jobs[0].steps | map(select(.conclusion == "success").name)) as $passed |
+            .total_count == 1 and ([
+              "Verify backup, transactional restore and safe cleanup in fixtures",
+              "Build Windows Profile Recovery and verify update from published test.9",
+              "Verify stable GwentAI, Local Casual, Practice and HTTPS profile recovery",
+              "Validate signed Unity patch and offline runtime"] - $passed == [])' >/dev/null
+          candidate=$(gh api "repos/$GH_REPO/actions/runs/$RUN/artifacts" | jq -ec '
+            [.artifacts[] | select(.name == "GWENT-Reborn-Profile-Recovery-Windows-test.10" and (.expired|not))]
+            | select(length == 1) | .[0] | select(.digest | test("^sha256:[0-9a-f]{64}$"))')
+          artifact=$(jq -er .id <<< "$candidate")
+          outer=$(jq -er '.digest | ltrimstr("sha256:")' <<< "$candidate")
+          gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > win.zip
+          printf '%s  win.zip\n' "$outer" | sha256sum -c
+          unzip -q win.zip -d win
+          (cd win; tr -d '\r' < GWENT-Reborn-Storage-B2-Windows-x64.zip.sha256 | sha256sum -c)
+          (cd win/update; tr -d '\r' < UPDATE-SHA256SUMS | sha256sum -c)
+      - name: Confirm updater files, version and protected runtime scope
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/v0.3.3-test.9/REBORN-STORAGE-UPDATE.json" -o base.json
+          printf '%s  base.json\n' aebd88416e27d9752a3f80f5d4cf5fb8a76b3a6956f90531cf8f3c262182dc12 | sha256sum -c
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json, os
+          folder = Path("win/update")
+          before = json.loads(Path("base.json").read_bytes())
+          after = json.loads((folder / "REBORN-STORAGE-UPDATE.json").read_bytes())
+          version = os.environ["TAG"][1:]
+          assert after["version"] == version
+          assert after["schema"] == before["schema"]
+          assert before["components"].keys() == after["components"].keys()
+          groups = {name for name, files in after["components"].items() if files != before["components"][name]}
+          assert groups == {"component-ai-engine.zip", "component-launcher.zip", "component-runtime.zip"}, groups
+          def runtime(manifest):
+              return {file["path"]: file["sha256"] for items in manifest["components"].values()
+                      for file in items if file["path"].startswith("runtime/")}
+          old, new = runtime(before), runtime(after)
+          assert old.keys() == new.keys()
+          assert {key for key, digest in new.items() if old[key] != digest} == {
+              "runtime/ai/dist/GwentAI.dll", "runtime/ai/dist/host/GwentAI.dll",
+              "runtime/ai/dist/host-core/GwentAI.dll", "runtime/ai/scripts/windows_session.py",
+          }
+          restored_ai = "543d6d2fe7210203a04b494edcfffad7adb1e764ca58bbf51391c1faf029140e"
+          assert all(new[path] == restored_ai for path in (
+              "runtime/ai/dist/GwentAI.dll", "runtime/ai/dist/host/GwentAI.dll", "runtime/ai/dist/host-core/GwentAI.dll"))
+          expected = set(after["components"]) | {
+              "GWENT-Reborn-Storage-Windows-x64.zip", "REBORN-STORAGE-UPDATE.json", "UPDATE-SHA256SUMS",
+          }
+          assert {file.name for file in folder.iterdir()} == expected
+          with ZipFile(folder / "GWENT-Reborn-Storage-Windows-x64.zip") as full:
+              assert full.read("REBORN-VERSION").decode().strip() == version
+              assert full.read("REBORN-STORAGE-LAYOUT").decode().strip() == "2"
+              assert full.read("SHA256SUMS").decode() == after["sums"]
+          with ZipFile("win/GWENT-Reborn-Storage-B2-Windows-x64.zip") as installer:
+              name = f"GWENT Reborn/Core/Windows/{version}/SHA256SUMS"
+              assert installer.read(name).decode() == after["sums"]
+          PY
+      - name: Publish the tested Windows assets as an immutable prerelease
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          gh release create "$TAG" --target "$SHA" --draft --prerelease --latest=false \
+            --title "GWENT Reborn Windows 0.3.3-test.10" \
+            --notes "Восстановление Windows после регрессий первого входа. Создавайте профиль в лаунчере. В сборке используется принятый GwentAI из test.7. Обновление из test.9 не требует повторного импорта или подготовки клиента. Полноценные Casual и Practice в оригинальном Windows-клиенте остаются на ручной проверке. CI https://github.com/$GH_REPO/actions/runs/$RUN"
+          id=$(gh release view "$TAG" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+          assets=(win/update/*)
+          gh release upload "$TAG" "${assets[@]}"
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$TAG" --arg sha "$SHA" \
+            '.draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+          gh api "repos/$GH_REPO/releases/$id/assets" > uploaded.json
+          test "$(jq length uploaded.json)" = "${#assets[@]}"
+          for file in "${assets[@]}"; do
+            expected="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            jq -e --arg name "${file##*/}" --arg sha "$expected" '
+              any(.[]; .name == $name and .state == "uploaded" and .digest == $sha)' uploaded.json >/dev/null
+          done
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -e --arg tag "$TAG" '
+            .immutable and (.draft|not) and .prerelease and .tag_name == $tag' >/dev/null
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
+  windows-delivery:
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.404
+      - name: Update the original test.9 installation from the public feed
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'First Login live'
+          $outer = Join-Path $env:RUNNER_TEMP 'test9.zip'
+          gh api "repos/$env:GH_REPO/actions/artifacts/16566950643/zip" > $outer
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $outer).Hash -ne '063793b1a5f1dc1208dd21252aca34a2bbdddff6cb588d2bd24f60f74119f302') {
+            throw 'Test.9 CI artifact checksum failed.'
+          }
+          $artifacts = Join-Path $env:RUNNER_TEMP 'test9-assets'
+          Expand-Archive -LiteralPath $outer -DestinationPath $artifacts
+          Expand-Archive -LiteralPath (Join-Path $artifacts 'GWENT-Reborn-Storage-B2-Windows-x64.zip') -DestinationPath $base
+          $env:REBORN_PROBE_ROOT = Join-Path $base 'GWENT Reborn'
+          $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $probe = New-Item -ItemType Directory -Path (Join-Path $base 'Probe')
+          [IO.File]::WriteAllBytes((Join-Path $probe Probe.csproj), [Convert]::FromBase64String('PFByb2plY3QgU2RrPSJNaWNyb3NvZnQuTkVULlNkayI+CiAgPFByb3BlcnR5R3JvdXA+PFRhcmdldEZyYW1ld29yaz5uZXQxMC4wPC9UYXJnZXRGcmFtZXdvcms+PE91dHB1dFR5cGU+RXhlPC9PdXRwdXRUeXBlPjxJbXBsaWNpdFVzaW5ncz5lbmFibGU8L0ltcGxpY2l0VXNpbmdzPjwvUHJvcGVydHlHcm91cD4KICA8SXRlbUdyb3VwPjxSZWZlcmVuY2UgSW5jbHVkZT0iQ29yZSI+PEhpbnRQYXRoPi4uL0dXRU5UIFJlYm9ybi9Db3JlL1dpbmRvd3MvMC4zLjMtdGVzdC45L0NvcmUuZGxsPC9IaW50UGF0aD48L1JlZmVyZW5jZT48L0l0ZW1Hcm91cD4KPC9Qcm9qZWN0Pgo='))
+          [IO.File]::WriteAllBytes((Join-Path $probe Program.cs), [Convert]::FromBase64String('dXNpbmcgUmVib3JuOwp1c2luZyB2YXIgdGltZSA9IG5ldyBDYW5jZWxsYXRpb25Ub2tlblNvdXJjZShUaW1lU3Bhbi5Gcm9tTWludXRlcyg2KSk7CnZhciBzdG9yYWdlID0gbmV3IFBvcnRhYmxlU3RvcmFnZShFbnZpcm9ubWVudC5HZXRFbnZpcm9ubWVudFZhcmlhYmxlKCJSRUJPUk5fUFJPQkVfUk9PVCIpISk7CnN0b3JhZ2UuSW5pdGlhbGl6ZSgpOwp2YXIgZmlsZXMgPSBuZXdbXSB7ICJPcmlnaW5hbC9BcmNoaXZlcy9pbnB1dC5maXh0dXJlIiwgIkRlcGVuZGVuY2llcy9BcmNoaXZlcy9kZXBlbmRlbmN5LmZpeHR1cmUiLCAiUHJvZmlsZXMvU2VydmVyRGF0YS9wcm9ncmVzcy5maXh0dXJlIiwKICAgICJQcm9maWxlcy9IaXN0b3J5L2ZpcnN0LWxvZ2luLmZpeHR1cmUiLCAiR2FtZS9DbGllbnQvY2xpZW50LmZpeHR1cmUiLCAiUnVudGltZS9XaW5kb3dzL3J1bnRpbWUuZml4dHVyZSIsICJTZXR0aW5ncy9zZXR0aW5ncy5maXh0dXJlIiB9Owpmb3JlYWNoICh2YXIgZmlsZSBpbiBmaWxlcykKewogICAgRGlyZWN0b3J5LkNyZWF0ZURpcmVjdG9yeShQYXRoLkdldERpcmVjdG9yeU5hbWUoc3RvcmFnZS5QYXRoRm9yKGZpbGUpKSEpOwogICAgRmlsZS5Xcml0ZUFsbFRleHQoc3RvcmFnZS5QYXRoRm9yKGZpbGUpLCBmaWxlKTsKfQp2YXIgZnJvbSA9IFJlbGVhc2VWZXJzaW9uLlBhcnNlKCIwLjMuMy10ZXN0LjkiKTsKdmFyIHRvID0gUmVsZWFzZVZlcnNpb24uUGFyc2UoIjAuMy4zLXRlc3QuMTAiKTsKaWYgKGF3YWl0IFJlbGVhc2VVcGRhdGVzLkNoZWNrQXN5bmMoZnJvbSwgZmFsc2UsIHRpbWUuVG9rZW4sIHBvcnRhYmxlOiB0cnVlKSBpcyBub3QgbnVsbCkKICAgIHRocm93IG5ldyBFeGNlcHRpb24oIlRlc3QgcmVsZWFzZSBvZmZlcmVkIHdpdGhvdXQgb3B0LWluIik7CnZhciByZWxlYXNlID0gYXdhaXQgUmVsZWFzZVVwZGF0ZXMuQ2hlY2tBc3luYyhmcm9tLCB0cnVlLCB0aW1lLlRva2VuLCBwb3J0YWJsZTogdHJ1ZSk7CmlmIChyZWxlYXNlPy5UYWcgIT0gInYwLjMuMy10ZXN0LjEwIikgdGhyb3cgbmV3IEV4Y2VwdGlvbigiV3JvbmcgcmVsZWFzZSBvciBwbGF0Zm9ybSIpOwp2YXIgdmVyc2lvbnMgPSBuZXcgUG9ydGFibGVWZXJzaW9ucyhzdG9yYWdlKTsKYXdhaXQgdmVyc2lvbnMuSW5zdGFsbEFzeW5jKHJlbGVhc2UsIGZyb20sIHRpbWUuVG9rZW4pOwpDaGVjayh0byk7CnZlcnNpb25zLlJvbGxiYWNrKHRvKTsKQ2hlY2soZnJvbSk7CmF3YWl0IHZlcnNpb25zLkluc3RhbGxBc3luYyhyZWxlYXNlLCBmcm9tLCB0aW1lLlRva2VuKTsKQ2hlY2sodG8pOwp2YXIgcGFja2FnZXMgPSBEaXJlY3RvcnkuR2V0RmlsZXMoc3RvcmFnZS5QYXRoRm9yKCJVcGRhdGVzL1BhY2thZ2VzIiksICIqLnppcCIsIFNlYXJjaE9wdGlvbi5BbGxEaXJlY3RvcmllcykKICAgIC5TZWxlY3QocGF0aCA9PiBQYXRoLkdldEZpbGVOYW1lKHBhdGgpWzY1Li5dKS5Ub0hhc2hTZXQoU3RyaW5nQ29tcGFyZXIuT3JkaW5hbElnbm9yZUNhc2UpOwppZiAoIXBhY2thZ2VzLlNldEVxdWFscyhuZXdbXSB7ICJjb21wb25lbnQtbGF1bmNoZXIuemlwIiwgImNvbXBvbmVudC1ydW50aW1lLnppcCIsICJjb21wb25lbnQtYWktZW5naW5lLnppcCIgfSkpCiAgICB0aHJvdyBuZXcgRXhjZXB0aW9uKCJVbmV4cGVjdGVkIHVwZGF0ZXIgZG93bmxvYWRzOiAiICsgc3RyaW5nLkpvaW4oIiwgIiwgcGFja2FnZXMpKTsKQ29uc29sZS5Xcml0ZUxpbmUoIlBBU1M6IG9yaWdpbmFsIFdpbmRvd3MgdXBkYXRlciBkaXNjb3ZlcmVkIGFuZCBpbnN0YWxsZWQgcHVibGljIHRlc3QuMTAsIHJvbGxlZCBiYWNrIGFuZCByZWFwcGxpZWQ7IGZpeHR1cmUgZGF0YSBwcmVzZXJ2ZWQiKTsKdm9pZCBDaGVjayhSZWxlYXNlVmVyc2lvbiB2ZXJzaW9uKQp7CiAgICB2ZXJzaW9ucy5WZXJpZnlBY3RpdmUoc3RvcmFnZS5QYXRoRm9yKCQiQ29yZS9XaW5kb3dzL3t2ZXJzaW9ufSIpLCB2ZXJzaW9uKTsKICAgIGlmIChmaWxlcy5BbnkoZmlsZSA9PiBGaWxlLlJlYWRBbGxUZXh0KHN0b3JhZ2UuUGF0aEZvcihmaWxlKSkgIT0gZmlsZSkpIHRocm93IG5ldyBFeGNlcHRpb24oIkRhdGEgY2hhbmdlZCIpOwp9Cg=='))
+          dotnet run --project (Join-Path $probe Probe.csproj) -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Windows delivery probe failed.' }
