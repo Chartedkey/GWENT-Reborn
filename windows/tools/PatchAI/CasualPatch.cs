@@ -131,6 +131,7 @@ internal static class CasualPatch
                 MetadataType.Char => module.TypeSystem.Char,
                 MetadataType.Int32 => module.TypeSystem.Int32,
                 MetadataType.Single => module.TypeSystem.Single,
+                MetadataType.Double => module.TypeSystem.Double,
                 _ => new TypeReference(type.Namespace, type.Name, module, module.TypeSystem.CoreLibrary, type.IsValueType)
             };
         }

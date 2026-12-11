@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import sys
 import textwrap
+import traceback
 from types import ModuleType
 
 
@@ -16,7 +17,7 @@ def validate_first_login_name(value):
 
 def finish_first_login(request_file, root, profiles, request, default_username):
     if request_file.with_suffix(".failed").exists():
-        raise RuntimeError("The native first-login dialog could not open. See first-login.log.")
+        raise RuntimeError("The native first-login dialog failed. See first-login-diagnostics.log.")
     if not request_file.exists():
         return None
     with request_file.open("rb") as submitted:
@@ -28,6 +29,14 @@ def finish_first_login(request_file, root, profiles, request, default_username):
     if profiles["users"](root):
         raise ValueError("A local profile appeared during first login. Restart to select it.")
     return profiles["session_profile"](root, request, default_username, name)
+
+
+def record_bootstrap_error(diagnostics, stage, error, *private_paths):
+    details = "".join(traceback.format_exception(error))
+    for path in private_paths:
+        details = re.sub(re.escape(str(path)), "[private]", details, flags=re.IGNORECASE)
+    with diagnostics.open("a", encoding="utf-8") as log:
+        log.write(f"stage={stage} component=Windows session\n{details}")
 
 
 def transform(source):
@@ -71,10 +80,24 @@ def transform(source):
             verify_services()
             with tempfile.TemporaryDirectory(prefix="first-login-", dir=os.environ.get("REBORN_SESSION_CACHE", paths.RUNTIME)) as scratch:
                 request_file = Path(scratch) / "nickname"
-                onboarding_env = game_env | {"REBORN_FIRST_LOGIN_FILE": str(request_file)}
+                diagnostics = ls.LOG_DIR / "first-login-diagnostics.log"
+                diagnostics.write_text("stage=launch-native-client\\n", encoding="utf-8")
+                onboarding_env = game_env | {
+                    "REBORN_FIRST_LOGIN_FILE": str(request_file),
+                    "REBORN_FIRST_LOGIN_DIAGNOSTICS": str(diagnostics),
+                    "REBORN_FIRST_LOGIN_ROOT": str(client.parent.parent),
+                }
                 print("Opening the local first-login dialog.", flush=True)
-                run_client(onboarding_env, "first-login.log")
-                profile = first_login["finish_first_login"](request_file, root, profiles, ls.request, ls.default_username)
+                stage = "run-native-client"
+                try:
+                    run_client(onboarding_env, "first-login.log")
+                    stage = "read-popup-result-and-register"
+                    profile = first_login["finish_first_login"](request_file, root, profiles, ls.request, ls.default_username)
+                except Exception as error:
+                    first_login["record_bootstrap_error"](diagnostics, stage, error, request_file.parent, client.parent.parent, Path.home())
+                    raise RuntimeError("The first-login session failed. See first-login-diagnostics.log.") from None
+                with diagnostics.open("a", encoding="utf-8") as diagnostic:
+                    diagnostic.write("stage=registration-complete\\n" if profile else "stage=client-closed-without-registration\\n")
             if profile is None:
                 print("First login cancelled; no profile created.", flush=True)
                 return

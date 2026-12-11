@@ -30,6 +30,11 @@ internal static class FirstLoginPatch
                     .Select(instruction => instruction.Operand).OfType<MethodReference>()
                     .Single(method => method.Name == "get_HarmonyInstance");
                 il.InsertBefore(first, Instruction.Create(OpCodes.Call, harmony));
+                var logger = entry.Methods.Single(method => method.Name == target).Body.Instructions
+                    .Select(instruction => instruction.Operand).OfType<MethodReference>()
+                    .First(method => method.Name == "get_LoggerInstance");
+                il.InsertBefore(first, Instruction.Create(OpCodes.Ldarg_0));
+                il.InsertBefore(first, Instruction.Create(OpCodes.Call, logger));
             }
             il.InsertBefore(first, Instruction.Create(OpCodes.Call, hooks.Methods.Single(method => method.Name == hook)));
         }

@@ -575,6 +575,9 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         var script = Path.Combine(Runtime, "RunRuntime.py");
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
         info.Environment.Remove("REBORN_CREATE_PROFILE");
+        info.Environment.Remove("REBORN_FIRST_LOGIN_FILE");
+        info.Environment.Remove("REBORN_FIRST_LOGIN_DIAGNOSTICS");
+        info.Environment.Remove("REBORN_FIRST_LOGIN_ROOT");
         info.Environment["REBORN_FIRST_LOGIN_LANGUAGE"] = russian ? "ru" : "en";
         info.Environment.Remove("REBORN_PROFILE_MODULE");
         info.Environment.Remove("REBORN_CLIENT_DIR");
@@ -618,6 +621,8 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
 
     internal static string DiagnoseRuntime(string transcript)
     {
+        if (transcript.Contains("first-login-diagnostics.log", StringComparison.Ordinal))
+            return "Не удалось открыть окно первого входа. Диагностика сохранена в Logs/Windows/logs/first-login-diagnostics.log.";
         if (transcript.Contains("port",StringComparison.OrdinalIgnoreCase) &&
             (transcript.Contains("in use",StringComparison.OrdinalIgnoreCase) ||
              transcript.Contains("busy",StringComparison.OrdinalIgnoreCase)))

@@ -1,7 +1,7 @@
-name: Windows First Login
+name: Windows First Login Fix
 on:
   push:
-    branches: [feat/windows-first-login]
+    branches: [feat/windows-first-login-fix]
     paths: ['windows/**', 'tools/*dependency_archive.py', 'tools/*storage_maintenance.py', 'dependencies/**', '.github/workflows/reborn-windows-storage-b2.yml']
   workflow_dispatch:
 permissions:
@@ -35,7 +35,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'nginx TLS test failed.' }
       - name: Verify backup, transactional restore and safe cleanup in fixtures
         run: python -B -m unittest discover -s ../tools -p test_storage_maintenance.py -v
-      - name: Build Windows First Login with the exact test.7 baseline
+      - name: Build Windows First Login Fix and verify update from published test.8
         id: preservation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,12 +66,34 @@ jobs:
           if ((Get-Content -LiteralPath (Join-Path $priorCore 'SHA256SUMS') -Raw) -cne $public.sums) {
             throw 'Test.7 CI installer and published manifest differ.'
           }
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.8' -Destination $candidate -ReuseRuntimeFrom $priorCore
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.9' -Destination $candidate -ReuseRuntimeFrom $priorCore
           $core = ./tools/TestStorageB1.ps1 -Artifacts $candidate -Stage B2
           $module = Join-Path $core 'tools/storage_maintenance.py'
           & (Join-Path $core 'runtime/python/python.exe') -B $module --help
           if ($LASTEXITCODE -ne 0) { throw 'Bundled maintenance command failed.' }
-          dotnet run --project Tests/Tests.csproj -c Release -- --first-login-update "$root" "$candidate/update"
+          $baseline8 = Join-Path $env:RUNNER_TEMP 'Accepted test.8'
+          $test8 = Join-Path $env:RUNNER_TEMP 'approved-test8-artifact.zip'
+          gh api "repos/$env:GH_REPO/actions/artifacts/16562308437/zip" > $test8
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $test8).Hash -ne '361786a025bc55bd37cca1d870b32537ab1bfdaed62c871001bf97aaba49621d') {
+            throw 'Test.8 CI artifact SHA-256 mismatch.'
+          }
+          $assets8 = Join-Path $env:RUNNER_TEMP 'approved-test8-assets'
+          Expand-Archive -LiteralPath $test8 -DestinationPath $assets8
+          $zip8 = Join-Path $assets8 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
+          $expected8 = ((Get-Content -LiteralPath "$zip8.sha256" -Raw).Trim() -split ' ')[0]
+          if ((Get-FileHash -LiteralPath $zip8).Hash -ne $expected8) { throw 'Test.8 installer SHA-256 mismatch.' }
+          Expand-Archive -LiteralPath $zip8 -DestinationPath $baseline8
+          $core8 = Join-Path $baseline8 'GWENT Reborn/Core/Windows/0.3.3-test.8'
+          $published8 = Join-Path $env:RUNNER_TEMP 'published-test8.json'
+          curl.exe -fsSL "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.8/REBORN-STORAGE-UPDATE.json" -o $published8
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $published8).Hash -ne 'a3ff85323674a65d0d82fb42aee4d9b8916b45cce62377b0cc4c03e9c82cfd2f') {
+            throw 'Published test.8 manifest SHA-256 mismatch.'
+          }
+          $manifest8 = Get-Content -LiteralPath $published8 -Raw | ConvertFrom-Json
+          if ((Get-Content -LiteralPath (Join-Path $core8 'SHA256SUMS') -Raw) -cne $manifest8.sums) {
+            throw 'Test.8 CI installer and published manifest differ.'
+          }
+          dotnet run --project Tests/Tests.csproj -c Release -- --first-login-update (Join-Path $baseline8 'GWENT Reborn') "$candidate/update"
           if ($LASTEXITCODE -ne 0) { throw 'First Login update verification failed.' }
           "core=$core" >> $env:GITHUB_OUTPUT
       - name: Verify packaged first login and Local Casual and Practice
@@ -116,7 +138,7 @@ jobs:
           }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-First-Login-Windows-test.8
+          name: GWENT-Reborn-First-Login-Fix-Windows-test.9
           if-no-files-found: error
           path: |
             windows/artifacts/candidate/GWENT-Reborn-Storage-B2-Windows-x64.zip

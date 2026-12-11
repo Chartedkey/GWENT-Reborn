@@ -2,6 +2,12 @@ using System.Reflection;
 
 namespace UnityEngine
 {
+    public class Object
+    {
+        public bool Alive = true;
+        public static implicit operator bool(Object instance) => instance?.Alive == true;
+    }
+
     public static class Application
     {
         public static bool QuitCalled;
@@ -35,16 +41,21 @@ namespace GwentUnity
 {
     using CrimsonUI;
 
-    internal sealed class GwentUIManager
+    internal sealed class GwentUIManager : CrimsonUIManager
     {
-        public static GwentUIManager Instance { get; } = new();
-        public PopupPanel PopupManager { get; } = new();
+        public new static GwentUIManager Instance { get; } = new();
+        public PopupPanel PopupManager { get; set; }
     }
 }
 
 namespace CrimsonUI
 {
     using HarmonyLib;
+
+    internal class CrimsonUIManager : UnityEngine.Object
+    {
+        public static CrimsonUIManager Instance { get; } = new();
+    }
 
     internal class PopupData
     {
@@ -65,18 +76,23 @@ namespace CrimsonUI
         public string ResultText;
     }
 
-    internal sealed class PopupPanel
+    internal sealed class PopupPanel : UnityEngine.Object
     {
-        public PopupControl Control { get; } = new();
-        public void ShowPopupGeneric(PopupData data) => Control.Show(data);
+        public PopupControl m_Control;
+        public Exception Failure;
+        public void ShowPopupGeneric(PopupData data)
+        {
+            if (Failure != null) throw Failure;
+            m_Control.Show(data);
+        }
     }
 
-    internal sealed class PopupControl
+    internal sealed class PopupControl : UnityEngine.Object
     {
         public PopupData CurrentPopupData;
         private sealed class Binding { public readonly ButtonPair Pair = new(); }
         private readonly Dictionary<PopupData.EResult, Binding> m_Bindings = new();
-        private readonly InputFieldControl m_InputFieldControl = new();
+        public InputFieldControl m_InputFieldControl;
         public string Text { set => m_InputFieldControl.Text = value; }
         public ButtonPair Pair(PopupData.EResult result) => m_Bindings[result].Pair;
 
@@ -87,7 +103,9 @@ namespace CrimsonUI
             foreach (var result in data.ValidResults)
                 m_Bindings.Add(result, new());
             UpdateButtonPanel();
+            HandleVisible();
         }
+        private void HandleVisible() => Harmony.Hooks[nameof(HandleVisible)].Postfix.Invoke(null, [this]);
         private void UpdateButtonPanel() => Harmony.Hooks[nameof(UpdateButtonPanel)].Postfix.Invoke(null, [this]);
         private void RefreshPopUpText() { }
         private void HandleDialogResult(PopupData.EResult result)
@@ -105,10 +123,17 @@ namespace CrimsonUI
         public void Click(PopupData.EResult result) => HandleDialogResult(result);
     }
 
-    internal sealed class InputFieldControl { public string Text { get; set; } }
+    internal sealed class InputFieldControl : UnityEngine.Object { public string Text { get; set; } }
     internal sealed class ButtonPair
     {
         public string Text { get; private set; }
         public void SetText(string text, bool literal) => Text = text;
     }
+}
+
+internal sealed class TestLogger
+{
+    public readonly List<string> Errors = [];
+    public void Error(string text) => Errors.Add(text);
+    public void Error(object value) => throw new InvalidOperationException("Wrong logger overload.");
 }
