@@ -24,7 +24,6 @@ FORMAT = 1
 MAX_BYTES = 16 * 1024**3
 DB = "Profiles/ServerData/gwent.db"
 TX = "Backups/Transactions/StorageE"
-BARRIER = "Integrity/Migration.json"
 PLAYER_KEY = r"Software\CDProjektRED\Gwent"
 WINE_PREFS = re.compile(rb"(?im)^\[Software\\\\CDProjektRED\\\\Gwent\][^\r\n]*\r?\n(?:(?!^\[).*(?:\r?\n|$))*")
 REG_TYPES = {1, 2, 3, 4, 7, 11}
@@ -109,6 +108,9 @@ def profiles(tree):
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise ValueError("Invalid SQLite snapshot")
+            db.execute("PRAGMA trusted_schema=OFF")
+            if db.execute("SELECT type FROM sqlite_master WHERE name='users'").fetchone() != ("table",):
+                raise ValueError("Missing SQLite users table")
             for uid, username in db.execute("SELECT id, username FROM users"):
                 if type(uid) is not int or uid <= 0 or not isinstance(username, str) or uid in users:
                     raise ValueError("Invalid persistent profile ID")
@@ -229,7 +231,9 @@ def collect(root, tree, platform):
 def backup(root, output, platform):
     ordinary(output.parent)
     if output.exists() or output == root or (root in output.parents and
-            not output.is_relative_to(root / "Backups")):
+            (not output.is_relative_to(root / "Backups") or
+             output.is_relative_to(root / "Backups/Transactions") or
+             output.is_relative_to(root / "Backups/Quarantine"))):
         raise ValueError("Choose a new ZIP outside the live data, or in Backups")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
@@ -470,6 +474,27 @@ def manifest_package(core):
         raise ValueError("Program folder contains extra or modified files")
 
 
+def program_tree(candidate, app=None):
+    """Count ordinary files without traversing links. Only in-bundle links are accepted."""
+    for child in sorted(candidate.iterdir()):
+        info = child.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            if app is None or not child.is_relative_to(app):
+                raise ValueError(f"Unexpected link: {child}")
+            link = Path(os.readlink(child))
+            lexical = Path(os.path.abspath(child.parent / link))
+            if link.is_absolute() or not lexical.is_relative_to(app):
+                raise ValueError(f"Link leaves the application: {child}")
+        elif getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError(f"Unexpected reparse point: {child}")
+        elif stat.S_ISDIR(info.st_mode):
+            yield from program_tree(child, app)
+        elif stat.S_ISREG(info.st_mode):
+            yield child
+        else:
+            raise ValueError(f"Unexpected filesystem object: {child}")
+
+
 def classify(root, candidate, platform):
     import plistlib
     result = {"name": candidate.name, "version": None, "path": str(candidate), "size": None,
@@ -496,7 +521,8 @@ def classify(root, candidate, platform):
         if not path_at(candidate, marker_name).is_file():
             result["reason"] = "Missing the expected installation marker"
             return result
-        files = list(walk(candidate))
+        app = path_at(candidate, "GWENT Reborn.app") if platform == "macos" else None
+        files = list(program_tree(candidate, app))
         result["size"] = sum(path.stat().st_size for path in files)
         protected = [path for path in files if path.relative_to(candidate).parts[0] in EMPTY_DIRS]
         result["user_data"] = "possible" if protected else "none"
@@ -522,7 +548,6 @@ def classify(root, candidate, platform):
                 return result
             manifest_package(core)
         else:
-            app = path_at(candidate, "GWENT Reborn.app")
             marker = path_at(candidate, "Core/macOS/layout.json")
             if json.loads(marker.read_bytes()) != MAC_LAYOUT:
                 return result
@@ -609,6 +634,8 @@ def main():
                     import prototype
                     prototype.require_ready(storage.work, storage.path("Integrity/Prepared/macOS.json"), storage.root)
             command = args.command
+            if command != "recover" and path_at(root, TX + "/pending.json").exists():
+                raise ValueError("Restart the launcher to recover the interrupted restore")
             if command == "recover":
                 recover(root, args.platform)
             elif command == "backup":
