@@ -374,7 +374,7 @@ internal sealed partial class LauncherForm : Form
         {
             var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
                 preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed,
-                preferences.Pace).GetAwaiter().GetResult();
+                preferences.Pace, preferences.Russian).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
     }

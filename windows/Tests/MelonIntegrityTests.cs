@@ -101,7 +101,7 @@ internal static class MelonIntegrityTests
     }
 
     internal static async Task VerifyUpdate(string root, string update,
-        string installedVersion = "0.3.3-test.4", string candidateVersion = "0.3.3-test.5")
+        string installedVersion = "0.3.3-test.4", string candidateVersion = "0.3.3-test.5", bool runtimeChanges = false)
     {
         var storage = new PortableStorage(root);
         var versions = new PortableVersions(storage);
@@ -113,6 +113,12 @@ internal static class MelonIntegrityTests
         var installer = Path.Combine(oldCore, "runtime", "ai", ".local", "downloads", "MelonLoader.x64.zip");
         var test3Manifest = installedVersion == "0.3.3-test.4"
             ? storage.PathFor("Core/Windows/0.3.3-test.3/SHA256SUMS") : Path.Combine(oldCore, "SHA256SUMS");
+        if (runtimeChanges)
+        {
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(oldCore, "runtime"), "*", SearchOption.AllDirectories))
+                Copy(file, storage.SessionFile(Path.GetRelativePath(oldCore, file).Replace('\\', '/')));
+            Copy(Path.Combine(oldCore, "runtime/ai/dist/GwentAI.dll"), storage.PathFor("Game/Client/Mods/GwentAI.dll"));
+        }
         VerifyPreparedFiles(storage, test3Manifest, installer);
         var preserved = new Dictionary<string, string>
         {
@@ -128,7 +134,10 @@ internal static class MelonIntegrityTests
         var manifest = Path.Combine(update, "REBORN-STORAGE-UPDATE.json");
         var delta = storage.PathFor("Updates/Packages/test-delta");
         Directory.CreateDirectory(delta);
-        foreach (var name in new[] { "REBORN-STORAGE-UPDATE.json", "component-launcher.zip" })
+        string[] changedPackages = runtimeChanges
+            ? ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip", "component-runtime.zip", "component-ai-engine.zip"]
+            : ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip"];
+        foreach (var name in changedPackages)
             File.Copy(Path.Combine(update, name), Path.Combine(delta, name));
         await versions.InstallLocalAsync(Path.Combine(delta, Path.GetFileName(manifest)), UnityPatch.Digest(manifest),
             previous, CancellationToken.None);
@@ -154,13 +163,31 @@ internal static class MelonIntegrityTests
         {
             versions.Rollback(updated);
             await VerifyBootstrap(previous);
+            if (runtimeChanges)
+            {
+                runtime.CheckPreparedPackage(oldCore);
+                Require(UnityPatch.Digest(storage.PathFor("Game/Client/Mods/GwentAI.dll")) ==
+                    UnityPatch.Digest(Path.Combine(oldCore, "runtime/ai/dist/GwentAI.dll")), "Rollback restores the old prepared mod");
+            }
             await versions.InstallLocalAsync(Path.Combine(delta, Path.GetFileName(manifest)), UnityPatch.Digest(manifest),
                 previous, CancellationToken.None);
             await VerifyBootstrap(updated);
+            if (runtimeChanges)
+            {
+                runtime.CheckPreparedPackage(newCore);
+                Require(UnityPatch.Digest(storage.PathFor("Game/Client/Mods/GwentAI.dll")) ==
+                    UnityPatch.Digest(Path.Combine(newCore, "runtime/ai/dist/GwentAI.dll")), "Reapplying the update restores the new prepared mod");
+            }
             Require(preserved.All(entry => File.ReadAllText(storage.PathFor(entry.Key)) == entry.Value),
                 "Rollback and repeated update leave local data unchanged");
         }
         Console.WriteLine($"PASS: {previous} → {updated} preserves the prepared client, archives, profiles and settings.");
+
+        static void Copy(string source, string destination)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(source, destination);
+        }
 
         async Task VerifyBootstrap(ReleaseVersion expected)
         {

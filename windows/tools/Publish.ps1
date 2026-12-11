@@ -35,19 +35,26 @@ try {
     $runtimeFlags = if ($StorageB2) { @('--storage-b2') } else { @() }
     python tools/BuildRuntime.py (Join-Path $bundle 'runtime') @runtimeFlags
     if ($LASTEXITCODE -ne 0) { throw 'Offline runtime assembly failed.' }
-    $dist = Join-Path $bundle 'runtime/ai/dist'
-    $cecilZip = (Resolve-Path (Join-Path $bundle 'runtime/ai/.local/downloads/nuget/mono.cecil.0.11.6.nupkg')).Path
-    $cecilHash = 'd2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5'
-    if ((Get-FileHash $cecilZip).Hash -ne $cecilHash) { throw 'Mono.Cecil SHA-256 mismatch.' }
-    $cecilDir = Join-Path $cache 'ai-cecil'
-    [IO.Compression.ZipFile]::ExtractToDirectory($cecilZip, $cecilDir)
+  }
+  $dist = Join-Path $bundle 'runtime/ai/dist'
+  $cecilZip = (Resolve-Path (Join-Path $bundle 'runtime/ai/.local/downloads/nuget/mono.cecil.0.11.6.nupkg')).Path
+  $cecilHash = 'd2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5'
+  if ((Get-FileHash -LiteralPath $cecilZip).Hash -ne $cecilHash) { throw 'Mono.Cecil SHA-256 mismatch.' }
+  $cecilDir = Join-Path $cache 'ai-cecil'
+  [IO.Compression.ZipFile]::ExtractToDirectory($cecilZip, $cecilDir)
+  if (!$ReuseRuntimeFrom) {
     dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- $dist 054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26
     if ($LASTEXITCODE -ne 0) { throw 'Gwent AI definition and search-budget patch failed.' }
     ./tools/BuildSessionNet.ps1 $bundle
   }
+  $baselineAi = (Get-FileHash -LiteralPath (Join-Path $dist GwentAI.dll)).Hash.ToLowerInvariant()
+  dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- --first-login $dist $baselineAi
+  if ($LASTEXITCODE -ne 0) { throw 'Gwent AI first-login patch failed.' }
+  python -B tools/FirstLoginSetup.py (Join-Path $bundle 'runtime/ai')
+  if ($LASTEXITCODE -ne 0) { throw 'First-login session patch failed.' }
   Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
-  Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, ../tools/local_profiles.py $tools
+  Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, tools/FirstLoginSetup.py, ../tools/local_profiles.py $tools
   if ($portableBuild) {
     if (Test-Path ../dependencies/registry.json) {
       Copy-Item ../dependencies/registry.json (Join-Path $bundle 'dependency-registry.json')

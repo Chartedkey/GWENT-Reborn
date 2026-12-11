@@ -3,6 +3,12 @@ using Mono.Cecil.Cil;
 using System.Security.Cryptography;
 using System.Reflection.PortableExecutable;
 
+if (args is ["--first-login", var firstLoginDistribution, var firstLoginExpected])
+{
+    FirstLoginPatch.Apply(firstLoginDistribution, firstLoginExpected);
+    return;
+}
+
 if (args is not [var distribution, var expected])
     throw new ArgumentException("Expected Gwent AI distribution folder and original SHA-256.");
 var copies = new[] { "GwentAI.dll", "host/GwentAI.dll", "host-core/GwentAI.dll" };
