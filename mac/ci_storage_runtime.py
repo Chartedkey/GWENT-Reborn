@@ -6,9 +6,11 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from zipfile import ZipFile
 
 import ci_dxmt_runtime as ci
 import graphics
+import overlay
 import portable
 import prototype
 
@@ -33,8 +35,18 @@ def test_profile_creation(storage):
         assert uid > 0 and profiles.cached(directory)["username"] == name
         return uid
 
-    first = create("Ведьмак-42")
-    second = create("New Rival")
+    script = storage.ai / "scripts/local_session.py"
+    fixture = script.read_bytes()
+    # The SCM fixture removes the normal game launch block. Registration must
+    # exercise the actual session script and return before reaching that block.
+    with ZipFile(storage.work / "gwent-ai-v0.5.0.zip") as archive:
+        original = archive.read("gwent-ai/scripts/local_session.py").decode("utf-8")
+    try:
+        script.write_text(overlay.configure_session(original), encoding="utf-8")
+        first = create("Ведьмак-42")
+        second = create("New Rival")
+    finally:
+        script.write_bytes(fixture)
     assert first != second
     assert {row["id"] for row in profiles.users(directory)} == {first, second}
     database = directory / "ServerData/gwent.db"
