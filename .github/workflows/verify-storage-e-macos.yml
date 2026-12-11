@@ -1,0 +1,77 @@
+name: Verify the public Storage E macOS update
+on:
+  push:
+    branches: [ops/publish-storage-e]
+    paths: ['.github/workflows/verify-storage-e-macos.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mac-delivery:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Update test.7 from the public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          base=https://github.com/${{ github.repository }}/releases/download/mac-v0.1.8-test.7
+          full=GWENT-Reborn-macOS-Storage-arm64.zip
+          curl -fsSL --retry 3 "$base/$full" -o "$full"
+          printf '%s  %s\n' 3efdd6fce2dbda774ad4ddf38f20cd26f19bbd3ce574897c5db97c9dd6d970a5 "$full" | shasum -a 256 -c
+          ditto -x -k "$full" .
+          root="$PWD/GWENT Reborn"
+          app="$root/GWENT Reborn.app"
+          resources="$app/Contents/Resources"
+          codesign --verify --deep --strict "$app"
+          "$resources/python/bin/python3" -E -s -B "$resources/mac/prototype.py" --portable --root "$root" init
+          for folder in Original Dependencies Profiles Settings Runtime Game; do
+            printf '%s\n' "$folder" > "$root/$folder/c2-live-preservation.txt"
+          done
+          cat > api-probe.py <<'PY'
+          import json, subprocess, sys
+          import urllib.error
+          from pathlib import Path
+          script = Path(sys.argv.pop(1))
+          sys.path.insert(0, str(script.parent))
+          import updates
+          import portable_updates
+          public_api = updates.api
+          def runner_api(suffix):
+              try:
+                  return public_api(suffix)
+              except urllib.error.HTTPError as error:
+                  if error.code != 403 or "rate limit" not in str(error).lower():
+                      raise
+                  print("Hosted runner rate-limited; authenticating this GitHub metadata request.", file=sys.stderr)
+                  endpoint = "repos/Chartedkey/GWENT-Reborn" + suffix
+                  return json.loads(subprocess.check_output(["gh", "api", endpoint]))
+          updates.api = runner_api
+          portable_updates.main()
+          PY
+          tag() { /usr/libexec/PlistBuddy -c 'Print :RebornReleaseTag' "$app/Contents/Info.plist"; }
+          update() {
+            local current
+            current=$(tag)
+            "$resources/python/bin/python3" -E -s -B "$PWD/api-probe.py" "$resources/mac/app/portable_updates.py" --root "$root" --tag "$current" "$@"
+          }
+          test "$(tag)" = mac-v0.1.8-test.7
+          update check | grep -Fx 'REBORN_UPDATE='
+          update --test-builds check | grep -Fx 'REBORN_UPDATE=mac-v0.1.8-test.8'
+          update --test-builds install mac-v0.1.8-test.8
+          test "$(tag)" = mac-v0.1.8-test.8
+          codesign --verify --deep --strict "$app"
+          update rollback
+          test "$(tag)" = mac-v0.1.8-test.7
+          codesign --verify --deep --strict "$app"
+          update --test-builds install mac-v0.1.8-test.8
+          test "$(tag)" = mac-v0.1.8-test.8
+          codesign --verify --deep --strict "$app"
+          for folder in Original Dependencies Profiles Settings Runtime Game; do
+            grep -Fx "$folder" "$root/$folder/c2-live-preservation.txt"
+          done
+          test "$(find "$root/Updates/Packages" -name '*arm64-app.zip' | wc -l | tr -d ' ')" = 1
+          test "$(find "$root/Updates/Packages" -name '*Storage-arm64.zip' | wc -l | tr -d ' ')" = 0
+          echo 'PASS: original macOS updater discovered immutable test.8, installed component, rolled back and reapplied; signature and fixture data preserved'
