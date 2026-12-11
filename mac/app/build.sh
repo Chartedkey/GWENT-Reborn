@@ -18,7 +18,7 @@ for file in portable.py dependency-registry.json prototype.py overlay.py reborn_
   cp "$root/mac/$file" "$resources/mac/"
 done
 cp "$root/mac/app/updates.py" "$root/mac/app/portable_updates.py" "$root/mac/app/migration.py" "$resources/mac/app/"
-cp "$root/tools/dependency_archive.py" "$resources/mac/"
+cp "$root/tools/dependency_archive.py" "$root/tools/storage_maintenance.py" "$resources/mac/"
 cp "$root/dependencies/registry.json" "$resources/mac/preservation-registry.json"
 python3 -B - "$root/tools/local_profiles.py" "$resources/mac/local_profiles.py" <<'PY_PROFILES'
 from pathlib import Path

@@ -175,29 +175,44 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard self.lockFD >= 0, flock(self.lockFD, LOCK_EX | LOCK_NB) == 0 else {
                 self.abortLaunch("Закройте другой экземпляр лаунчера и повторите запуск."); return
             }
-            do {
-                self.settings = try LauncherSettings(self.root.appendingPathComponent("Settings/Launcher.json"))
-            } catch {
-                self.abortLaunch("Не удалось прочитать Settings/Launcher.json. " + error.localizedDescription)
+            let pending = self.root.appendingPathComponent("Backups/Transactions/StorageE/pending.json")
+            if FileManager.default.fileExists(atPath: pending.path) {
+                self.invoke("storage_maintenance.py", self.maintenanceArgs("recover"), showProgress: true) { code, output in
+                    guard code == 0 else {
+                        self.abortLaunch(self.errorText(output, fallback: "Не удалось восстановить прерванную операцию."))
+                        return
+                    }
+                    self.finishInitialization()
+                }
+            } else {
+                self.finishInitialization()
+            }
+        }
+    }
+
+    private func finishInitialization() {
+        do {
+            self.settings = try LauncherSettings(self.root.appendingPathComponent("Settings/Launcher.json"))
+        } catch {
+            self.abortLaunch("Не удалось прочитать Settings/Launcher.json. " + error.localizedDescription)
+            return
+        }
+        self.invoke("app/portable_updates.py", self.updateArgs("recover"), showProgress: true) { code, output in
+            guard code == 0 else {
+                self.abortLaunch(self.errorText(output, fallback: "Не удалось восстановить обновление."))
                 return
             }
-            self.invoke("app/portable_updates.py", self.updateArgs("recover"), showProgress: true) { code, output in
-                guard code == 0 else {
-                    self.abortLaunch(self.errorText(output, fallback: "Не удалось восстановить обновление."))
-                    return
-                }
-                if output.contains("REBORN_RESTART") {
-                    self.restartLauncher()
-                    return
-                }
-                self.layout()
-                self.ready = self.hasPrepared
-                self.finish(self.ready ? "Окружение готово." : "Импортируйте архивы зависимостей и выберите ZIP GWENT.")
-                if self.migrationAvailable && self.settings.string(forKey: "legacyDecision") == nil {
-                    self.showLegacyChoice()
-                } else {
-                    self.checkForUpdates(silent: true)
-                }
+            if output.contains("REBORN_RESTART") {
+                self.restartLauncher()
+                return
+            }
+            self.layout()
+            self.ready = self.hasPrepared
+            self.finish(self.ready ? "Окружение готово." : "Импортируйте архивы зависимостей и выберите ZIP GWENT.")
+            if self.migrationAvailable && self.settings.string(forKey: "legacyDecision") == nil {
+                self.showLegacyChoice()
+            } else {
+                self.checkForUpdates(silent: true)
             }
         }
     }
@@ -720,6 +735,16 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for (title, action) in actions {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
+        menu.addItem(.separator())
+        let maintenance: [(String, Selector)] = [
+            ("Создать резервную копию…", #selector(createBackup)),
+            ("Восстановить резервную копию…", #selector(restoreBackup)),
+            ("Найти и очистить старые установки…", #selector(findOldInstallations)),
+            ("Вернуть из карантина…", #selector(restoreQuarantine))
+        ]
+        for (title, action) in maintenance {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: dependencies.bounds.height), in: dependencies)
     }
 
@@ -756,6 +781,135 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         invoke("dependency_archive.py", arguments, showProgress: true) { code, _ in
             self.finish(code == 0 ? "Операция завершена. Отчёт в Logs/macOS/dependencies.log." :
                 "Есть недостающие или повреждённые файлы. См. Logs/macOS/dependencies.log.")
+        }
+    }
+
+    private var pendingMaintenance: Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent("Backups/Transactions/StorageE/pending.json").path)
+    }
+
+    private func maintenanceArgs(_ action: String, _ path: String? = nil) -> [String] {
+        ["--platform", "macos", "--root", root.path, action] + (path.map { [$0] } ?? [])
+    }
+
+    private func maintenance(_ action: String, _ path: String? = nil,
+                             then: @escaping (String) -> Void) {
+        start("Проверка данных хранилища…")
+        invoke("storage_maintenance.py", maintenanceArgs(action, path), showProgress: true) { code, output in
+            if code != 0 {
+                if self.pendingMaintenance {
+                    self.abortLaunch(self.errorText(output, fallback: "Перезапустите лаунчер для восстановления данных."))
+                    return
+                }
+                self.finish(self.errorText(output, fallback: "Операция хранилища не выполнена."))
+                return
+            }
+            self.finish("Операция хранилища завершена.")
+            then(output)
+        }
+    }
+
+    @objc private func createBackup() {
+        let picker = NSSavePanel()
+        picker.nameFieldStringValue = "GWENT-Reborn-Backup.zip"
+        picker.beginSheetModal(for: window) { answer in
+            if answer == .OK, let url = picker.url {
+                self.maintenance("backup", url.path) { _ in
+                    self.finish("Резервная копия проверена и сохранена.")
+                }
+            }
+        }
+    }
+
+    @objc private func restoreBackup() {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = true
+        picker.canChooseDirectories = false
+        picker.beginSheetModal(for: window) { answer in
+            guard answer == .OK, let url = picker.url else { return }
+            self.confirm("Восстановить резервную копию?",
+                         text: "Данные из ZIP заменят текущий прогресс. Перед заменой текущие данные будут сохранены в Backups.") {
+                self.maintenance("restore", url.path) { output in
+                    let alert = NSAlert()
+                    alert.messageText = "Данные восстановлены"
+                    alert.informativeText = output
+                    alert.runModal()
+                    self.restartLauncher()
+                }
+            }
+        }
+    }
+
+    private struct StorageCandidate: Decodable {
+        let name: String
+        let version: String?
+        let path: String
+        let size: Int64?
+        let user_data: String
+        let safe: Bool
+        let reason: String
+
+        var details: String {
+            let bytes = size.map { String($0) } ?? "?"
+            return "\(name) · \(version ?? "?")\n\(path)\n\(bytes) Б · пользовательские данные: \(user_data)\n\(reason)"
+        }
+    }
+
+    @objc private func findOldInstallations() {
+        maintenance("scan") { output in
+            let known = (try? JSONDecoder().decode([StorageCandidate].self, from: Data(output.utf8))) ?? []
+            let details = known.isEmpty ? "В известных путях ничего не найдено."
+                : known.map { $0.details }.joined(separator: "\n\n")
+            self.confirm("Проверить другую папку?", text: details) {
+                let picker = NSOpenPanel()
+                picker.canChooseDirectories = true
+                picker.canChooseFiles = false
+                picker.beginSheetModal(for: self.window) { answer in
+                    guard answer == .OK, let url = picker.url else { return }
+                    self.maintenance("inspect", url.path) { result in
+                        guard let item = try? JSONDecoder().decode(StorageCandidate.self, from: Data(result.utf8)) else {
+                            self.finish("Не удалось прочитать результат проверки папки.")
+                            return
+                        }
+                        if item.safe {
+                            self.confirm("Переместить в обратимый карантин?", text: item.details) {
+                                self.maintenance("quarantine", item.path) { _ in
+                                    self.finish("Копия программы помещена в карантин.")
+                                }
+                            }
+                        } else {
+                            let alert = NSAlert()
+                            alert.messageText = "Очистка этой папки недоступна"
+                            alert.informativeText = item.details
+                            alert.runModal()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private struct StoredCandidate: Decodable {
+        let id: String
+        let path: String
+        let version: String?
+    }
+
+    @objc private func restoreQuarantine() {
+        maintenance("quarantined") { output in
+            let items = (try? JSONDecoder().decode([StoredCandidate].self, from: Data(output.utf8))) ?? []
+            guard !items.isEmpty else { self.finish("Карантин пуст."); return }
+            let alert = NSAlert()
+            alert.messageText = "Выберите папку для возврата"
+            let selector = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 420, height: 28), pullsDown: false)
+            selector.addItems(withTitles: items.map { "\($0.version ?? "?") · \($0.path)" })
+            alert.accessoryView = selector
+            alert.addButton(withTitle: "Вернуть")
+            alert.addButton(withTitle: "Отмена")
+            guard alert.runModal() == .alertFirstButtonReturn, selector.indexOfSelectedItem >= 0 else { return }
+            self.maintenance("undo-quarantine", items[selector.indexOfSelectedItem].id) { _ in
+                self.finish("Папка возвращена из карантина.")
+            }
         }
     }
 
