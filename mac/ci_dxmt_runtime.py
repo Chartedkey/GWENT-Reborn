@@ -64,8 +64,12 @@ def install_fixture(root, archive, uv, env, storage=None):
     install_dxvk(ai, env, storage)
     venv = ai / ".venv"
     subprocess.run([uv, "venv", "--python", sys.executable, venv], check=True)
+    wheel = os.environ.get("REBORN_CI_WHEEL")
+    archive_options = ["--offline", "--no-index", "--find-links", str(Path(wheel).parent)] if wheel else []
     subprocess.run([uv, "pip", "install", "--python", venv / "bin/python",
-                    "-r", ai / "server/requirements.txt"], check=True)
+                    *archive_options, "-r", ai / "server/requirements.txt"], check=True)
+    if wheel:
+        print("PASS: backend Python dependencies installed offline from the verified wheel", flush=True)
     script = ai / "scripts/local_session.py"
     source = script.read_text()
     # Synthetic Settings bytes are enough for nginx. Use actual SQLite,

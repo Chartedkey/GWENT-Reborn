@@ -71,6 +71,13 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/astral-sh/uv/releases/download/0.10.9/uv-aarch64-apple-darwin.tar.gz -o "$uv/uv.tar.gz"
           printf '%s  %s\n' a92f61e9ac9b0f29668c15f56152e4a60143fca148ff5bfadb86718472c3f376 "$uv/uv.tar.gz" | shasum -a 256 -c
           tar -xzf "$uv/uv.tar.gz" -C "$uv" --strip-components=1
+          mkdir "$RUNNER_TEMP/wheelhouse"
+          wheel=websockets-15.0.1-cp312-cp312-macosx_11_0_arm64.whl
+          public="https://github.com/${{ github.repository }}/releases/download/deps-macos-v1"
+          curl -fsSL --proto '=https' --proto-redir '=https' "$public/$wheel" -o "$RUNNER_TEMP/wheelhouse/$wheel"
+          expected=$(python3 -c 'import json; print(next(x["sha256"] for x in json.load(open("dependencies/registry.json"))["components"] if x["id"] == "websockets-mac"))')
+          printf '%s  %s\n' "$expected" "$RUNNER_TEMP/wheelhouse/$wheel" | shasum -a 256 -c
+          export REBORN_CI_WHEEL="$RUNNER_TEMP/wheelhouse/$wheel"
           "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_runtime.py "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$uv/uv"
       - name: Upload checked version 7
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

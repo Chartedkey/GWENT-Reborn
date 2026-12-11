@@ -79,6 +79,15 @@ class ArchiveTests(unittest.TestCase):
         archive.save(io.BytesIO(b"shared"), target, first["size_bytes"], first["sha256"])
         self.assertEqual(target.read_bytes(), b"shared")
 
+    def test_verified_cache_export_skips_download(self):
+        for item in self.records[:2]:
+            source = self.install / "Cache/Downloads" / item["file"]
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(item["id"].encode())
+        def offline(*_, **__):
+            self.fail("cached source should prevent a request")
+        self.assertEqual(self.run_archive("collect", opener=offline), 0)
+
     def test_bad_pins_and_private_only_template(self):
         for name in ("../escape", "a/b", "NUL.zip", " C:", "readme. "):
             with self.assertRaises(ValueError):

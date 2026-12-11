@@ -168,6 +168,11 @@ def selected(records, platform, full):
             and item.get("purpose") in (FOLDERS if full else {"runtime"})]
 
 
+def cached_file(root, item):
+    cache = ordinary(root / "Cache/Downloads" / item["file"])
+    return cache if cache.is_file() and verified(cache, item["size_bytes"], item["sha256"]) else None
+
+
 def copy(source, target, item):
     if not verified(source, item["size_bytes"], item["sha256"]):
         raise ValueError(f"Source SHA-256 or size mismatch: {source.name}")
@@ -215,8 +220,9 @@ def process(args, report=print, open_url=None):
                 if not verified(target, size, digest):
                     if target.exists():
                         raise ValueError(f"Different file already exists: {target}")
-                    if local.exists():
-                        copy(local, target, item)
+                    supplied = local if local.exists() else cached_file(root, item)
+                    if supplied:
+                        copy(supplied, target, item)
                     elif args.command == "collect":
                         fetch(item, target, open_url)
                     else:
@@ -242,6 +248,8 @@ def process(args, report=print, open_url=None):
                 candidate = archive_file(location, item) if location else None
                 if candidate and candidate.exists():
                     copy(candidate, local, item)
+                elif cached := cached_file(root, item):
+                    copy(cached, local, item)
                 else:
                     fetch(item, local, open_url)
             report(f"{prefix} OK")
