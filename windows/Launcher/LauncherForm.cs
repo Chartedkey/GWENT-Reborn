@@ -7,7 +7,7 @@ internal sealed partial class LauncherForm : Form
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
         CardTextOptions? CardText = null, bool CheckOnStartup = true, bool AutoDownload = false,
         int Workers = SearchWorkers.Default, SearchSpeed Speed = SearchSpeed.Stock,
-        PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false);
+        PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false, RebornUiMode RebornUI = RebornUiMode.Off);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -258,6 +258,15 @@ internal sealed partial class LauncherForm : Form
                 WritePreferences();
             };
             table.Controls.Add(testBuilds);
+            var rebornUi = Picker(T("RebornUI выключен", "RebornUI off"),
+                T("RebornUI включён", "RebornUI enabled"), T("RebornUI: проверка блокировки", "RebornUI: test locked tile"));
+            rebornUi.SelectedIndex = Enum.IsDefined(preferences.RebornUI) ? (int)preferences.RebornUI : 0;
+            rebornUi.SelectedIndexChanged += (_, _) =>
+            {
+                preferences = preferences with { RebornUI = (RebornUiMode)rebornUi.SelectedIndex };
+                WritePreferences();
+            };
+            table.Controls.Add(rebornUi);
         }
         AddButton("История матчей", "Match history", ShowHistory);
         AddButton("Локализация карт", "Card localization", ShowLocalization);
@@ -395,7 +404,7 @@ internal sealed partial class LauncherForm : Form
             }
             var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
                 preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed,
-                preferences.Pace).GetAwaiter().GetResult();
+                preferences.Pace, Enum.IsDefined(preferences.RebornUI) ? preferences.RebornUI : RebornUiMode.Off, preferences.Russian).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
     }

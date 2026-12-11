@@ -83,6 +83,7 @@ internal static class PreparedIntegrity
             .Select(path => prefix + Path.GetRelativePath(directory, path).Replace('\\', '/'));
 
     private static bool IsClientFile(string name) =>
+        !name.Equals("client/" + RebornUiSession.ClientFile, StringComparison.OrdinalIgnoreCase) &&
         !name.EndsWith(".log", StringComparison.OrdinalIgnoreCase) &&
         (!name.StartsWith("client/UserData/", StringComparison.OrdinalIgnoreCase) ||
          name.StartsWith("client/UserData/GwentAI/cards/", StringComparison.OrdinalIgnoreCase));

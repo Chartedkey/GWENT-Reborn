@@ -66,7 +66,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
 
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
         CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock,
-        PracticePace pace = PracticePace.Original)
+        PracticePace pace = PracticePace.Original, RebornUiMode uiMode = RebornUiMode.Off, bool uiRussian = false)
     {
         var arguments = SessionArguments(windowed, searchWorkers);
         using var operation = Lock();
@@ -108,7 +108,14 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         var definitions = Path.Combine(Client, CardLocalization.RelativePath);
         CardLocalization.VerifyMechanics(definitions);
         localization.Apply(textOptions);
-        try { await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package)); }
+        try
+        {
+            var mod = storage?.PathFor("Game/Client/" + RebornUiSession.ClientFile)
+                ?? ClientStore.SafePath(Client, RebornUiSession.ClientFile);
+            using var ui = RebornUiSession.Attach(package, mod, uiMode);
+            await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package),
+                uiMode: ui is null ? RebornUiMode.Off : uiMode, uiRussian: uiRussian);
+        }
         finally { localization.Recover(); }
         return ProfileMatchReports().Count(path => !previous.Contains(path));
     }
@@ -572,11 +579,21 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
 
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
         SearchSpeed speed = SearchSpeed.Stock, PracticePace pace = PracticePace.Original,
-        string? profileModule = null, string? createProfile = null)
+        string? profileModule = null, string? createProfile = null, RebornUiMode uiMode = RebornUiMode.Off, bool uiRussian = false)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
         info.Environment.Remove("REBORN_CREATE_PROFILE");
+        info.Environment.Remove(RebornUiSession.ModeVariable);
+        info.Environment.Remove("REBORN_UI_LANGUAGE");
+        info.Environment.Remove(RebornUiSession.LogVariable);
+        if (uiMode != RebornUiMode.Off)
+        {
+            info.Environment["REBORN_UI_LANGUAGE"] = uiRussian ? "ru" : "en";
+            info.Environment[RebornUiSession.ModeVariable] = uiMode == RebornUiMode.Locked ? "locked" : "enabled";
+            info.Environment[RebornUiSession.LogVariable] = storage?.PathFor("Logs/Windows/reborn-ui.log")
+                ?? Path.Combine(Path.GetDirectoryName(userRoot)!, "reborn-ui.log");
+        }
         info.Environment.Remove("REBORN_FIRST_LOGIN_FILE");
         info.Environment.Remove("REBORN_FIRST_LOGIN_DIAGNOSTICS");
         info.Environment.Remove("REBORN_FIRST_LOGIN_ROOT");

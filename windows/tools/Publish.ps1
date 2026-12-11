@@ -45,11 +45,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Gwent AI definition and search-budget patch failed.' }
     ./tools/BuildSessionNet.ps1 $bundle
   }
-  python -B tools/ConfigureProfileLaunch.py (Join-Path $bundle 'runtime/ai/scripts/windows_session.py')
-  if ($LASTEXITCODE -ne 0) { throw 'Windows profile launch configuration failed.' }
+  $sessionScript = Join-Path $bundle 'runtime/ai/scripts/windows_session.py'
+  if (!(Select-String -Quiet -SimpleMatch 'with_name("profile_registration.py")' -LiteralPath $sessionScript)) {
+    python -B tools/ConfigureProfileLaunch.py $sessionScript
+    if ($LASTEXITCODE -ne 0) { throw 'Windows profile launch configuration failed.' }
+  }
   Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
   Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, tools/profile_registration.py, ../tools/local_profiles.py $tools
+  Copy-Item tools/RebornUI/RebornUI.dll $tools
   if ($portableBuild) {
     if (Test-Path ../dependencies/registry.json) {
       Copy-Item ../dependencies/registry.json (Join-Path $bundle 'dependency-registry.json')
