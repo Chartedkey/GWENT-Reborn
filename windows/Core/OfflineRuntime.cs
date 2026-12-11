@@ -523,6 +523,8 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var key in info.Environment.Keys.ToArray())
         {
@@ -557,6 +559,8 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         if (Environment.GetEnvironmentVariable(turnExperiment) == "shared")
             info.Environment["GWENT_REBORN_FULL_TURN"] = "shared";
         info.Environment["REBORN_MATCHES"] = matches;
+        info.ArgumentList.Add("-X");
+        info.ArgumentList.Add("utf8");
         info.ArgumentList.Add("-B");
         info.ArgumentList.Add(script);
         foreach (var argument in arguments)

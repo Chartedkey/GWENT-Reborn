@@ -22,6 +22,8 @@ text = text.replace('            collection = request(apath + "/cards")["items"]
 text = text.replace('            self.assertEqual(len(profiles.users(self.runtime)), 2)',
                     '            self.assertEqual(request(apath + "/currencies")["items"], currencies)\n'
                     '            self.assertEqual(len(profiles.users(self.runtime)), 2)')
+text = text.replace('[sys.executable, "-B", str(Path(profiles.__file__))',
+                    '[sys.executable, "-X", "utf8", "-B", str(Path(profiles.__file__))')
 if (package / "tools/FirstLoginSetup.py").is_file():
     text = text.replace('                exec(compile(code, str(path), "exec"), module)', """
                 import types

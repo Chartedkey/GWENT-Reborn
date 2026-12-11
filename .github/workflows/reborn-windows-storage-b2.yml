@@ -85,7 +85,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Packaged first-login dialog regression failed.' }
           $env:REBORN_TEST_AI = Join-Path $core 'runtime/ai'
           $env:PYTHONPATH = Join-Path $core 'tools'
-          & "$core/runtime/python/python.exe" -B tools/TestStorageProfiles.py "$core"
+          & "$core/runtime/python/python.exe" -X utf8 -B tools/TestStorageProfiles.py "$core"
           if ($LASTEXITCODE -ne 0) { throw 'Portable profiles regression failed.' }
       - name: Validate signed Unity patch and offline runtime
         env:

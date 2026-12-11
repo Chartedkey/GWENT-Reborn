@@ -82,7 +82,9 @@ def transform(source):
 '''
     # Clear the bootstrap flag from the normal game's environment, even if set
     # externally. It is present only in the first, unauthenticated process.
-    binding = section(bind, gamestart)
+    binding = section(bind, gamestart).replace(
+        '[sys.executable, str(paths.SERVER / "commservice.py"), "--standalone"]',
+        '[sys.executable, "-X", "utf8", str(paths.SERVER / "commservice.py"), "--standalone"]')
     binding += '        game_env["GWENT_USERS_FILE"] = env["GWENT_USERS_FILE"]\n'
     script = source.replace(body, profile_setup + game_env +
         '        game_env.pop("REBORN_FIRST_LOGIN_FILE", None)\n\n' +
@@ -99,7 +101,7 @@ def transform(source):
         profile_module = os.environ.get("REBORN_PROFILE_MODULE")
         if name == "server" and profile_module:
             wrapper = Path(profile_module).with_name("FirstLoginSetup.py")
-            start(name, [sys.executable, str(wrapper), "--serve", str(server)], env)
+            start(name, [sys.executable, "-X", "utf8", str(wrapper), "--serve", str(server)], env)
         else:
             start(name, [sys.executable, str(server)], env)''')
 
