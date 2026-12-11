@@ -1,0 +1,39 @@
+name: Verify the published Windows First Login update
+on:
+  push:
+    branches: [ops/publish-windows-first-login]
+    paths: ['.github/workflows/verify-windows-first-login.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows-delivery:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.404
+      - name: Update the original test.7 installation from the public feed
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'First Login live'
+          $outer = Join-Path $env:RUNNER_TEMP 'test7.zip'
+          gh api "repos/$env:GH_REPO/actions/artifacts/16535406852/zip" > $outer
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $outer).Hash -ne '4124ecafc241c7345601f017c4f73ab5feea7d1685c18a0f1d56c226e8e8f5c0') {
+            throw 'Test.7 CI artifact checksum failed.'
+          }
+          $artifacts = Join-Path $env:RUNNER_TEMP 'test7-assets'
+          Expand-Archive -LiteralPath $outer -DestinationPath $artifacts
+          Expand-Archive -LiteralPath (Join-Path $artifacts 'GWENT-Reborn-Storage-B2-Windows-x64.zip') -DestinationPath $base
+          $env:REBORN_PROBE_ROOT = Join-Path $base 'GWENT Reborn'
+          $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $probe = New-Item -ItemType Directory -Path (Join-Path $base 'Probe')
+          [IO.File]::WriteAllBytes((Join-Path $probe Probe.csproj), [Convert]::FromBase64String('PFByb2plY3QgU2RrPSJNaWNyb3NvZnQuTkVULlNkayI+CiAgPFByb3BlcnR5R3JvdXA+PFRhcmdldEZyYW1ld29yaz5uZXQxMC4wPC9UYXJnZXRGcmFtZXdvcms+PE91dHB1dFR5cGU+RXhlPC9PdXRwdXRUeXBlPjxJbXBsaWNpdFVzaW5ncz5lbmFibGU8L0ltcGxpY2l0VXNpbmdzPjwvUHJvcGVydHlHcm91cD4KICA8SXRlbUdyb3VwPjxSZWZlcmVuY2UgSW5jbHVkZT0iQ29yZSI+PEhpbnRQYXRoPi4uL0dXRU5UIFJlYm9ybi9Db3JlL1dpbmRvd3MvMC4zLjMtdGVzdC43L0NvcmUuZGxsPC9IaW50UGF0aD48L1JlZmVyZW5jZT48L0l0ZW1Hcm91cD4KPC9Qcm9qZWN0Pgo='))
+          [IO.File]::WriteAllBytes((Join-Path $probe Program.cs), [Convert]::FromBase64String('dXNpbmcgUmVib3JuOwp1c2luZyB2YXIgdGltZSA9IG5ldyBDYW5jZWxsYXRpb25Ub2tlblNvdXJjZShUaW1lU3Bhbi5Gcm9tTWludXRlcyg2KSk7CnZhciBzdG9yYWdlID0gbmV3IFBvcnRhYmxlU3RvcmFnZShFbnZpcm9ubWVudC5HZXRFbnZpcm9ubWVudFZhcmlhYmxlKCJSRUJPUk5fUFJPQkVfUk9PVCIpISk7CnN0b3JhZ2UuSW5pdGlhbGl6ZSgpOwp2YXIgZmlsZXMgPSBuZXdbXSB7ICJPcmlnaW5hbC9BcmNoaXZlcy9pbnB1dC5maXh0dXJlIiwgIkRlcGVuZGVuY2llcy9BcmNoaXZlcy9kZXBlbmRlbmN5LmZpeHR1cmUiLCAiUHJvZmlsZXMvU2VydmVyRGF0YS9wcm9ncmVzcy5maXh0dXJlIiwKICAgICJQcm9maWxlcy9IaXN0b3J5L2ZpcnN0LWxvZ2luLmZpeHR1cmUiLCAiR2FtZS9DbGllbnQvY2xpZW50LmZpeHR1cmUiLCAiUnVudGltZS9XaW5kb3dzL3J1bnRpbWUuZml4dHVyZSIsICJTZXR0aW5ncy9zZXR0aW5ncy5maXh0dXJlIiB9Owpmb3JlYWNoICh2YXIgZmlsZSBpbiBmaWxlcykKewogICAgRGlyZWN0b3J5LkNyZWF0ZURpcmVjdG9yeShQYXRoLkdldERpcmVjdG9yeU5hbWUoc3RvcmFnZS5QYXRoRm9yKGZpbGUpKSEpOwogICAgRmlsZS5Xcml0ZUFsbFRleHQoc3RvcmFnZS5QYXRoRm9yKGZpbGUpLCBmaWxlKTsKfQp2YXIgZnJvbSA9IFJlbGVhc2VWZXJzaW9uLlBhcnNlKCIwLjMuMy10ZXN0LjciKTsKdmFyIHRvID0gUmVsZWFzZVZlcnNpb24uUGFyc2UoIjAuMy4zLXRlc3QuOCIpOwppZiAoYXdhaXQgUmVsZWFzZVVwZGF0ZXMuQ2hlY2tBc3luYyhmcm9tLCBmYWxzZSwgdGltZS5Ub2tlbiwgcG9ydGFibGU6IHRydWUpIGlzIG5vdCBudWxsKQogICAgdGhyb3cgbmV3IEV4Y2VwdGlvbigiVGVzdCByZWxlYXNlIG9mZmVyZWQgd2l0aG91dCBvcHQtaW4iKTsKdmFyIHJlbGVhc2UgPSBhd2FpdCBSZWxlYXNlVXBkYXRlcy5DaGVja0FzeW5jKGZyb20sIHRydWUsIHRpbWUuVG9rZW4sIHBvcnRhYmxlOiB0cnVlKTsKaWYgKHJlbGVhc2U/LlRhZyAhPSAidjAuMy4zLXRlc3QuOCIpIHRocm93IG5ldyBFeGNlcHRpb24oIldyb25nIHJlbGVhc2Ugb3IgcGxhdGZvcm0iKTsKdmFyIHZlcnNpb25zID0gbmV3IFBvcnRhYmxlVmVyc2lvbnMoc3RvcmFnZSk7CmF3YWl0IHZlcnNpb25zLkluc3RhbGxBc3luYyhyZWxlYXNlLCBmcm9tLCB0aW1lLlRva2VuKTsKQ2hlY2sodG8pOwp2ZXJzaW9ucy5Sb2xsYmFjayh0byk7CkNoZWNrKGZyb20pOwphd2FpdCB2ZXJzaW9ucy5JbnN0YWxsQXN5bmMocmVsZWFzZSwgZnJvbSwgdGltZS5Ub2tlbik7CkNoZWNrKHRvKTsKdmFyIHBhY2thZ2VzID0gRGlyZWN0b3J5LkdldEZpbGVzKHN0b3JhZ2UuUGF0aEZvcigiVXBkYXRlcy9QYWNrYWdlcyIpLCAiKi56aXAiLCBTZWFyY2hPcHRpb24uQWxsRGlyZWN0b3JpZXMpCiAgICAuU2VsZWN0KHBhdGggPT4gUGF0aC5HZXRGaWxlTmFtZShwYXRoKVs2NS4uXSkuVG9IYXNoU2V0KFN0cmluZ0NvbXBhcmVyLk9yZGluYWxJZ25vcmVDYXNlKTsKaWYgKCFwYWNrYWdlcy5TZXRFcXVhbHMobmV3W10geyAiY29tcG9uZW50LWxhdW5jaGVyLnppcCIsICJjb21wb25lbnQtcnVudGltZS56aXAiLCAiY29tcG9uZW50LWFpLWVuZ2luZS56aXAiIH0pKQogICAgdGhyb3cgbmV3IEV4Y2VwdGlvbigiVW5leHBlY3RlZCB1cGRhdGVyIGRvd25sb2FkczogIiArIHN0cmluZy5Kb2luKCIsICIsIHBhY2thZ2VzKSk7CkNvbnNvbGUuV3JpdGVMaW5lKCJQQVNTOiBvcmlnaW5hbCBXaW5kb3dzIHVwZGF0ZXIgZGlzY292ZXJlZCBhbmQgaW5zdGFsbGVkIHB1YmxpYyB0ZXN0LjgsIHJvbGxlZCBiYWNrIGFuZCByZWFwcGxpZWQ7IGZpeHR1cmUgZGF0YSBwcmVzZXJ2ZWQiKTsKdm9pZCBDaGVjayhSZWxlYXNlVmVyc2lvbiB2ZXJzaW9uKQp7CiAgICB2ZXJzaW9ucy5WZXJpZnlBY3RpdmUoc3RvcmFnZS5QYXRoRm9yKCQiQ29yZS9XaW5kb3dzL3t2ZXJzaW9ufSIpLCB2ZXJzaW9uKTsKICAgIGlmIChmaWxlcy5BbnkoZmlsZSA9PiBGaWxlLlJlYWRBbGxUZXh0KHN0b3JhZ2UuUGF0aEZvcihmaWxlKSkgIT0gZmlsZSkpIHRocm93IG5ldyBFeGNlcHRpb24oIkRhdGEgY2hhbmdlZCIpOwp9Cg=='))
+          dotnet run --project (Join-Path $probe Probe.csproj) -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Windows delivery probe failed.' }
