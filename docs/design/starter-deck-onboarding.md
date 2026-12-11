@@ -11,9 +11,9 @@
 | Фракция | Сборки из принятого реестра |
 |---|---|
 | Чудовища | Nekker Consume |
-| Нильфгаард | Alchemy Adzikov, Freddybabes и kacper322 с Open #7, Spies из Snapshot #3 |
+| Нильфгаард | Alchemy Adzikov и kacper322, сборка Freddybabes с Open #7 с неподтверждённым архетипом, Spies из Snapshot #3 |
 | Королевства Севера | Foltest 40 |
-| Скоя’таэли | Сборка kacper322 с Open #7 и Dwarfs из Snapshot #3 |
+| Скоя’таэли | Tempo Brouver kacper322 с Open #7 и Dwarfs из Snapshot #3 |
 | Скеллиге | Veterans |
 
 ## Для будущего этапа экономики

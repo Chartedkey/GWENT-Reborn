@@ -60,6 +60,8 @@ const factions = [
 ];
 const tips = {
   "nilfgaard-alchemy": "Используйте алхимию вместе с винцерскими новичками. Настойки и точечный урон помогают отвечать на ключевые карты.",
+  "tempo-brouver": "Цепочки розыгрышей эльфов дают очки за один ход. Брувер помогает найти ситуативный ответ из серебряных карт.",
+  "open7-53718": "Совмещайте алхимию с розыгрышем пехоты. Кантарелла и Иоахим дают дополнительные способы развить ход.",
   "scoiatael-dwarves": "Разыгрывайте краснолюдов цепочкой и усиливайте отряды, которые останутся на поле между раундами.",
   "consume-nekkers": "Поглощайте своих существ, чтобы растить накеров и получать пользу от гибели союзных отрядов.",
   "emhyr-spies": "Используйте шпионов для добора и запуска связанных способностей. Возврат карты Эмгыром даёт дополнительный розыгрыш.",
@@ -107,8 +109,8 @@ try {
     for (const choice of el("presets").children) choice.setAttribute("aria-pressed", String(choice.dataset.id === row.entry.deck_id));
     el("feedback").textContent = "";
     el("deck-name").textContent = row.deck.name;
-    el("archetype").textContent = archetypes.get(row.entry.archetype_id);
-    el("strategy").textContent = tips[row.entry.archetype_id] ?? "";
+    el("archetype").textContent = archetypes.get(row.entry.archetype_id) ?? "Архетип ожидает подтверждения";
+    el("strategy").textContent = tips[row.entry.deck_id] ?? tips[row.entry.archetype_id] ?? "";
     el("leader-name").textContent = row.deck.leader.name;
     const counts = new Map();
     for (const card of row.deck.cards) {
