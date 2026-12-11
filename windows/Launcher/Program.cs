@@ -54,6 +54,8 @@ internal static class Program
                 return 0;
             }
 
+            if (interactive && File.Exists(storage.PathFor(LauncherForm.PendingRestore)))
+                LauncherForm.RunStorageMaintenance(storage, new OfflineRuntime(storage.Root, storage), "recover");
             ApplicationConfiguration.Initialize();
             if (args is ["--settings-self-test", var screenshot])
             {

@@ -248,6 +248,13 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         if (incomplete is not null) Directory.Delete(incomplete,recursive: true);
     }
 
+    public void VerifyPreparedForMaintenance(string package)
+    {
+        if (LaunchBlocker() is not null)
+            throw new InvalidOperationException("Prepare the current installation first.");
+        CheckPreparedPackage(package);
+    }
+
     internal void CheckPreparedPackage(string package)
     {
         if (storage is null)

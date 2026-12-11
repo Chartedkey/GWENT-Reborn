@@ -150,7 +150,7 @@ internal static class MelonIntegrityTests
         Require(Pruned.All(name => !File.Exists(Module(storage, name))), "No deleted module was restored");
         Require(preserved.All(entry => File.ReadAllText(storage.PathFor(entry.Key)) == entry.Value),
             "Local data and original archives remain unchanged");
-        if (installedVersion == "0.3.3-test.5")
+        if (installedVersion != "0.3.3-test.4")
         {
             versions.Rollback(updated);
             await VerifyBootstrap(previous);

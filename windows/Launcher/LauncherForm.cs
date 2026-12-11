@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Reflection;
 using Reborn;
 
-internal sealed class LauncherForm : Form
+internal sealed partial class LauncherForm : Form
 {
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
         CardTextOptions? CardText = null, bool CheckOnStartup = true, bool AutoDownload = false,
@@ -227,6 +227,7 @@ internal sealed class LauncherForm : Form
         storageMenu.Items.Add(T("Экспортировать зависимости", "Export dependencies"), null, (_, _) => ExportDependencies());
         storageMenu.Items.Add(T("Открыть папку зависимостей", "Open dependencies folder"), null, (_, _) =>
             OpenFolder(storage.PathFor("Dependencies")));
+        AddMaintenanceMenu(storageMenu);
         var storageButton = AddButton("Хранилище", "Storage", () => { });
         storageButton.ContextMenuStrip = storageMenu;
         storageButton.Click += (_, _) => storageMenu.Show(storageButton, 0, storageButton.Height);
@@ -302,10 +303,11 @@ internal sealed class LauncherForm : Form
     private void RefreshPlay()
     {
         if (play is null || gameGate is null || busy) return;
-        var blocker = offline.LaunchBlocker();
+        var blocker = File.Exists(storage.PathFor(PendingRestore)) ? "restore" : offline.LaunchBlocker();
         play.Enabled = packageVerified && blocker is null;
         gameGate.Text = blocker switch
         {
+            "restore" => T("Перезапустите лаунчер для восстановления данных.", "Restart the launcher to recover your data."),
             "preparation" => T("Сначала подготовьте игровое окружение.", "Prepare the game environment first."),
             _ => T("Готово к локальному запуску.", "Ready for local play.")
         };

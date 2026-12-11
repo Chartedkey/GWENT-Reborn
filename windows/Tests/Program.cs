@@ -3,6 +3,11 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--storage-e-update", var installedTest6, var candidateStorageE])
+{
+    await MelonIntegrityTests.VerifyUpdate(installedTest6, candidateStorageE, "0.3.3-test.6", "0.3.3-test.7");
+    return;
+}
 if (args is ["--storage-d-update", var installedTest5, var candidateStorageD])
 {
     await MelonIntegrityTests.VerifyUpdate(installedTest5, candidateStorageD, "0.3.3-test.5", "0.3.3-test.6");

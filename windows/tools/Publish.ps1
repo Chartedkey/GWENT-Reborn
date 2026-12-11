@@ -51,7 +51,7 @@ try {
   if ($portableBuild) {
     if (Test-Path ../dependencies/registry.json) {
       Copy-Item ../dependencies/registry.json (Join-Path $bundle 'dependency-registry.json')
-      Copy-Item ../tools/dependency_archive.py $tools
+      Copy-Item ../tools/dependency_archive.py, ../tools/storage_maintenance.py $tools
     } else {
       Copy-Item security/dependency-registry.json $bundle
     }
