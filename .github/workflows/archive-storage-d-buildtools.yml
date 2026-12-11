@@ -1,0 +1,29 @@
+name: Archive Storage D.1 build tools
+on:
+  push:
+    branches: [ops/storage-d-buildtools]
+    paths: ['.github/workflows/archive-storage-d-buildtools.yml', 'dependencies/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download from immutable releases, package and verify each extracted file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B dependencies/storage_d_buildtools.py "$RUNNER_TEMP"
+      - name: Upload the verified ZIP as a single file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ runner.temp }}/GWENT-Reborn-Storage-D-BuildTools.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
