@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using CrimsonUI;
 using GwentUnity;
-using GwentGameplay;
 using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
@@ -128,7 +127,8 @@ namespace RebornUI
         private sealed class Tile
         {
             private static FieldInfo sectionField, prefabField, contentField, titleField, titleLocalizationField,
-                descriptionField, descriptionLocalizationField, artworkField, popupControlField, currentSectionField, binderField, assetLoaderField, mainCameraField, overlayCameraField;
+                descriptionField, descriptionLocalizationField, artworkField, popupControlField, currentSectionField, binderField, assetLoaderField, mainCameraField, overlayCameraField,
+                popupTitleField, popupBindingsField;
             private static MethodInfo highlightMethod;
             private static PropertyInfo textProperty;
             private readonly UIMainMenuWindow owner;
@@ -137,12 +137,9 @@ namespace RebornUI
             private UIMainMenuPane pane, shopPane;
             private PopupPanel popup;
             private PopupData ownPopup;
-            private GameObject backdrop;
-            private CardViewFactory artFactory;
-            private CardView factionCard;
-            private bool artReady, attempted, closed, restoreFocus;
-            private bool menuVisible;
-            private int width, height, readyFrames, artFrames;
+            private bool starterArtwork, shopArtwork, attempted, closed, restoreFocus;
+            private float artworkDeadline, popupDeadline;
+            private int width, height;
             private bool fullscreen;
             private float scale;
             private Rect canvasPixels;
@@ -171,6 +168,8 @@ namespace RebornUI
                 artworkField = Field(typeof(UIMainMenuPane), "m_RawImage");
                 assetLoaderField = Field(typeof(UIMainMenuPane), "m_AssetLoader");
                 popupControlField = Field(typeof(PopupPanel), "m_Control");
+                popupTitleField = Field(typeof(PopupControl), "m_TitleLabel");
+                popupBindingsField = Field(typeof(PopupControl), "m_Bindings");
                 currentSectionField = Field(typeof(UIMainMenuContentPanel), "m_CurrentSection");
                 binderField = Field(typeof(UIMainMenuWindow), "m_Binder");
                 mainCameraField = Field(typeof(UIPanelSorter), "m_UIMainCamera");
@@ -209,12 +208,16 @@ namespace RebornUI
                 this.title = title;
             }
 
-            private bool Visible()
+            private bool IsCurrentShop()
             {
                 if (owner == null || !owner.gameObject.activeInHierarchy) return false;
-                UIMainMenuContentPanel content = owner.ParentSection.ParentContentPanel;
-                return content.IsEnabled && content.NavigationActive &&
-                    ReferenceEquals(currentSectionField.GetValue(content), owner.ParentSection);
+                UIMainMenuContentPanel panel = owner.ParentSection.ParentContentPanel;
+                return panel.IsEnabled && ReferenceEquals(currentSectionField.GetValue(panel), owner.ParentSection);
+            }
+
+            private bool Visible()
+            {
+                return IsCurrentShop() && owner.ParentSection.ParentContentPanel.NavigationActive;
             }
 
             private void AddPanes()
@@ -266,7 +269,6 @@ namespace RebornUI
                 {
                     pane = CreatePane("RebornUI.StarterDeck", title, Open, starter);
                     shopPane = CreatePane("RebornUI.RebornShop", "REBORN SHOP", delegate { }, shop);
-                    CopyStockArtwork(stock[2], shopPane);
                     pane.SetEnabled(!locked);
                     shopPane.SetEnabled(false);
                     Canvas.ForceUpdateCanvases();
@@ -282,12 +284,9 @@ namespace RebornUI
                         return;
                     }
 
-                    artFrames = 0;
-                    artReady = false;
-                    artFactory = Singleton<CardViewFactory>.Instance;
-                    if (artFactory != null)
-                        factionCard = artFactory.GetFactionCardView(EFactionId.NorthernRealms);
-                    if (factionCard == null) Log("The original faction card render is unavailable in MainMenu.");
+                    starterArtwork = shopArtwork = false;
+                    artworkDeadline = Time.realtimeSinceStartup + 3f;
+                    UpdateArtwork();
                     Log("Shop extension created (Starter Deck " + (locked ? "locked" : "enabled") + "; Reborn Shop locked).");
                 }
                 catch
@@ -338,7 +337,17 @@ namespace RebornUI
                 }
             }
 
-            private static void CopyStockArtwork(UIMainMenuPane source, UIMainMenuPane target)
+            private void UpdateArtwork()
+            {
+                // Both source panes share this window's lifetime. Reuse art
+                // already loaded by the native menu, without binding its actions.
+                if (!starterArtwork)
+                    starterArtwork = CopyStockArtwork(owner.Panes[0], pane, "Starter Deck", "Card Kegs");
+                if (!shopArtwork)
+                    shopArtwork = CopyStockArtwork(owner.Panes[2], shopPane, "Reborn Shop", "Open Keg");
+            }
+
+            private static bool CopyStockArtwork(UIMainMenuPane source, UIMainMenuPane target, string label, string donor)
             {
                 var sourceArt = (RawImage)artworkField.GetValue(source);
                 var targetArt = (RawImage)artworkField.GetValue(target);
@@ -348,22 +357,20 @@ namespace RebornUI
                 var destination = targetLoader == null ? null : targetLoader.GetComponent<Image>();
                 if (icon != null && icon.gameObject.activeSelf && icon.sprite != null && destination != null)
                 {
-                    // Share only the rendered sprite, not the loader's
-                    // references, kind, actions, sale badge or callbacks.
                     destination.sprite = icon.sprite;
                     destination.gameObject.SetActive(true);
                     targetArt.gameObject.SetActive(false);
-                    return;
+                    Log(label + " uses the native " + donor + " sprite.");
+                    return true;
                 }
                 if (sourceArt == null || !sourceArt.gameObject.activeSelf || sourceArt.texture == null)
-                {
-                    Log("Open Keg artwork is not ready; retaining REBORN SHOP's native pane frame.");
-                    return;
-                }
+                    return false;
                 targetArt.texture = sourceArt.texture;
                 targetArt.uvRect = sourceArt.uvRect;
                 targetArt.gameObject.SetActive(true);
                 if (targetLoader != null) targetLoader.gameObject.SetActive(false);
+                Log(label + " uses the native " + donor + " texture.");
+                return true;
             }
 
             private static void SetLabel(UIMainMenuPane pane, FieldInfo text, FieldInfo localization, string value)
@@ -614,15 +621,7 @@ namespace RebornUI
 
             internal void Update()
             {
-                bool visible = Visible();
-                if (menuVisible && !visible)
-                {
-                    ClosePopup(false);
-                    RemovePanes();
-                    attempted = false;
-                }
-                menuVisible = visible;
-                if (!visible) readyFrames = 0;
+                bool current = IsCurrentShop();
                 bool resized = width != Screen.width || height != Screen.height || fullscreen != Screen.fullScreen ||
                     (canvas != null && (scale != canvas.scaleFactor || canvasPixels != canvas.pixelRect));
                 if (resized && attempted)
@@ -630,10 +629,9 @@ namespace RebornUI
                     ClosePopup(false);
                     RemovePanes();
                     attempted = false;
-                    readyFrames = 0;
                 }
-                if (!attempted && visible && owner.ParentSection.ParentContentPanel.GetTransitionPercentage() >= 0.99f
-                    && ++readyFrames >= 2)
+
+                if (!attempted && Visible() && owner.ParentSection.ParentContentPanel.GetTransitionPercentage() >= 0.99f)
                 {
                     attempted = true;
                     width = Screen.width;
@@ -642,34 +640,34 @@ namespace RebornUI
                     AddPanes();
                     if (canvas != null) { scale = canvas.scaleFactor; canvasPixels = canvas.pixelRect; }
                 }
-                if (pane != null && factionCard != null && !artReady)
+
+                if (pane != null && shopPane != null)
                 {
-                    if (factionCard.TextureLoaded && factionCard.GetCurrentTexture() != null)
+                    // Reuse the validated positions while the native carousel
+                    // moves. Suppress the pair whenever a neighbour covers them.
+                    bool show = current && !Obstructed(Bounds(pane.transform), Bounds(shopPane.transform));
+                    if (pane.gameObject.activeSelf != show)
                     {
-                        ((RawImage)artworkField.GetValue(pane)).texture = factionCard.GetCurrentTexture();
-                        artReady = true;
+                        pane.gameObject.SetActive(show);
+                        shopPane.gameObject.SetActive(show);
                     }
-                    else if (++artFrames > 180)
+
+                    if ((!starterArtwork || !shopArtwork) && artworkDeadline > 0f && show)
                     {
-                        ReleaseArt();
-                        Log("Original faction card texture did not become ready.");
-                    }
-                }
-                if (ownPopup != null && popup != null)
-                {
-                    var control = (PopupControl)popupControlField.GetValue(popup);
-                    if (control == null || !ReferenceEquals(control.CurrentPopupData, ownPopup))
-                        ClosePopup(false);
-                }
-                if (restoreFocus && visible && pane != null && popup != null)
-                {
-                    var control = (PopupControl)popupControlField.GetValue(popup);
-                    if (control != null && control.Visibility == CrimsonUIBehaviour.EVisibility.Hidden)
-                    {
-                        restoreFocus = false;
-                        pane.Select();
+                        UpdateArtwork();
+                        if (Time.realtimeSinceStartup > artworkDeadline)
+                        {
+                            artworkDeadline = 0f;
+                            if (!starterArtwork && !CopyStockArtwork(owner.Panes[1], pane, "Starter Deck", "Meteorite Powder") &&
+                                !CopyStockArtwork(owner.Panes[2], pane, "Starter Deck", "Open Keg"))
+                                Log("Starter Deck: native menu artwork failed to load; leaving the frame intact.");
+                            if (!shopArtwork) Log("Reborn Shop: Open Keg artwork failed to load.");
+                        }
                     }
                 }
+
+                if (!current && ownPopup != null) ClosePopup(false);
+                else UpdatePopup();
             }
 
             private void Open()
@@ -681,45 +679,74 @@ namespace RebornUI
                     if (popup == null || popup.IsPopupVisible()) return;
                     var control = (PopupControl)popupControlField.GetValue(popup);
                     if (control == null || control.CurrentPopupData != null) return;
-                    Canvas popupCanvas = control.GetComponentInParent<Canvas>();
-                    RectTransform parent = popupCanvas == null ? null : popupCanvas.rootCanvas.transform as RectTransform;
-                    if (parent == null || control.transform == parent)
-                        throw new InvalidOperationException("The native popup Canvas is unavailable.");
-                    Transform popupBranch = control.transform;
-                    while (popupBranch.parent != parent) popupBranch = popupBranch.parent;
 
-                    ownPopup = new PopupData { title = title, titleIsLocKey = false, messageIsLocKey = false };
+                    ownPopup = new PopupData
+                    {
+                        title = title, titleIsLocKey = false, messageIsLocKey = false,
+                        message = Russian ? "Просмотр стартовых колод пока недоступен." : "Starter decks are not yet available."
+                    };
                     ownPopup.ValidResults.Add(PopupData.EResult.Cancel);
                     ownPopup.OnDataCleanup.AddListener(PopupCleaned);
+                    popupDeadline = Time.realtimeSinceStartup + 2f;
                     popup.ShowPopupGeneric(ownPopup);
-                    if (ReferenceEquals(control.CurrentPopupData, ownPopup))
-                    {
-                        backdrop = new GameObject("RebornUI.StarterDeckScreen", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                        RectTransform rect = (RectTransform)backdrop.transform;
-                        rect.SetParent(parent, false);
-                        rect.SetSiblingIndex(popupBranch.GetSiblingIndex());
-                        rect.anchorMin = Vector2.zero;
-                        rect.anchorMax = Vector2.one;
-                        rect.offsetMin = Vector2.zero;
-                        rect.offsetMax = Vector2.zero;
-                        Image image = backdrop.GetComponent<Image>();
-                        image.color = new Color(0.045f, 0.045f, 0.048f, 1);
-                        image.raycastTarget = true;
-                    }
-                    else ClosePopup(false);
+                    Log("Requested the native Starter Deck dialog.");
                 }
                 catch (Exception error)
                 {
                     Log("Cannot open Starter Deck: " + error);
-                    try { ClosePopup(false); }
-                    finally { if (pane != null) pane.SetEnabled(false); }
+                    ClosePopup(true);
+                }
+            }
+
+            private void UpdatePopup()
+            {
+                if (popup == null) return;
+                var control = (PopupControl)popupControlField.GetValue(popup);
+                if (ownPopup != null)
+                {
+                    if (control != null && ReferenceEquals(control.CurrentPopupData, ownPopup) && !ownPopup.HasResult)
+                    {
+                        if (Input.GetKeyDown(KeyCode.Escape))
+                        {
+                            ClosePopup(true);
+                            return;
+                        }
+                        if (control.Visibility == CrimsonUIBehaviour.EVisibility.Visible)
+                        {
+                            var label = (Component)popupTitleField.GetValue(control);
+                            var bindings = (Dictionary<PopupData.EResult, PopupControl.PopupBinding>)popupBindingsField.GetValue(control);
+                            PopupControl.PopupBinding cancel;
+                            if (label != null && label.gameObject.activeInHierarchy &&
+                                bindings.TryGetValue(PopupData.EResult.Cancel, out cancel) && cancel.Pair != null &&
+                                cancel.Pair.Button != null && cancel.Pair.Button.gameObject.activeInHierarchy)
+                            {
+                                if (popupDeadline > 0f) Log("Native Starter Deck dialog is visible with its cancel button.");
+                                popupDeadline = 0f;
+                                return;
+                            }
+                        }
+                    }
+                    if (!ownPopup.HasResult && (popupDeadline == 0f || Time.realtimeSinceStartup > popupDeadline))
+                    {
+                        Log("Native Starter Deck dialog or its controls did not become visible; closing it.");
+                        ClosePopup(true);
+                    }
+                }
+
+                if (restoreFocus && control != null && control.Visibility == CrimsonUIBehaviour.EVisibility.Hidden)
+                {
+                    if (!IsCurrentShop()) restoreFocus = false;
+                    else if (Visible() && pane != null && pane.gameObject.activeInHierarchy)
+                    {
+                        restoreFocus = false;
+                        pane.Select();
+                    }
                 }
             }
 
             private void PopupCleaned()
             {
                 ownPopup = null;
-                DestroyBackdrop();
                 restoreFocus = !closed;
             }
 
@@ -727,27 +754,10 @@ namespace RebornUI
             {
                 PopupData data = ownPopup;
                 ownPopup = null;
-                try
-                {
-                    if (data != null)
-                    {
-                        data.OnDataCleanup.RemoveListener(PopupCleaned);
-                        if (popup != null) popup.ClosePopup(data);
-                    }
-                }
-                finally
-                {
-                    DestroyBackdrop();
-                    restoreFocus = focus;
-                }
-            }
-
-            private void DestroyBackdrop()
-            {
-                if (backdrop == null) return;
-                backdrop.SetActive(false);
-                UnityEngine.Object.Destroy(backdrop);
-                backdrop = null;
+                restoreFocus = focus;
+                if (data == null) return;
+                data.OnDataCleanup.RemoveListener(PopupCleaned);
+                if (popup != null) popup.ClosePopup(data);
             }
 
             private void RemovePanes()
@@ -756,11 +766,7 @@ namespace RebornUI
                 pane = null;
                 shopPane = null;
                 try { RemovePane(shop); }
-                finally
-                {
-                    try { RemovePane(starter); }
-                    finally { ReleaseArt(); }
-                }
+                finally { RemovePane(starter); }
             }
 
             private void RemovePane(UIMainMenuPane owned)
@@ -780,12 +786,6 @@ namespace RebornUI
                     if (owner.GetChildren().Contains(owned)) owner.RemoveChild(owned);
                 }
                 finally { UnityEngine.Object.Destroy(owned.gameObject); }
-            }
-
-            private void ReleaseArt()
-            {
-                if (factionCard != null && artFactory != null) artFactory.ReleaseCardView(factionCard);
-                factionCard = null;
             }
 
             internal void Close()
