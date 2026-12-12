@@ -1,0 +1,295 @@
+name: Publish the Windows and macOS LAN test builds
+on:
+  push:
+    branches: [ops/publish-lan-b2]
+    paths: ['.github/workflows/publish-lan-b2.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: reborn-lan-b2-publication
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  WIN_TAG: v0.3.3-test.18
+  WIN_SHA: db50b95e93f9a1f1b3ebd9142f137a3aaa382746
+  WIN_RUN: '48990869656'
+  MAC_TAG: mac-v0.1.8-test.12
+  MAC_SHA: a3c244674d78463f1baef435951abaf78099caab
+  MAC_RUN: '48990912710'
+jobs:
+  publish:
+    if: github.repository == 'Chartedkey/GWENT-Reborn'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify exact CI revisions, checksums and compatible manifests
+        run: |
+          set -euo pipefail
+          fetch() {
+            local run="$1" sha="$2" branch="$3" workflow="$4" artifact="$5" destination="$6" record id sum
+            gh api "repos/$GH_REPO/actions/runs/$run" |
+              jq -e --arg sha "$sha" --arg branch "$branch" --arg path ".github/workflows/$workflow" '
+                .head_sha == $sha and .head_branch == $branch and .path == $path and .conclusion == "success"' >/dev/null
+            record=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" |
+              jq -ec --arg name "$artifact" '[.artifacts[] | select(.name == $name and (.expired|not))] | select(length == 1) | .[0]')
+            id=$(jq -er '.id' <<< "$record")
+            sum=$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:";"")' <<< "$record")
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$destination.zip"
+            printf '%s  %s.zip\n' "$sum" "$destination" | sha256sum -c
+            unzip -q "$destination.zip" -d "$destination"
+          }
+          fetch "$WIN_RUN" "$WIN_SHA" exp/lan-host-join-b2 reborn-lan-windows-b2.yml GWENT-Reborn-Windows-LAN-candidate-test.18 win
+          fetch "$MAC_RUN" "$MAC_SHA" exp/lan-host-join-mac-b2 reborn-mac-storage-c2.yml GWENT-Reborn-macOS-LAN-candidate-test.12 mac
+          win="$(dirname "$(find win -name UPDATE-SHA256SUMS -type f)")"
+          mac="$(dirname "$(find mac -name SHA256SUMS -type f)")"
+          (cd "$win"; tr -d '\r' < UPDATE-SHA256SUMS | sha256sum -c)
+          (cd "$mac"; sha256sum -c SHA256SUMS)
+          echo "WIN_ASSETS=$win" >> "$GITHUB_ENV"
+          echo "MAC_ASSETS=$mac" >> "$GITHUB_ENV"
+          release="https://github.com/$GH_REPO/releases/download"
+          curl -fsSL "$release/v0.3.3-test.17/REBORN-STORAGE-UPDATE.json" -o win-base.json
+          curl -fsSL "$release/mac-v0.1.8-test.11/GWENT-Reborn-macOS-Storage-update.json" -o mac-base.json
+          printf '%s  win-base.json\n' 9cc95165519c4a599cb32f8179cce38cb7d964d949fe8f4cc58913127aa7e6b3 | sha256sum -c
+          printf '%s  mac-base.json\n' 933a62ae3b6671ce25659344e936f84e95c04ecf3393bb882aacceedb68d8a88 | sha256sum -c
+          WIN_DIR="$win" MAC_DIR="$mac" python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+
+          def digest(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+          def safe(name):
+              p = PurePosixPath(name)
+              assert not p.is_absolute() and not ({"..", "."} & set(p.parts)) and "\\" not in name
+              assert p.name.lower() not in {"gwent.exe", "unityplayer.dll", "assembly-csharp.dll", "data_definitions"}
+
+          w = Path(os.environ["WIN_DIR"])
+          m = Path(os.environ["MAC_DIR"])
+          before = json.loads(Path("win-base.json").read_bytes())
+          after = json.loads((w / "REBORN-STORAGE-UPDATE.json").read_bytes())
+          assert after["schema"] == before["schema"] and after["version"] == os.environ["WIN_TAG"][1:]
+          assert before["components"].keys() == after["components"].keys()
+          assert {name for name, files in after["components"].items() if files != before["components"][name]} == {
+              "component-launcher.zip", "component-runtime.zip", "component-ai-engine.zip"}
+
+          def runtime(value):
+              return {f["path"]: f["sha256"] for files in value["components"].values() for f in files
+                      if f["path"].startswith("runtime/")}
+
+          old, new = runtime(before), runtime(after)
+          assert old.keys() == new.keys()
+          assert {name for name in old if old[name] != new[name]} == {
+              "runtime/ai/scripts/windows_session.py", "runtime/ai/dist/GwentAI.dll",
+              "runtime/ai/dist/host/GwentAI.dll", "runtime/ai/dist/host-core/GwentAI.dll"}
+          sums = {name: sha for sha, name in (line.split("  ", 1) for line in after["sums"].splitlines())}
+          covered = set()
+          full_name = "GWENT-Reborn-Storage-Windows-x64.zip"
+          with ZipFile(w / full_name) as full:
+              assert full.read("SHA256SUMS").decode("ascii") == after["sums"]
+              assert set(full.namelist()) == set(sums) | {"SHA256SUMS"}
+              assert full.read("REBORN-STORAGE-LAYOUT").decode().strip() == "2"
+              assert full.read("REBORN-VERSION").decode().strip() == after["version"]
+              for asset, files in after["components"].items():
+                  assert PurePosixPath(asset).name == asset
+                  with ZipFile(w / asset) as component:
+                      assert set(component.namelist()) == {f["path"] for f in files}
+                      for item in files:
+                          name = item["path"]
+                          safe(name)
+                          assert name not in covered
+                          covered.add(name)
+                          assert hashlib.sha256(full.read(name)).hexdigest() == sums[name] == item["sha256"]
+                          assert hashlib.sha256(component.read(name)).hexdigest() == item["sha256"]
+          assert covered == set(sums)
+          assert {p.name for p in w.iterdir()} == set(after["components"]) | {full_name, "REBORN-STORAGE-UPDATE.json", "UPDATE-SHA256SUMS"}
+          assert "tools/lan/RebornLan.dll" in covered
+
+          before = json.loads(Path("mac-base.json").read_bytes())
+          after = json.loads((m / "GWENT-Reborn-macOS-Storage-update.json").read_bytes())
+          assert after["tag"] == os.environ["MAC_TAG"]
+          assert after["platform"] == "macos-arm64" and after["layout"] == 1 and after["min_macos"] == "15.0"
+          assert all(after[key] == before[key] for key in ("schema", "client_sha256", "runtime_sha256"))
+          name = "GWENT-Reborn-macOS-Storage-arm64"
+          assets = (m / (name + ".zip"), m / (name + "-app.zip"))
+          assert digest(assets[0]) == after["full_sha256"] and digest(assets[1]) == after["component_sha256"]
+          for archive in assets:
+              with ZipFile(archive) as package:
+                  for item in package.namelist():
+                      safe(item)
+                  assert any(item.endswith("/Resources/mac/session-assets/RebornLan.dll") for item in package.namelist())
+          with ZipFile(assets[0]) as full:
+              with full.open("GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/support/runtime.tar.xz") as stream:
+                  assert hashlib.file_digest(stream, "sha256").hexdigest() == after["runtime_sha256"]
+          assert {p.name for p in m.iterdir()} == {p.name for p in assets} | {"GWENT-Reborn-macOS-Storage-update.json", "SHA256SUMS"}
+          PY
+      - name: Publish both verified immutable prereleases
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          for tag in "$WIN_TAG" "$MAC_TAG"; do
+            if gh release view "$tag" --json isDraft >/dev/null 2>&1 || gh api --silent "repos/$GH_REPO/git/ref/tags/$tag"; then
+              echo "Release or tag already exists: $tag" >&2
+              exit 1
+            fi
+          done
+          stage() {
+            local tag="$1" sha="$2" run="$3" folder="$4" id checksum
+            gh release create "$tag" --target "$sha" --draft --prerelease --latest=false --title "GWENT Reborn $tag · LAN Host & Join" \
+              --notes "Экспериментальный режим LAN для двух игроков. Доставка через штатный автообновлятор. Полноценный Friend Match проверяется на реальных компьютерах. CI https://github.com/$GH_REPO/actions/runs/$run"
+            id=$(gh release view "$tag" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+            gh release upload "$tag" "$folder"/*
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$tag" --arg sha "$sha" '
+              .draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+            gh api "repos/$GH_REPO/releases/$id/assets" > uploaded.json
+            test "$(jq length uploaded.json)" = "$(find "$folder" -maxdepth 1 -type f | wc -l)"
+            for file in "$folder"/*; do
+              checksum="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+              jq -e --arg name "${file##*/}" --arg sum "$checksum" '
+                any(.[]; .name == $name and .state == "uploaded" and .digest == $sum)' uploaded.json >/dev/null
+            done
+          }
+          stage "$WIN_TAG" "$WIN_SHA" "$WIN_RUN" "$WIN_ASSETS"
+          stage "$MAC_TAG" "$MAC_SHA" "$MAC_RUN" "$MAC_ASSETS"
+          for tag in "$WIN_TAG" "$MAC_TAG"; do
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+            gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg tag "$tag" '
+              .immutable and (.draft|not) and .prerelease and .tag_name == $tag' >/dev/null
+          done
+          test "$(gh api "repos/$GH_REPO/commits/$WIN_TAG" --jq .sha)" = "$WIN_SHA"
+          test "$(gh api "repos/$GH_REPO/commits/$MAC_TAG" --jq .sha)" = "$MAC_SHA"
+  windows-delivery:
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.404'
+      - name: Test the accepted Windows updater against the published release
+        shell: pwsh
+        run: |
+          $parent = Join-Path $env:RUNNER_TEMP 'LAN verification'
+          New-Item -ItemType Directory -Path $parent | Out-Null
+          $outer = Join-Path $parent 'accepted.zip'
+          gh api "repos/$env:GH_REPO/actions/artifacts/16616525007/zip" > $outer
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $outer).Hash -ne 'a11116f418ee08763eb3609453a7635637cb87b1e3c5a616ebad5941e3f9a076') {
+            throw 'Accepted test.17 fixture hash mismatch.'
+          }
+          Expand-Archive -LiteralPath $outer -DestinationPath $parent
+          Expand-Archive -LiteralPath (Join-Path $parent 'GWENT-Reborn-Storage-B2-Windows-x64.zip') -DestinationPath $parent
+          $env:LAN_PROBE_ROOT = Join-Path $parent 'GWENT Reborn'
+          $core = Join-Path $env:LAN_PROBE_ROOT 'Core/Windows/0.3.3-test.17/Core.dll'
+          $probe = New-Item -ItemType Directory -Path (Join-Path $parent 'Probe')
+          @"
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net10.0</TargetFramework>
+              <OutputType>Exe</OutputType>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+            <ItemGroup><Reference Include="Core"><HintPath>$core</HintPath></Reference></ItemGroup>
+          </Project>
+          "@ | Set-Content (Join-Path $probe Probe.csproj)
+          @'
+          using Reborn;
+
+          using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+          var storage = new PortableStorage(Environment.GetEnvironmentVariable("LAN_PROBE_ROOT")!);
+          var old = ReleaseVersion.Parse("0.3.3-test.17");
+          var next = ReleaseVersion.Parse("0.3.3-test.18");
+          storage.Initialize();
+          var files = new[] {
+              "Original/Archives/input.fixture", "Dependencies/Archives/local.fixture",
+              "Game/Client/prepared.fixture", "Runtime/Windows/runtime.fixture",
+              "Profiles/ServerData/current.fixture", "Profiles/LAN/ServerData/current.fixture",
+              "Profiles/History/Legacy/history.fixture", "Settings/Launcher.json"
+          };
+          foreach (var file in files)
+          {
+              var path = storage.PathFor(file);
+              Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+              File.WriteAllText(path, file);
+          }
+          if (await ReleaseUpdates.CheckAsync(old, false, timeout.Token, portable: true) is not null)
+              throw new Exception("Unexpected Windows test build without opt-in.");
+          var release = await ReleaseUpdates.CheckAsync(old, true, timeout.Token, portable: true);
+          if (release?.Tag != "v0.3.3-test.18") throw new Exception("Windows platform or version mismatch.");
+          var versions = new PortableVersions(storage);
+          await versions.InstallAsync(release, old, timeout.Token);
+          Verify(next);
+          versions.Rollback(next);
+          Verify(old);
+          await versions.InstallAsync(release, old, timeout.Token);
+          Verify(next);
+          var downloads = Directory.EnumerateFiles(storage.PathFor("Updates/Packages"), "*.zip", SearchOption.AllDirectories)
+              .Select(path => Path.GetFileName(path)[65..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+          if (!downloads.SetEquals(new[] {"component-launcher.zip", "component-runtime.zip", "component-ai-engine.zip"}))
+              throw new Exception("Unexpected Windows update payload.");
+          Console.WriteLine("PASS: published Windows update, rollback, component scope and fixture preservation.");
+
+          void Verify(ReleaseVersion version)
+          {
+              versions.VerifyActive(storage.PathFor($"Core/Windows/{version}"), version);
+              if (files.Any(file => File.ReadAllText(storage.PathFor(file)) != file))
+                  throw new Exception("A user or prepared data fixture changed.");
+          }
+          '@ | Set-Content (Join-Path $probe Program.cs)
+          dotnet run --project (Join-Path $probe Probe.csproj) -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Windows public update test failed.' }
+  macos-delivery:
+    needs: publish
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Test the accepted macOS updater against the published release
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/mac-v0.1.8-test.11/GWENT-Reborn-macOS-Storage-arm64.zip" -o accepted.zip
+          printf '%s  accepted.zip\n' d93bf50d27880d382ac320e27be8d8460534b9b709f34d32608179a049632e40 | shasum -a 256 -c
+          ditto -x -k accepted.zip .
+          root="$PWD/GWENT Reborn"
+          app="$root/GWENT Reborn.app"
+          resources="$app/Contents/Resources"
+          codesign --verify --deep --strict "$app"
+          py="$resources/python/bin/python3"
+          "$py" -E -s -B "$resources/mac/prototype.py" --portable --root "$root" init
+          for folder in Game Original Dependencies Profiles Settings Runtime; do
+            printf '%s\n' "$folder" > "$root/$folder/lan-preservation.txt"
+          done
+          for renderer in DXVK DXMT; do
+            mkdir -p "$root/Runtime/macOS/Prefixes/$renderer"
+            printf '%s\n' "$renderer" > "$root/Runtime/macOS/Prefixes/$renderer/user.reg"
+          done
+          tag() { /usr/libexec/PlistBuddy -c 'Print :RebornReleaseTag' "$app/Contents/Info.plist"; }
+          update() { "$py" -E -s -B "$resources/mac/app/portable_updates.py" --root "$root" --tag "$(tag)" "$@"; }
+          test "$(tag)" = mac-v0.1.8-test.11
+          update check | grep -Fx 'REBORN_UPDATE='
+          update --test-builds check | grep -Fx "REBORN_UPDATE=$MAC_TAG"
+          update --test-builds install "$MAC_TAG"
+          test "$(tag)" = "$MAC_TAG"
+          codesign --verify --deep --strict "$app"
+          update rollback
+          test "$(tag)" = mac-v0.1.8-test.11
+          codesign --verify --deep --strict "$app"
+          update --test-builds install "$MAC_TAG"
+          test "$(tag)" = "$MAC_TAG"
+          codesign --verify --deep --strict "$app"
+          for folder in Game Original Dependencies Profiles Settings Runtime; do
+            grep -Fx "$folder" "$root/$folder/lan-preservation.txt"
+          done
+          for renderer in DXVK DXMT; do
+            grep -Fx "$renderer" "$root/Runtime/macOS/Prefixes/$renderer/user.reg"
+          done
+          test "$(find "$root/Updates/Packages" -name '*arm64-app.zip' | wc -l | tr -d ' ')" = 1
+          test "$(find "$root/Updates/Packages" -name '*Storage-arm64.zip' | wc -l | tr -d ' ')" = 0
+          echo 'PASS: published macOS update, rollback, component scope, signature and fixture preservation.'
