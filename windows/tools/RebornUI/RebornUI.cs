@@ -139,6 +139,9 @@ namespace RebornUI
             private PopupData ownPopup;
             private bool starterArtwork, shopArtwork, attempted, closed, restoreFocus;
             private float artworkDeadline, popupDeadline;
+            private Texture2D starterComposition;
+            private string missingCardback;
+            private bool compositionUnavailable;
             private int width, height;
             private bool fullscreen;
             private float scale;
@@ -341,10 +344,46 @@ namespace RebornUI
             {
                 // Both source panes share this window's lifetime. Reuse art
                 // already loaded by the native menu, without binding its actions.
-                if (!starterArtwork)
+                if (starterComposition == null && !compositionUnavailable)
+                {
+                    try
+                    {
+                        starterComposition = StarterDeckArtwork.TryCreate(out missingCardback);
+                        if (starterComposition != null) starterArtwork = false;
+                    }
+                    catch (Exception error)
+                    {
+                        compositionUnavailable = true;
+                        Log("Starter Deck artwork could not be composed; using native menu art: " + error);
+                    }
+                }
+
+                if (starterComposition != null && !starterArtwork)
+                    ApplyStarterComposition();
+                if (starterComposition == null && !starterArtwork)
                     starterArtwork = CopyStockArtwork(owner.Panes[0], pane, "Starter Deck", "Card Kegs");
                 if (!shopArtwork)
                     shopArtwork = CopyStockArtwork(owner.Panes[2], shopPane, "Reborn Shop", "Open Keg");
+            }
+
+            private void ApplyStarterComposition()
+            {
+                var image = (RawImage)artworkField.GetValue(pane);
+                var loader = (Component)assetLoaderField.GetValue(pane);
+                Rect target = image.rectTransform.rect;
+                float uvWidth = 1f, uvHeight = 1f;
+                if (target.width > 0 && target.height > 0)
+                {
+                    float ratio = (target.width * starterComposition.height) / (target.height * starterComposition.width);
+                    uvWidth = Mathf.Max(1f, ratio);
+                    uvHeight = Mathf.Max(1f, 1f / ratio);
+                }
+                image.texture = starterComposition;
+                image.uvRect = new Rect((1f - uvWidth) / 2f, (1f - uvHeight) / 2f, uvWidth, uvHeight);
+                image.gameObject.SetActive(true);
+                if (loader != null) loader.gameObject.SetActive(false);
+                starterArtwork = true;
+                Log("Starter Deck uses original faction cardbacks: Skellige, Northern, Monsters, Nilfgaard, Scoiatael.");
             }
 
             private static bool CopyStockArtwork(UIMainMenuPane source, UIMainMenuPane target, string label, string donor)
@@ -652,12 +691,19 @@ namespace RebornUI
                         shopPane.gameObject.SetActive(show);
                     }
 
-                    if ((!starterArtwork || !shopArtwork) && artworkDeadline > 0f && show)
+                    if (artworkDeadline > 0f && show)
                     {
                         UpdateArtwork();
-                        if (Time.realtimeSinceStartup > artworkDeadline)
+                        if ((starterComposition != null || compositionUnavailable) && starterArtwork && shopArtwork)
+                            artworkDeadline = 0f;
+                        else if (Time.realtimeSinceStartup > artworkDeadline)
                         {
                             artworkDeadline = 0f;
+                            if (!compositionUnavailable && starterComposition == null)
+                            {
+                                compositionUnavailable = true;
+                                Log("Starter Deck: native cardbacks unavailable (" + missingCardback + "); using menu art.");
+                            }
                             if (!starterArtwork && !CopyStockArtwork(owner.Panes[1], pane, "Starter Deck", "Meteorite Powder") &&
                                 !CopyStockArtwork(owner.Panes[2], pane, "Starter Deck", "Open Keg"))
                                 Log("Starter Deck: native menu artwork failed to load; leaving the frame intact.");
@@ -792,7 +838,15 @@ namespace RebornUI
             {
                 closed = true;
                 try { ClosePopup(false); }
-                finally { RemovePanes(); }
+                finally
+                {
+                    try { RemovePanes(); }
+                    finally
+                    {
+                        if (starterComposition != null) UnityEngine.Object.Destroy(starterComposition);
+                        starterComposition = null;
+                    }
+                }
             }
         }
     }

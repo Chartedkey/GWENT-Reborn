@@ -16,7 +16,7 @@ $references = @(Get-ChildItem -LiteralPath $managedPath -Filter '*.dll' | Sort-O
 $references += @('-r:' + (Join-Path $loaderPath 'MelonLoader.dll'), '-r:' + (Join-Path $loaderPath '0Harmony.dll'))
 Push-Location (Join-Path $PSScriptRoot '../../..')
 try {
-    dotnet $csc -nologo -noconfig -nostdlib+ -langversion:7.3 -target:library -optimize+ -deterministic+ '-out:windows/tools/RebornUI/RebornUI.dll' @references windows/tools/RebornUI/RebornUI.cs windows/tools/RebornUI/ShopPlacement.cs
+    dotnet $csc -nologo -noconfig -nostdlib+ -langversion:7.3 -target:library -optimize+ -deterministic+ '-out:windows/tools/RebornUI/RebornUI.dll' @references windows/tools/RebornUI/RebornUI.cs windows/tools/RebornUI/ShopPlacement.cs windows/tools/RebornUI/StarterDeckArtwork.cs
     if ($LASTEXITCODE -ne 0) { throw 'RebornUI compilation failed.' }
 }
 finally { Pop-Location }
