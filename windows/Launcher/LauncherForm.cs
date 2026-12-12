@@ -265,15 +265,7 @@ internal sealed partial class LauncherForm : Form
                 WritePreferences();
             };
             table.Controls.Add(testBuilds);
-            var rebornUi = Picker(T("RebornUI выключен", "RebornUI off"),
-                T("RebornUI включён", "RebornUI enabled"), T("RebornUI: проверка блокировки", "RebornUI: test locked tile"));
-            rebornUi.SelectedIndex = Enum.IsDefined(preferences.RebornUI) ? (int)preferences.RebornUI : 0;
-            rebornUi.SelectedIndexChanged += (_, _) =>
-            {
-                preferences = preferences with { RebornUI = (RebornUiMode)rebornUi.SelectedIndex };
-                WritePreferences();
-            };
-            table.Controls.Add(rebornUi);
+
         }
         AddButton("История матчей", "Match history", ShowHistory);
         AddButton("Локализация карт", "Card localization", ShowLocalization);
@@ -415,7 +407,7 @@ internal sealed partial class LauncherForm : Form
             }
             var results = runtime.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
                 preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed,
-                preferences.Pace, Enum.IsDefined(preferences.RebornUI) ? preferences.RebornUI : RebornUiMode.Off, preferences.Russian, connection).GetAwaiter().GetResult();
+                preferences.Pace, RebornUiMode.Off, preferences.Russian, connection).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
     }
