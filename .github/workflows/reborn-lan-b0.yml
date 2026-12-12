@@ -1,0 +1,38 @@
+name: LAN B0 loopback probes (Windows)
+on:
+  push:
+    branches: [exp/lan-multiplayer-b0]
+    paths: ['tools/lan-b0/**', '.github/workflows/reborn-lan-b0.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  loopback:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Fetch and verify the pinned backend and relay
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'gwent-ai-v0.5.0.zip'
+          curl.exe -fsSL "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/gwent-ai-v0.5.0.zip" -o $zip
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $zip).Hash -ne "d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11") {
+              throw "Gwent AI archive digest mismatch."
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+          python -m pip --disable-pip-version-check install 'websockets==15.0.1'
+          if ($LASTEXITCODE -ne 0) { throw "Unable to install the pinned relay dependency." }
+      - name: Invitation and relay probes using synthetic peers
+        shell: pwsh
+        run: |
+          $ai = Join-Path $env:RUNNER_TEMP 'gwent-ai'
+          python -X utf8 -B tools/lan-b0/invitation_probe.py $ai
+          if ($LASTEXITCODE -ne 0) { throw "Invitation probe failed." }
+          python -X utf8 -B tools/lan-b0/relay_probe.py $ai
+          if ($LASTEXITCODE -ne 0) { throw "Relay probe failed." }
