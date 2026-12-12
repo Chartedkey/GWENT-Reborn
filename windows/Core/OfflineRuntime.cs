@@ -113,11 +113,66 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             var mod = storage?.PathFor("Game/Client/" + RebornUiSession.ClientFile)
                 ?? ClientStore.SafePath(Client, RebornUiSession.ClientFile);
             using var ui = RebornUiSession.Attach(package, mod, uiMode);
+            var artwork = ui is null ? null : await PrepareStarterArtworkAsync(package, token);
             await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package),
-                uiMode: ui is null ? RebornUiMode.Off : uiMode, uiRussian: uiRussian);
+                uiMode: ui is null ? RebornUiMode.Off : uiMode, uiRussian: uiRussian, starterArtwork: artwork);
         }
         finally { localization.Recover(); }
         return ProfileMatchReports().Count(path => !previous.Contains(path));
+    }
+
+    private async Task<(string Path, string Digest)?> PrepareStarterArtworkAsync(string package, CancellationToken token)
+    {
+        try
+        {
+            var cache = storage ?? new PortableStorage(userRoot);
+            var image = cache.PathFor("Cache/StarterDeck/starter-deck-v1.png");
+            cache.PathFor("Cache/StarterDeck/starter-deck-v1.json");
+            var script = ClientStore.SafePath(package, "tools/starter_deck_artwork.py");
+            var info = StartInfo(Runtime, script, [Client, image], 0, 0, Matches);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            using var process = Process.Start(info) ?? throw new IOException("Unable to start the artwork generator.");
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            try { await process.WaitForExitAsync(timeout.Token); }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    try { process.Kill(entireProcessTree: true); }
+                    catch (InvalidOperationException) when (process.HasExited) { }
+                    await process.WaitForExitAsync(CancellationToken.None);
+                }
+            }
+
+            var digest = (await stdout).Trim();
+            if (process.ExitCode == 0 && digest.Length == 64 && digest.All(Uri.IsHexDigit))
+                return (image, digest);
+            LogStarterArtwork((await stderr).Trim());
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            LogStarterArtwork("Generator timed out.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or InvalidDataException)
+        {
+            LogStarterArtwork(error.Message);
+        }
+        token.ThrowIfCancellationRequested();
+        return null;
+    }
+
+    private void LogStarterArtwork(string message)
+    {
+        try
+        {
+            File.AppendAllText(storage?.PathFor("Logs/Windows/reborn-ui.log")
+                ?? Path.Combine(Path.GetDirectoryName(userRoot)!, "reborn-ui.log"),
+                $"Starter Deck artwork unavailable. {message}{Environment.NewLine}");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
     }
 
     private static string ProfileModule(string package) => ClientStore.SafePath(package, "tools/local_profiles.py");
@@ -579,7 +634,8 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
 
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
         SearchSpeed speed = SearchSpeed.Stock, PracticePace pace = PracticePace.Original,
-        string? profileModule = null, string? createProfile = null, RebornUiMode uiMode = RebornUiMode.Off, bool uiRussian = false)
+        string? profileModule = null, string? createProfile = null, RebornUiMode uiMode = RebornUiMode.Off,
+        bool uiRussian = false, (string Path, string Digest)? starterArtwork = null)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
@@ -587,8 +643,15 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         info.Environment.Remove(RebornUiSession.ModeVariable);
         info.Environment.Remove("REBORN_UI_LANGUAGE");
         info.Environment.Remove(RebornUiSession.LogVariable);
+        info.Environment.Remove("REBORN_UI_STARTER_PNG");
+        info.Environment.Remove("REBORN_UI_STARTER_SHA256");
         if (uiMode != RebornUiMode.Off)
         {
+            if (starterArtwork is { } artwork)
+            {
+                info.Environment["REBORN_UI_STARTER_PNG"] = artwork.Path;
+                info.Environment["REBORN_UI_STARTER_SHA256"] = artwork.Digest;
+            }
             info.Environment["REBORN_UI_LANGUAGE"] = uiRussian ? "ru" : "en";
             info.Environment[RebornUiSession.ModeVariable] = uiMode == RebornUiMode.Locked ? "locked" : "enabled";
             info.Environment[RebornUiSession.LogVariable] = storage?.PathFor("Logs/Windows/reborn-ui.log")

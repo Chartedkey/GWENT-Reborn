@@ -140,7 +140,6 @@ namespace RebornUI
             private bool starterArtwork, shopArtwork, attempted, closed, restoreFocus;
             private float artworkDeadline, popupDeadline;
             private Texture2D starterComposition;
-            private string missingCardback;
             private bool compositionUnavailable;
             private int width, height;
             private bool fullscreen;
@@ -346,16 +345,10 @@ namespace RebornUI
                 // already loaded by the native menu, without binding its actions.
                 if (starterComposition == null && !compositionUnavailable)
                 {
-                    try
-                    {
-                        starterComposition = StarterDeckArtwork.TryCreate(out missingCardback);
-                        if (starterComposition != null) starterArtwork = false;
-                    }
-                    catch (Exception error)
-                    {
-                        compositionUnavailable = true;
-                        Log("Starter Deck artwork could not be composed; using native menu art: " + error);
-                    }
+                    try { starterComposition = StarterDeckArtwork.Load(); }
+                    catch (Exception error) { Log("Starter Deck PNG unavailable: " + error.Message); }
+                    compositionUnavailable = starterComposition == null;
+                    if (compositionUnavailable) Log("Starter Deck uses native menu art fallback.");
                 }
 
                 if (starterComposition != null && !starterArtwork)
@@ -383,7 +376,7 @@ namespace RebornUI
                 image.gameObject.SetActive(true);
                 if (loader != null) loader.gameObject.SetActive(false);
                 starterArtwork = true;
-                Log("Starter Deck uses original faction cardbacks: Skellige, Northern, Monsters, Nilfgaard, Scoiatael.");
+                Log("Starter Deck loaded its verified local PNG.");
             }
 
             private static bool CopyStockArtwork(UIMainMenuPane source, UIMainMenuPane target, string label, string donor)
@@ -699,11 +692,6 @@ namespace RebornUI
                         else if (Time.realtimeSinceStartup > artworkDeadline)
                         {
                             artworkDeadline = 0f;
-                            if (!compositionUnavailable && starterComposition == null)
-                            {
-                                compositionUnavailable = true;
-                                Log("Starter Deck: native cardbacks unavailable (" + missingCardback + "); using menu art.");
-                            }
                             if (!starterArtwork && !CopyStockArtwork(owner.Panes[1], pane, "Starter Deck", "Meteorite Powder") &&
                                 !CopyStockArtwork(owner.Panes[2], pane, "Starter Deck", "Open Keg"))
                                 Log("Starter Deck: native menu artwork failed to load; leaving the frame intact.");
