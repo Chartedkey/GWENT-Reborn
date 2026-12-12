@@ -150,6 +150,7 @@ internal sealed partial class LauncherForm : Form
                 image.Save(screenshot, System.Drawing.Imaging.ImageFormat.Png);
             }
 
+            File.WriteAllText(storage.PathFor("Core/active-version"), $"{Installed}\n{new string('0', 64)}\n");
             using (var lanLauncher = new LauncherForm(storage, storageB2: true))
             {
                 lanLauncher.Build();
