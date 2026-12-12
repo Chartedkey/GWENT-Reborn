@@ -1,0 +1,38 @@
+name: Windows LAN launcher candidate
+on:
+  push:
+    branches: [exp/lan-host-join-b2]
+    paths: ['windows/**', 'tools/lan-core/**', '.github/workflows/reborn-lan-windows-b2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Verify the launcher and portable storage
+        run: dotnet run --project Tests/Tests.csproj -c Release
+      - name: Build Windows launcher and session components
+        run: |
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.18' -Destination artifacts
+          if ($LASTEXITCODE -ne 0) { throw 'LAN candidate build failed.' }
+      - name: Verify portable storage and the packaged LAN service
+        run: |
+          $core = ./tools/TestStorageB1.ps1 -Artifacts artifacts -Stage B2
+          & "$core/runtime/python/python.exe" -X utf8 -B ../tools/lan-core/test_pairing.py "$core/runtime/ai"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged pairing regression failed.' }
+          & "$core/runtime/python/python.exe" -X utf8 -B "$core/tools/lan/launcher_service.py" --help
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged LAN service cannot start.' }
+          dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Casual adapter verification failed.' }

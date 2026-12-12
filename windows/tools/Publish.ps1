@@ -54,6 +54,15 @@ try {
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
   Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, tools/profile_registration.py, tools/starter_deck_artwork.py, ../tools/local_profiles.py $tools
   Copy-Item tools/RebornUI/RebornUI.dll $tools
+  $lan = New-Item -ItemType Directory -Path (Join-Path $tools 'lan')
+  foreach ($file in @('backend.py','bridge.py','core.py','gateway.py','launcher_service.py','legacy.py','pairing.py','wire.py','client/RebornLan.dll')) {
+    Copy-Item (Join-Path '../tools/lan-core' $file) $lan
+  }
+  $lanHash = (Get-Content ../tools/lan-core/client/RebornLan.sha256 -Raw).Trim()
+  if ((Get-FileHash (Join-Path $lan 'RebornLan.dll')).Hash -ne $lanHash) {
+    throw 'The verified LAN client adapter has changed.'
+  }
+
   if ($portableBuild) {
     if (Test-Path ../dependencies/registry.json) {
       Copy-Item ../dependencies/registry.json (Join-Path $bundle 'dependency-registry.json')

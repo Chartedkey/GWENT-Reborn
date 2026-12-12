@@ -1,7 +1,7 @@
 """Private subprocess protocol shared by the Windows and macOS launchers."""
 import argparse
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import json
 from pathlib import Path
 import secrets
@@ -9,6 +9,9 @@ import sys
 import tempfile
 import threading
 import time
+
+# Windows uses an embeddable Python with an explicit module search path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from websockets.exceptions import ConnectionClosed, WebSocketException
 from websockets.legacy.server import serve
@@ -133,7 +136,8 @@ async def run(args):
         except (OSError, ValueError):
             pass
         finally:
-            loop.call_soon_threadsafe(inbox.put_nowait, None)
+            with suppress(RuntimeError):
+                loop.call_soon_threadsafe(inbox.put_nowait, None)
 
     threading.Thread(target=read, daemon=True).start()
     try:

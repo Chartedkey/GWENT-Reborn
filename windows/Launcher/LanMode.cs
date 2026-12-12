@@ -1,0 +1,241 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Reborn;
+
+internal sealed partial class LauncherForm
+{
+    private readonly Label lanStatus = new() { AutoSize = true, ForeColor = Color.Gainsboro };
+    private readonly LinkLabel lanAddress = new() { AutoSize = true, LinkColor = Color.LightSkyBlue, Visible = false };
+    private Process? lanProcess;
+    private LanConnection? lanConnection;
+    private string? lanInvitation;
+    private string? enteredLanAddress;
+
+    private static bool IsLanAddress(string input)
+    {
+        if (!IPAddress.TryParse(input, out var address) || address.AddressFamily != AddressFamily.InterNetwork ||
+            address.ToString() != input) return false;
+        var bytes = address.GetAddressBytes();
+        return bytes[0] == 10 || bytes[0] == 172 && bytes[1] is >= 16 and <= 31 || bytes[0] == 192 && bytes[1] == 168;
+    }
+
+    private async void ChooseLanMode()
+    {
+        if (busy) return;
+        using var dialog = new Form { Text = T("Режим игры", "Play mode"), ClientSize = new(420, 238),
+            FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            MinimizeBox = false, MaximizeBox = false };
+        var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, Padding = new(12) };
+        dialog.Controls.Add(controls);
+        var modes = Picker(T("Автономная игра", "Offline play"), T("Создать LAN-сервер", "Host LAN server"),
+            T("Подключиться к LAN-серверу", "Join LAN server"));
+        modes.Width = 385;
+        modes.SelectedIndex = 0;
+        var interfaces = Picker();
+        interfaces.Width = 385;
+        foreach (var address in NetworkInterface.GetAllNetworkInterfaces()
+            .Where(item => item.OperationalStatus == OperationalStatus.Up)
+            .SelectMany(item => item.GetIPProperties().UnicastAddresses)
+            .Select(item => item.Address.ToString()).Where(IsLanAddress).Distinct())
+            interfaces.Items.Add(address);
+        if (interfaces.Items.Count > 0) interfaces.SelectedIndex = 0;
+        var host = new TextBox { Width = 385, MaxLength = 15, Text = preferences.LastLanAddress,
+            PlaceholderText = T("IPv4 хоста", "Host IPv4") };
+        var invitation = new TextBox { Width = 385, MaxLength = 100, UseSystemPasswordChar = true,
+            PlaceholderText = T("Одноразовый код приглашения", "One-time invitation code") };
+        controls.Controls.AddRange([modes, interfaces, host, invitation]);
+        var confirm = new Button { AutoSize = true, Text = T("Продолжить", "Continue"), DialogResult = DialogResult.OK };
+        var cancel = new Button { AutoSize = true, Text = T("Отмена", "Cancel"), DialogResult = DialogResult.Cancel };
+        controls.Controls.AddRange([confirm, cancel]);
+        dialog.AcceptButton = confirm;
+        dialog.CancelButton = cancel;
+        void RefreshMode()
+        {
+            interfaces.Visible = modes.SelectedIndex == 1;
+            host.Visible = invitation.Visible = modes.SelectedIndex == 2;
+            confirm.Enabled = modes.SelectedIndex switch
+            {
+                1 => interfaces.SelectedItem is string,
+                2 => IsLanAddress(host.Text.Trim()) && invitation.Text.Trim().Length == 100,
+                _ => true,
+            };
+        }
+        modes.SelectedIndexChanged += (_, _) => RefreshMode();
+        host.TextChanged += (_, _) => RefreshMode();
+        invitation.TextChanged += (_, _) => RefreshMode();
+        RefreshMode();
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        StopLan();
+        if (modes.SelectedIndex == 0)
+        {
+            lanStatus.Text = T("Автономная игра", "Offline play");
+            return;
+        }
+        if (!packageVerified || offline.LaunchBlocker() is not null)
+        {
+            lanStatus.Text = T("Сначала подготовьте игровое окружение.", "Prepare the game environment first.");
+            return;
+        }
+        var runtime = new OfflineRuntime(storage.Root, storage, lanProfile: true);
+        var catalog = await ReadProfileCatalogAsync(runtime);
+        if (catalog is null || IsDisposed) return;
+        var addressToUse = modes.SelectedIndex == 1 ? (string)interfaces.SelectedItem! : host.Text.Trim();
+        var action = modes.SelectedIndex == 1 ? "host" : "join";
+        var invite = invitation.Text.Trim();
+        try
+        {
+            if (catalog.Profiles.Length == 0)
+            {
+                var username = AskForFirstProfile();
+                if (username is null) return;
+                busy = true;
+                table.Enabled = false;
+                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                await runtime.CreateProfileAsync(AppContext.BaseDirectory, username, timeout.Token);
+                catalog = await runtime.ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
+            }
+            if (catalog.ActiveId is not long id) throw new InvalidDataException(T("Выберите LAN-профиль.", "Select a LAN profile."));
+            StartLan(action, addressToUse, invite, id);
+        }
+        catch (Exception error)
+        {
+            Log(error);
+            lanStatus.Text = T("Не удалось запустить режим LAN.", "Could not start LAN mode.");
+        }
+        finally
+        {
+            busy = false;
+            table.Enabled = true;
+            RefreshPlay();
+        }
+    }
+
+    private void StartLan(string action, string address, string invitation, long player)
+    {
+        var runtime = storage.PathFor("Runtime/Windows");
+        var package = AppContext.BaseDirectory;
+        PackageIntegrity.Verify(package);
+        var cache = Directory.CreateDirectory(storage.PathFor("Cache/Sessions")).FullName;
+        var db = storage.PathFor("Profiles/LAN/Matches.sqlite3");
+        var info = new ProcessStartInfo(Path.Combine(runtime, "python", "python.exe")) {
+            WorkingDirectory = package, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
+        };
+        foreach (var key in info.Environment.Keys.Where(key => key.EndsWith("_PROXY", StringComparison.OrdinalIgnoreCase)).ToArray())
+            info.Environment.Remove(key);
+        foreach (var arg in new[] { "-E", "-s", "-B", Path.Combine(package, "tools", "lan", "launcher_service.py"),
+            "--source", Path.Combine(runtime, "ai"), "--database", db, "--cache", cache })
+            info.ArgumentList.Add(arg);
+        var process = Process.Start(info) ?? throw new IOException("LAN service could not start.");
+        lanProcess = process;
+        lanConnection = null;
+        enteredLanAddress = action == "join" ? address : null;
+        _ = process.StandardError.ReadToEndAsync();
+        lanStatus.Text = T("Подключение LAN…", "Connecting to LAN…");
+        SendLan(process, new { command = action, address, invitation, player = player.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+        _ = ReadLan(process);
+    }
+
+    private static void SendLan(Process process, object data) =>
+        process.StandardInput.WriteLine(JsonSerializer.Serialize(data));
+
+    private async Task ReadLan(Process process)
+    {
+        try
+        {
+            while (await process.StandardOutput.ReadLineAsync() is { } line)
+            {
+                if (process != lanProcess || IsDisposed) break;
+                using var document = JsonDocument.Parse(line);
+                var value = document.RootElement;
+                switch (value.GetProperty("event").GetString())
+                {
+                    case "invitation":
+                        lanInvitation = value.GetProperty("invitation").GetString();
+                        var address = value.GetProperty("address").GetString()!;
+                        lanAddress.Text = address + "  ·  " + T("Копировать IP", "Copy IP");
+                        lanAddress.Click += CopyLanAddress;
+                        lanAddress.Tag = address;
+                        lanAddress.Visible = true;
+                        MessageBox.Show(this, T("Передайте адрес и одноразовый код другу через доверенный канал. Код скопирован.",
+                            "Share the address and one-time code with your friend through a trusted channel. The code has been copied."),
+                            ClipboardInvitation());
+                        break;
+                    case "confirm_guest":
+                        var accepted = MessageBox.Show(this, T("Разрешить подключение гостя с кодом приглашения?",
+                            "Allow the guest who presented the invitation code to connect?"), Text,
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                        SendLan(process, new { command = "decision", accept = accepted,
+                            request_id = value.GetProperty("request_id").GetString() });
+                        break;
+                    case "ready":
+                        lanConnection = new LanConnection(value.GetProperty("port").GetInt32(), value.GetProperty("token").GetString()!);
+                        lanInvitation = null;
+                        if (enteredLanAddress is { } last)
+                        {
+                            preferences = preferences with { LastLanAddress = last };
+                            WritePreferences();
+                        }
+                        RefreshPlay();
+                        break;
+                    case "presence":
+                        lanStatus.Text = value.GetProperty("connected").GetBoolean()
+                            ? T("LAN · второй игрок подключён", "LAN · second player connected")
+                            : T("LAN · ожидание второго игрока", "LAN · waiting for peer");
+                        break;
+                    case "rejected":
+                    case "expired":
+                    case "error":
+                    case "disconnected":
+                        lanStatus.Text = T("LAN-сеанс завершён или не подтверждён.", "LAN session ended or was not confirmed.");
+                        break;
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or JsonException or System.Runtime.InteropServices.ExternalException)
+        {
+            if (process == lanProcess) lanStatus.Text = T("Связь с LAN-службой потеряна.", "Lost contact with the LAN service.");
+        }
+        finally { if (process == lanProcess) StopLan(); }
+    }
+
+    private string ClipboardInvitation()
+    {
+        if (lanInvitation is { } invitation) Clipboard.SetText(invitation);
+        return T("Приглашение LAN", "LAN invitation");
+    }
+
+    private void CopyLanAddress(object? sender, EventArgs args)
+    {
+        if (lanAddress.Tag is string address) Clipboard.SetText(address);
+    }
+
+    private void StopLan()
+    {
+        var process = lanProcess;
+        lanProcess = null;
+        lanConnection = null;
+        lanInvitation = null;
+        enteredLanAddress = null;
+        lanAddress.Click -= CopyLanAddress;
+        lanAddress.Visible = false;
+        if (process is not null)
+        {
+            try { process.StandardInput.Close(); } catch (IOException) { }
+            Task.Run(() =>
+            {
+                using (process)
+                {
+                    if (!process.WaitForExit(6000)) process.Kill(entireProcessTree: true);
+                }
+            });
+        }
+        RefreshPlay();
+    }
+}

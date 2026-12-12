@@ -3,6 +3,9 @@ import hashlib
 from pathlib import Path
 import sys
 
+# Windows uses an embeddable Python with an explicit module search path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from legacy import install_backend_routes
 
 

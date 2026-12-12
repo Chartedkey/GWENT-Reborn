@@ -37,6 +37,8 @@ def configure(source):
             definitions = ls.CLIENT / "Gwent_Data/StreamingAssets/data_definitions"
             command = [sys.executable, "-X", "utf8", "-B", str(helper), command[-1], str(definitions)]
             name = "server-registration"
+        elif name == "server" and "REBORN_LAN_BOOTSTRAP" in env:
+            command = [sys.executable, "-X", "utf8", "-B", env["REBORN_LAN_BOOTSTRAP"], command[-1]]
         start(name, command, env)''')
     return source
 

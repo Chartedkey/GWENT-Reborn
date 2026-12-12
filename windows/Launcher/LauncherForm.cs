@@ -7,7 +7,7 @@ internal sealed partial class LauncherForm : Form
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
         CardTextOptions? CardText = null, bool CheckOnStartup = true, bool AutoDownload = false,
         int Workers = SearchWorkers.Default, SearchSpeed Speed = SearchSpeed.Stock,
-        PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false, RebornUiMode RebornUI = RebornUiMode.Off);
+        PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false, RebornUiMode RebornUI = RebornUiMode.Off, string LastLanAddress = "");
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -89,7 +89,7 @@ internal sealed partial class LauncherForm : Form
             closeAfterSession = true;
             activeSession.Cancel();
         };
-        FormClosed += (_, _) => readiness.Dispose();
+        FormClosed += (_, _) => { readiness.Dispose(); StopLan(); };
     }
 
     private string T(string ru, string en) => preferences.Russian ? ru : en;
@@ -242,6 +242,12 @@ internal sealed partial class LauncherForm : Form
         AddButton("Локальные профили", "Local profiles", ManageProfiles);
         if (storageB2)
         {
+            AddButton("Режим игры…", "Play mode…", ChooseLanMode);
+            table.Controls.Add(lanAddress);
+            table.Controls.Add(lanStatus);
+        }
+        if (storageB2)
+        {
             AddButton("Проверить обновления", "Check for updates", async () => await CheckUpdates());
             AddButton("Установить пакет из CI", "Install a CI package", InstallLocalUpdate);
             if (versions.CanRollback)
@@ -313,7 +319,7 @@ internal sealed partial class LauncherForm : Form
     {
         if (play is null || gameGate is null || busy) return;
         var blocker = File.Exists(storage.PathFor(PendingRestore)) ? "restore" : offline.LaunchBlocker();
-        play.Enabled = packageVerified && blocker is null;
+        play.Enabled = packageVerified && blocker is null && (lanProcess is null || lanConnection is not null);
         gameGate.Text = blocker switch
         {
             "restore" => T("Перезапустите лаунчер для восстановления данных.", "Restart the launcher to recover your data."),
@@ -377,18 +383,22 @@ internal sealed partial class LauncherForm : Form
     private async void Play()
     {
         if (busy || !packageVerified || offline.LaunchBlocker() is not null) return;
-        var catalog = await ReadProfileCatalogAsync();
-        if (catalog is null || IsDisposed) return;
+        var connection = lanConnection;
+        if (lanProcess is not null && connection is null) return;
+        var runtime = connection is null ? offline : new OfflineRuntime(storage.Root, storage, lanProfile: true);
+        var catalog = await ReadProfileCatalogAsync(runtime);
+        if (catalog is null || IsDisposed || connection != lanConnection) return;
 
         string? username = null;
         if (catalog.Profiles.Length == 0)
         {
+            if (connection is not null) return;
             username = AskForFirstProfile();
             if (username is null) return;
         }
         else if (catalog.ActiveId is null)
         {
-            ShowProfiles(catalog);
+            if (connection is null) ShowProfiles(catalog);
             return;
         }
 
@@ -402,9 +412,9 @@ internal sealed partial class LauncherForm : Form
                 registration.CancelAfter(TimeSpan.FromMinutes(2));
                 offline.CreateProfileAsync(AppContext.BaseDirectory, username, registration.Token).GetAwaiter().GetResult();
             }
-            var results = offline.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
+            var results = runtime.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
                 preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed,
-                preferences.Pace, Enum.IsDefined(preferences.RebornUI) ? preferences.RebornUI : RebornUiMode.Off, preferences.Russian).GetAwaiter().GetResult();
+                preferences.Pace, Enum.IsDefined(preferences.RebornUI) ? preferences.RebornUI : RebornUiMode.Off, preferences.Russian, connection).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
     }
@@ -757,14 +767,14 @@ internal sealed partial class LauncherForm : Form
         if (catalog is not null && !IsDisposed) ShowProfiles(catalog);
     }
 
-    private async Task<OfflineRuntime.ProfileCatalog?> ReadProfileCatalogAsync()
+    private async Task<OfflineRuntime.ProfileCatalog?> ReadProfileCatalogAsync(OfflineRuntime? runtime = null)
     {
         busy = true;
         table.Enabled = false;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            return await offline.ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
+            return await (runtime ?? offline).ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
         }
         catch (Exception error)
         {

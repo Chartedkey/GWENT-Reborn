@@ -4,17 +4,17 @@ using System.Text;
 
 namespace Reborn;
 
-public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = null)
+public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = null, bool lanProfile = false)
 {
     private static readonly string[] Tiers = ["easy", "normal", "hard", "impossible"];
     private static readonly string[] Deals = ["roster", "mirror", "surprise"];
     private string Runtime => storage?.PathFor("Runtime/Windows") ?? Path.Combine(userRoot, "runtime");
     private string Client => storage?.PathFor("Game/Client") ?? Path.Combine(userRoot, "client");
-    private string Matches => storage?.PathFor("Profiles/History") ?? Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "human-games");
+    private string Matches => storage?.PathFor(lanProfile ? "Profiles/LAN/History" : "Profiles/History") ?? Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "human-games");
     private string Ready => storage?.PathFor("Integrity/Prepared/Windows.json") ?? Path.Combine(userRoot, "prepared.json");
     private string AiState => Path.Combine(Runtime, "ai", ".runtime");
     private string SessionState => Path.Combine(AiState, "windows.json");
-    private string ProfileRoot => storage?.PathFor("Profiles") ?? AiState;
+    private string ProfileRoot => storage?.PathFor(lanProfile ? "Profiles/LAN" : "Profiles") ?? AiState;
     private CardLocalization Localization => new(
         storage?.PathFor("Backups/Transactions") ?? userRoot, CardLocalization.OriginalDigest, Client);
     private static readonly string[] ProfileFiles = ["profile.json", "profiles.json"];
@@ -66,8 +66,9 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
 
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
         CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock,
-        PracticePace pace = PracticePace.Original, RebornUiMode uiMode = RebornUiMode.Off, bool uiRussian = false)
+        PracticePace pace = PracticePace.Original, RebornUiMode uiMode = RebornUiMode.Off, bool uiRussian = false, LanConnection? lan = null)
     {
+        if (lanProfile != (lan is not null)) throw new InvalidOperationException("Select a matching play mode.");
         var arguments = SessionArguments(windowed, searchWorkers);
         using var operation = Lock();
         if (LaunchBlocker() is not null)
@@ -112,10 +113,11 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         {
             var mod = storage?.PathFor("Game/Client/" + RebornUiSession.ClientFile)
                 ?? ClientStore.SafePath(Client, RebornUiSession.ClientFile);
-            using var ui = RebornUiSession.Attach(package, mod, uiMode);
+            using var ui = RebornUiSession.Attach(package, mod, lanProfile ? RebornUiMode.Off : uiMode);
+            using var lanMod = LanConnection.Attach(package, storage, lan);
             var artwork = ui is null ? null : await PrepareStarterArtworkAsync(package, token);
             await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package),
-                uiMode: ui is null ? RebornUiMode.Off : uiMode, uiRussian: uiRussian, starterArtwork: artwork);
+                uiMode: ui is null ? RebornUiMode.Off : uiMode, uiRussian: uiRussian, starterArtwork: artwork, lan: lan);
         }
         finally { localization.Recover(); }
         return ProfileMatchReports().Count(path => !previous.Contains(path));
@@ -233,6 +235,8 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         if (!PreparedIntegrity.Read(Ready).Files.TryGetValue(session, out var expected) ||
             UnityPatch.Digest(storage?.SessionFile(session) ?? ClientStore.SafePath(userRoot, session)) != expected)
             throw new InvalidDataException("The prepared profile runtime script has changed.");
+        if (lanProfile && storage is { } portable)
+            Directory.CreateDirectory(portable.PathFor("Profiles/LAN/ServerData"));
         await RunAsync(SessionArguments(windowed: false), 0, 0, token,
             profileModule: ProfileModule(package), createProfile: username);
     }
@@ -635,10 +639,19 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
         SearchSpeed speed = SearchSpeed.Stock, PracticePace pace = PracticePace.Original,
         string? profileModule = null, string? createProfile = null, RebornUiMode uiMode = RebornUiMode.Off,
-        bool uiRussian = false, (string Path, string Digest)? starterArtwork = null)
+        bool uiRussian = false, (string Path, string Digest)? starterArtwork = null, LanConnection? lan = null)
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
+        info.Environment.Remove("REBORN_LAN_HTTP");
+        info.Environment.Remove("REBORN_LAN_LOCAL_TOKEN");
+        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");
+        if (lan is not null)
+        {
+            lan.Configure(info);
+            info.Environment["REBORN_LAN_BOOTSTRAP"] = ClientStore.SafePath(
+                Path.GetDirectoryName(profileModule!)!, "lan/backend.py");
+        }
         info.Environment.Remove("REBORN_CREATE_PROFILE");
         info.Environment.Remove(RebornUiSession.ModeVariable);
         info.Environment.Remove("REBORN_UI_LANGUAGE");
