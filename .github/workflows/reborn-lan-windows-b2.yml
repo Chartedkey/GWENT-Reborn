@@ -24,8 +24,35 @@ jobs:
       - name: Verify the launcher and portable storage
         run: dotnet run --project Tests/Tests.csproj -c Release
       - name: Build Windows launcher and session components
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.18' -Destination artifacts
+          $outer = Join-Path $env:RUNNER_TEMP 'accepted-17-ci.zip'
+          gh api "repos/$env:GH_REPO/actions/artifacts/16616525007/zip" > $outer
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $outer).Hash -ne 'a11116f418ee08763eb3609453a7635637cb87b1e3c5a616ebad5941e3f9a076') {
+            throw 'Accepted test.17 CI artifact SHA-256 mismatch.'
+          }
+          $extracted = Join-Path $env:RUNNER_TEMP 'accepted-17-assets'
+          Expand-Archive -LiteralPath $outer -DestinationPath $extracted
+          $package = Join-Path $extracted 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
+          $expected = ((Get-Content -LiteralPath "$package.sha256" -Raw).Trim() -split ' ')[0]
+          if ((Get-FileHash $package).Hash -ne $expected) { throw 'Accepted test.17 installer hash mismatch.' }
+          $destination = Join-Path $env:RUNNER_TEMP 'accepted-17-Unpacked'
+          Expand-Archive -LiteralPath $package -DestinationPath $destination
+          $root = Join-Path $destination 'GWENT Reborn'
+          $prior = Join-Path $root 'Core/Windows/0.3.3-test.17'
+          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-17.json'
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.17/REBORN-STORAGE-UPDATE.json" -o $publicManifest
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $publicManifest).Hash -ne '9cc95165519c4a599cb32f8179cce38cb7d964d949fe8f4cc58913127aa7e6b3') {
+            throw 'Published test.17 manifest SHA-256 mismatch.'
+          }
+          $public = Get-Content -LiteralPath $publicManifest -Raw | ConvertFrom-Json
+          if ((Get-Content -LiteralPath (Join-Path $prior 'SHA256SUMS') -Raw) -cne $public.sums) {
+            throw 'Test.17 installer package differs from the published manifest.'
+          }
+          "REBORN_OLD_ROOT=$root" >> $env:GITHUB_ENV
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.18' -Destination artifacts -ReuseRuntimeFrom $prior
           if ($LASTEXITCODE -ne 0) { throw 'LAN candidate build failed.' }
       - name: Verify portable storage and the packaged LAN service
         run: |
@@ -36,3 +63,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Packaged LAN service cannot start.' }
           dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Casual adapter verification failed.' }
+      - name: Verify test.17 update, preserved preparation and rollback
+        run: dotnet run --project Tests/Tests.csproj -c Release -- --lan-b2-update "$env:REBORN_OLD_ROOT" "artifacts/update"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: GWENT-Reborn-Windows-LAN-candidate-test.18
+          if-no-files-found: error
+          path: |
+            windows/artifacts/update/*

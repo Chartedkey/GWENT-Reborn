@@ -6,6 +6,8 @@ import ssl
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from websockets.exceptions import ConnectionClosed
 from websockets.legacy.server import serve
 

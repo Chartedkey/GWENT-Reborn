@@ -3,6 +3,12 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--lan-b2-update", var installedTest17, var lanCandidate])
+{
+    await MelonIntegrityTests.VerifyUpdate(installedTest17, lanCandidate, "0.3.3-test.17", "0.3.3-test.18", runtimeChanges: true);
+    return;
+}
+
 if (args is ["--reborn-ui-static-art-update", var installedTest16, var staticArtworkCandidate])
 {
     await MelonIntegrityTests.VerifyUpdate(installedTest16, staticArtworkCandidate, "0.3.3-test.16", "0.3.3-test.17");

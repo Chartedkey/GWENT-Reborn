@@ -31,6 +31,28 @@ try {
       }
     }
     Copy-Item -LiteralPath (Join-Path $reuse runtime) -Destination (Join-Path $bundle runtime) -Recurse
+    # Rebuild the Casual entrypoint from its pinned upstream inputs. Keep
+    # every unrelated runtime file byte-identical to the accepted package.
+    $sourceZip = Join-Path $cache 'lan-upstream.zip'
+    New-Item -ItemType Directory -Force $cache | Out-Null
+    curl.exe -fsSL --proto '=https' --proto-redir '=https' 'https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/gwent-ai-v0.5.0.zip' -o $sourceZip
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash $sourceZip).Hash -ne 'd4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11') {
+      throw 'Pinned upstream Gwent AI archive verification failed.'
+    }
+    $dist = Join-Path $bundle 'runtime/ai/dist'
+    $cecilZip = Join-Path $bundle 'runtime/ai/.local/downloads/nuget/mono.cecil.0.11.6.nupkg'
+    if ((Get-FileHash $cecilZip).Hash -ne 'd2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5') {
+      throw 'Mono.Cecil SHA-256 mismatch.'
+    }
+    $cecilDir = Join-Path $cache 'lan-cecil'
+    [IO.Compression.ZipFile]::ExtractToDirectory($cecilZip, $cecilDir)
+    $upstream = Join-Path $cache 'lan-upstream'
+    [IO.Compression.ZipFile]::ExtractToDirectory($sourceZip, $upstream)
+    foreach ($variant in @('GwentAI.dll', 'host/GwentAI.dll', 'host-core/GwentAI.dll')) {
+      Copy-Item (Join-Path $upstream "gwent-ai/dist/$variant") (Join-Path $dist $variant) -Force
+    }
+    dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- $dist 054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26
+    if ($LASTEXITCODE -ne 0) { throw 'LAN Casual adapter build failed.' }
   } else {
     $runtimeFlags = if ($StorageB2) { @('--storage-b2') } else { @() }
     python tools/BuildRuntime.py (Join-Path $bundle 'runtime') @runtimeFlags
@@ -49,6 +71,9 @@ try {
   if (!(Select-String -Quiet -SimpleMatch 'with_name("profile_registration.py")' -LiteralPath $sessionScript)) {
     python -B tools/ConfigureProfileLaunch.py $sessionScript
     if ($LASTEXITCODE -ne 0) { throw 'Windows profile launch configuration failed.' }
+  } else {
+    python -B tools/ConfigureProfileLaunch.py $sessionScript --lan-only
+    if ($LASTEXITCODE -ne 0) { throw 'Windows LAN launch configuration failed.' }
   }
   Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')

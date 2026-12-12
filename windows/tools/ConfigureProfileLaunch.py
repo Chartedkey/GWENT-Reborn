@@ -37,17 +37,28 @@ def configure(source):
             definitions = ls.CLIENT / "Gwent_Data/StreamingAssets/data_definitions"
             command = [sys.executable, "-X", "utf8", "-B", str(helper), command[-1], str(definitions)]
             name = "server-registration"
+        start(name, command, env)''')
+    return source
+
+
+def configure_lan(source):
+    anchor = '            name = "server-registration"\n        start(name, command, env)'
+    if source.count(anchor) != 1:
+        raise ValueError("Unexpected profile launch point for LAN.")
+    return source.replace(anchor, '''            name = "server-registration"
         elif name == "server" and "REBORN_LAN_BOOTSTRAP" in env:
             command = [sys.executable, "-X", "utf8", "-B", env["REBORN_LAN_BOOTSTRAP"], command[-1]]
         start(name, command, env)''')
-    return source
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("session", type=Path)
-    path = parser.parse_args().session
-    patched = configure(path.read_text(encoding="utf-8"))
+    parser.add_argument("--lan-only", action="store_true")
+    args = parser.parse_args()
+    path = args.session
+    source = path.read_text(encoding="utf-8")
+    patched = configure_lan(source if args.lan_only else configure(source))
     compile(patched, str(path), "exec")
     path.write_text(patched, encoding="utf-8", newline="\n")
 

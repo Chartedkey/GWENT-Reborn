@@ -319,7 +319,7 @@ internal sealed partial class LauncherForm : Form
     {
         if (play is null || gameGate is null || busy) return;
         var blocker = File.Exists(storage.PathFor(PendingRestore)) ? "restore" : offline.LaunchBlocker();
-        play.Enabled = packageVerified && blocker is null && (lanProcess is null || lanConnection is not null);
+        play.Enabled = packageVerified && blocker is null && (!lanDesired || lanConnection is not null);
         gameGate.Text = blocker switch
         {
             "restore" => T("Перезапустите лаунчер для восстановления данных.", "Restart the launcher to recover your data."),
@@ -384,7 +384,7 @@ internal sealed partial class LauncherForm : Form
     {
         if (busy || !packageVerified || offline.LaunchBlocker() is not null) return;
         var connection = lanConnection;
-        if (lanProcess is not null && connection is null) return;
+        if (lanDesired && connection is null) return;
         var runtime = connection is null ? offline : new OfflineRuntime(storage.Root, storage, lanProfile: true);
         var catalog = await ReadProfileCatalogAsync(runtime);
         if (catalog is null || IsDisposed || connection != lanConnection) return;

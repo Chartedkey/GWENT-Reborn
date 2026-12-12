@@ -11,6 +11,7 @@ internal sealed partial class LauncherForm
     private readonly Label lanStatus = new() { AutoSize = true, ForeColor = Color.Gainsboro };
     private readonly LinkLabel lanAddress = new() { AutoSize = true, LinkColor = Color.LightSkyBlue, Visible = false };
     private Process? lanProcess;
+    private bool lanDesired;
     private LanConnection? lanConnection;
     private string? lanInvitation;
     private string? enteredLanAddress;
@@ -70,8 +71,9 @@ internal sealed partial class LauncherForm
         invitation.TextChanged += (_, _) => RefreshMode();
         RefreshMode();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        lanDesired = modes.SelectedIndex != 0;
         StopLan();
-        if (modes.SelectedIndex == 0)
+        if (!lanDesired)
         {
             lanStatus.Text = T("Автономная игра", "Offline play");
             return;
@@ -138,6 +140,7 @@ internal sealed partial class LauncherForm
         enteredLanAddress = action == "join" ? address : null;
         _ = process.StandardError.ReadToEndAsync();
         lanStatus.Text = T("Подключение LAN…", "Connecting to LAN…");
+        RefreshPlay();
         SendLan(process, new { command = action, address, invitation, player = player.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         _ = ReadLan(process);
     }
