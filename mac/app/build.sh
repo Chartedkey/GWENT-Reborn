@@ -34,13 +34,25 @@ target.write_text(text)
 PY_PROFILES
 mkdir -p "$resources/mac/session-assets"
 cp "$session_assets/GwentAI.dll" "$session_assets/RebornWindow.exe" "$resources/mac/session-assets/"
+if [[ -f "$session_assets/RebornLan.dll" ]]; then
+  (
+    cd "$session_assets"
+    printf '%s  RebornLan.dll\n' "$(cat RebornLan.sha256)" | shasum -a 256 -c
+  )
+  cp "$session_assets/RebornLan.dll" "$resources/mac/session-assets/"
+  /usr/bin/ditto "$session_assets/lan" "$resources/mac/lan"
+fi
 python3 -B - "$resources/mac/session-assets" <<'PYTHON'
 import hashlib, json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-(root / "manifest.json").write_text(json.dumps({
+manifest = {
     "ai_sha256": hashlib.sha256((root / "GwentAI.dll").read_bytes()).hexdigest(),
     "window_sha256": hashlib.sha256((root / "RebornWindow.exe").read_bytes()).hexdigest(),
-}))
+}
+lan = root / "RebornLan.dll"
+if lan.is_file():
+    manifest["lan_sha256"] = hashlib.sha256(lan.read_bytes()).hexdigest()
+(root / "manifest.json").write_text(json.dumps(manifest))
 PYTHON
 /usr/bin/ditto "$python_root" "$resources/python"
 # Remove cached bytecode generated at its original path before signing.

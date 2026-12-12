@@ -2,13 +2,13 @@
 # Reuse the published Windows patcher at its exact revision. Preserve the
 # full card-definition guard, because macOS provides a localized manifest.
 set -euo pipefail
-windows_sha=26a89f73d640356f956edcecf9db9d03771e1e90
+windows_sha=22e4c9f3913af3aa4f216c22eb308c2d2ba66bbf
 output="$1"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$output"
 git fetch --depth=1 origin "$windows_sha"
-git archive "$windows_sha" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs | tar -xf - -C "$work"
+git archive "$windows_sha" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs tools/lan-core | tar -xf - -C "$work"
 python3 -B - "$work/windows/tools/PatchAI/Program.cs" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
@@ -32,3 +32,25 @@ cmp "$work/dist/GwentAI.dll" "$work/dist/host/GwentAI.dll"
 cmp "$work/dist/GwentAI.dll" "$work/dist/host-core/GwentAI.dll"
 dotnet run --project "$work/windows/tools/TestCasual/TestCasual.csproj" -c Release -- "$work/dist/GwentAI.dll"
 cp "$work/dist/GwentAI.dll" "$output/"
+
+mkdir -p "$output/lan"
+for file in backend bridge core gateway launcher_service legacy pairing wire; do
+  cp "$work/tools/lan-core/$file.py" "$output/lan/"
+done
+cp "$work/tools/lan-core/client/RebornLan.dll" "$work/tools/lan-core/client/RebornLan.sha256" "$output/"
+wheel=websockets-15.0.1-cp312-cp312-macosx_11_0_arm64.whl
+curl -fsSL --proto '=https' --proto-redir '=https'   "https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-macos-v1/$wheel" -o "$work/$wheel"
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+python3 -B - "$work/$wheel" "$script_dir/../dependencies/registry.json" "$output/lan" <<'PY_WHEEL'
+from hashlib import sha256
+from pathlib import Path
+from zipfile import ZipFile
+import json
+import sys
+wheel, registry, output = map(Path, sys.argv[1:])
+digest = next(item["sha256"] for item in json.loads(registry.read_bytes())["components"] if item["id"] == "websockets-mac")
+if sha256(wheel.read_bytes()).hexdigest() != digest:
+    raise ValueError("LAN WebSocket dependency failed SHA-256 verification")
+with ZipFile(wheel) as archive:
+    archive.extractall(output)
+PY_WHEEL

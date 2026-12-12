@@ -132,3 +132,31 @@ def patched_ai(root, transactions=None, boundary=None):
         yield
     finally:
         recover(root, transactions, boundary)
+
+
+@contextlib.contextmanager
+def lan_adapter(root, boundary, enabled):
+    source = RESOURCES / "RebornLan.dll"
+    target = path_in(root, "client/Mods/RebornLan.dll", boundary)
+    if not source.exists() and not enabled:
+        yield
+        return
+    bundle = json.loads((RESOURCES / "manifest.json").read_text(encoding="ascii"))
+    digest = bundle["lan_sha256"]
+    data = source.read_bytes()
+    if sha(data) != digest:
+        raise ValueError("LAN adapter failed SHA-256 verification.")
+
+    def remove_verified_copy():
+        if target.is_symlink() or (target.exists() and sha(target.read_bytes()) != digest):
+            raise ValueError("A different RebornLan.dll is present. It was left untouched.")
+        target.unlink(missing_ok=True)
+
+    remove_verified_copy()
+    try:
+        if enabled:
+            replace_bytes(target, data)
+        yield
+    finally:
+        if enabled:
+            remove_verified_copy()

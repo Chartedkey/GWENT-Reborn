@@ -137,7 +137,7 @@ private enum ProfileReply: Equatable {
 
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 550, height: 565),
+        contentRect: NSRect(x: 0, y: 0, width: 550, height: 595),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     private let status = NSTextField(wrappingLabelWithString: "Проверка установленного окружения…")
     private let progress = NSProgressIndicator()
@@ -169,6 +169,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var ready = false
     private var busy = true
     private var lockFD: Int32 = -1
+    private lazy var lanModeButton = button("Режим игры…", #selector(chooseLanMode))
+    private lazy var copyLanAddressButton = button("Копировать IP", #selector(copyLanAddress))
+    private lazy var copyLanCodeButton = button("Копировать приглашение", #selector(copyLanCode))
+    private let lanStatus = NSTextField(labelWithString: "Автономная игра")
+    private var lanProcess: Process?
+    private var lanInput: FileHandle?
+    private var lanConnection: [String: String]?
+    private var lanDesired = false
+    private var lanAddress = ""
+    private var lanCode = ""
+    private var lanGuest = false
     private let tiers = ["easy", "normal", "hard", "impossible"]
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -243,6 +254,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.requestUserAttention(.informationalRequest)
             return .terminateCancel
         }
+        stopLan()
         return .terminateNow
     }
 
@@ -290,9 +302,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         timing.spacing = 18
         receiveTests.state = settings.object(forKey: "receiveTestBuilds") as? Bool == true ? .on : .off
         let maintenance = NSStackView(views: [update, rollback, importLegacy])
-        let actions = NSStackView(views: [choose, play, profiles])
+        let actions = NSStackView(views: [choose, play, profiles, lanModeButton])
         let secondary = NSStackView(views: [openRoot, dependencies, export])
-        let body = NSStackView(views: [heading, subtitle, options, timing, status, progress, actions, secondary, maintenance, receiveTests])
+        let network = NSStackView(views: [lanStatus, copyLanAddressButton, copyLanCodeButton])
+        let body = NSStackView(views: [heading, subtitle, options, timing, status, progress, actions, network,
+                                       secondary, maintenance, receiveTests])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 13
@@ -327,7 +341,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func refresh() {
         choose.isEnabled = !busy && !ready
-        play.isEnabled = !busy && ready
+        play.isEnabled = !busy && ready && (!lanDesired || lanConnection != nil)
+        lanModeButton.isEnabled = !busy && ready
+        copyLanAddressButton.isHidden = lanProcess == nil || lanGuest || lanAddress.isEmpty
+        copyLanCodeButton.isHidden = lanCode.isEmpty
         profiles.isEnabled = !busy && ready
         export.isEnabled = !busy
         dependencies.isEnabled = !busy
@@ -384,7 +401,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func invoke(_ script: String, _ args: [String], showProgress: Bool,
-                        completion: @escaping (Int32, String) -> Void) {
+                        environment: [String: String] = [:], completion: @escaping (Int32, String) -> Void) {
         let process = Process()
         process.executableURL = python
         process.arguments = ["-E", "-s", "-B", mac.appendingPathComponent(script).path] +
@@ -392,7 +409,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         env["REBORN_MAC_SUPPORT"] = mac.appendingPathComponent("support").path
-        process.environment = env
+        for key in ["REBORN_LAN_HTTP", "REBORN_LAN_LOCAL_TOKEN"] { env.removeValue(forKey: key) }
+        process.environment = env.merging(environment) { _, value in value }
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -462,6 +480,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func runGame() {
         guard ready && !busy else { return }
+        if lanDesired {
+            if let connection = lanConnection { launchGame(lan: connection) }
+            return
+        }
         readProfiles { catalog in
             switch catalog.playAction {
             case .create: self.newProfile(startGame: true, first: true)
@@ -471,7 +493,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func launchGame() {
+    private func launchGame(lan: [String: String] = [:]) {
         window.makeFirstResponder(nil)
         rememberOptions()
         let tier = difficulty.indexOfSelectedItem
@@ -479,11 +501,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let russian = language.indexOfSelectedItem == 0
         let renderer = graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk"
         start("Проверка окружения и запуск игры…")
-        let args = ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
+        let args = (lan.isEmpty ? [] : ["--lan-profile"]) + ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
                     "--renderer", renderer, "--speed", GameOptions.speeds[speed.indexOfSelectedItem],
                     "--pace", GameOptions.paces[pace.indexOfSelectedItem],
                     "--display", "game"]
-        invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true) { code, output in
+        invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true, environment: lan) { code, output in
             if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
                 self.graphics.selectItem(at: 0)
                 self.rememberOptions()
@@ -501,9 +523,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         readProfiles { self.showProfiles($0) }
     }
 
-    private func readProfiles(_ completed: @escaping (LocalProfiles) -> Void) {
+    private func readProfiles(lan: Bool = false, _ completed: @escaping (LocalProfiles) -> Void) {
         start("Загрузка локальных профилей…")
-        invoke("prototype.py", ["--root", root.path, "profiles"], showProgress: true) { code, output in
+        invoke("prototype.py", (lan ? ["--lan-profile"] : []) + ["--root", root.path, "profiles"], showProgress: true) { code, output in
             let decoder = JSONDecoder()
             decoder.keyDecodingStrategy = .convertFromSnakeCase
             guard code == 0, let data = output.data(using: .utf8),
@@ -533,7 +555,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let profile = catalog.profiles[picker.indexOfSelectedItem]
                 self.invoke("prototype.py", ["--root", self.root.path, "profiles", "--select", String(profile.id)],
                             showProgress: true) { result, details in
-                    if result == 0 && startGame { self.launchGame() }
+                    if result == 0, let registered { registered() }
+                else if result == 0 && startGame { self.launchGame() }
                     else {
                         self.finish(result == 0 ? "Выбран профиль \(profile.username)." :
                                     self.errorText(details, fallback: "Не удалось выбрать профиль."))
@@ -547,7 +570,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func newProfile(startGame: Bool = false, first: Bool = false) {
+    private func newProfile(startGame: Bool = false, first: Bool = false, lan: Bool = false,
+                            registered: (() -> Void)? = nil) {
         let alert = NSAlert()
         alert.messageText = "Введите игровой никнейм"
         let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
@@ -568,7 +592,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 username = value
             }
             self.start("Создание локального профиля…")
-            let args = ["--root", self.root.path, "profile-create"] + (first ? ["--first"] : []) + ["--", username]
+            let args = (lan ? ["--lan-profile"] : []) + ["--root", self.root.path, "profile-create"] + (first ? ["--first"] : []) + ["--", username]
             self.invoke("prototype.py", args, showProgress: true) { result, details in
                 if result == 0 && startGame { self.launchGame() }
                 else {
@@ -578,6 +602,227 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if details.contains("REBORN_ROSETTA") { self.showRosettaPrompt() }
             }
         }
+    }
+
+    private func privateIPv4(_ text: String) -> Bool {
+        let chunks = text.split(separator: ".", omittingEmptySubsequences: false)
+        let bytes = chunks.compactMap { part -> UInt8? in
+            guard let byte = UInt8(part), String(byte) == part else { return nil }
+            return byte
+        }
+        guard bytes.count == 4, chunks.count == 4 else { return false }
+        return bytes[0] == 10 || (bytes[0] == 172 && (16...31).contains(bytes[1])) ||
+            (bytes[0] == 192 && bytes[1] == 168)
+    }
+
+    private func localAddresses() -> [String] {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let head else { return [] }
+        defer { freeifaddrs(head) }
+        var result: Set<String> = []
+        for pointer in sequence(first: head, next: { $0.pointee.ifa_next }) {
+            let item = pointer.pointee
+            guard item.ifa_flags & UInt32(IFF_UP) != 0, let address = item.ifa_addr,
+                  address.pointee.sa_family == UInt8(AF_INET) else { continue }
+            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &buffer, socklen_t(buffer.count),
+                           nil, 0, NI_NUMERICHOST) == 0 {
+                let text = String(cString: buffer)
+                if privateIPv4(text) { result.insert(text) }
+            }
+        }
+        return result.sorted()
+    }
+
+    @objc private func chooseLanMode() {
+        guard ready && !busy else { return }
+        let dialog = NSAlert()
+        dialog.messageText = "Режим игры"
+        dialog.addButton(withTitle: "Автономная игра")
+        dialog.addButton(withTitle: "Создать LAN-сервер")
+        dialog.addButton(withTitle: "Подключиться к LAN-серверу")
+        dialog.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+        dialog.beginSheetModal(for: window) { answer in
+            switch answer {
+            case .alertFirstButtonReturn:
+                self.lanDesired = false
+                self.stopLan()
+                self.lanStatus.stringValue = "Автономная игра"
+            case .alertSecondButtonReturn: self.lanForm(host: true)
+            case .alertThirdButtonReturn: self.lanForm(host: false)
+            default: break
+            }
+        }
+    }
+
+    private func lanForm(host: Bool) {
+        let addresses = host ? localAddresses() : []
+        if host && addresses.isEmpty {
+            lanStatus.stringValue = "Локальный IPv4 не найден."
+            return
+        }
+        let dialog = NSAlert()
+        dialog.messageText = host ? "Создать LAN-сервер" : "Подключиться к LAN-серверу"
+        let interfaces = NSPopUpButton()
+        interfaces.addItems(withTitles: addresses)
+        let address = NSTextField(string: settings.string(forKey: "lastLanAddress") ?? "")
+        address.placeholderString = "IPv4 хоста"
+        let invite = NSSecureTextField(frame: .zero)
+        invite.placeholderString = "Одноразовый код приглашения"
+        let fields = NSStackView(views: host ? [interfaces] : [address, invite])
+        fields.orientation = .vertical
+        fields.alignment = .leading
+        fields.frame = NSRect(x: 0, y: 0, width: 345, height: host ? 32 : 60)
+        if !host {
+            address.widthAnchor.constraint(equalToConstant: 335).isActive = true
+            invite.widthAnchor.constraint(equalToConstant: 335).isActive = true
+        }
+        dialog.accessoryView = fields
+        dialog.addButton(withTitle: "Продолжить")
+        dialog.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+        dialog.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            let ip = host ? interfaces.titleOfSelectedItem ?? "" : address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let code = invite.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard self.privateIPv4(ip), host || code.utf8.count == 100 else {
+                self.lanStatus.stringValue = "Проверьте IPv4 и код приглашения."
+                return
+            }
+            self.stopLan()
+            self.lanDesired = true
+            self.prepareLanProfile(host: host, address: ip, code: code, create: true)
+        }
+    }
+
+    private func prepareLanProfile(host: Bool, address: String, code: String, create: Bool) {
+        readProfiles(lan: true) { catalog in
+            if let uid = catalog.activeId {
+                self.finish("Окружение готово.")
+                self.startLan(host: host, address: address, code: code, player: String(uid))
+            } else if catalog.profiles.isEmpty && create {
+                self.newProfile(first: true, lan: true) {
+                    self.prepareLanProfile(host: host, address: address, code: code, create: false)
+                }
+            } else {
+                self.finish("LAN-профиль недоступен.")
+            }
+        }
+    }
+
+    private func startLan(host: Bool, address: String, code: String, player: String) {
+        let process = Process()
+        process.executableURL = python
+        process.arguments = ["-E", "-s", "-B", mac.appendingPathComponent("lan/launcher_service.py").path,
+            "--source", root.appendingPathComponent("Runtime/macOS/gwent-ai").path,
+            "--database", root.appendingPathComponent("Profiles/LAN/Matches.sqlite3").path,
+            "--cache", root.appendingPathComponent("Cache/Sessions").path]
+        process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            lanProcess = process
+            lanInput = input.fileHandleForWriting
+            lanAddress = address
+            lanGuest = !host
+            lanStatus.stringValue = "Подключение LAN…"
+            refresh()
+            try sendLan(["command": host ? "host" : "join", "address": address, "invitation": code, "player": player])
+        } catch {
+            stopLan()
+            lanStatus.stringValue = "Служба LAN не запустилась."
+            return
+        }
+        DispatchQueue.global(qos: .utility).async {
+            var pending = Data()
+            while let data = try? output.fileHandleForReading.read(upToCount: 4096), !data.isEmpty {
+                pending.append(data)
+                while let newline = pending.firstIndex(of: 10) {
+                    let line = Data(pending[..<newline])
+                    pending.removeSubrange(...newline)
+                    DispatchQueue.main.async {
+                        guard self.lanProcess === process else { return }
+                        self.lanEvent(line)
+                    }
+                }
+                if pending.count > 4096 { break }
+            }
+            DispatchQueue.main.async {
+                guard self.lanProcess === process else { return }
+                self.stopLan()
+                self.lanStatus.stringValue = "LAN-сеанс завершён или не подтверждён."
+            }
+        }
+    }
+
+    private func sendLan(_ value: [String: Any]) throws {
+        guard let lanInput else { throw CocoaError(.fileWriteUnknown) }
+        var data = try JSONSerialization.data(withJSONObject: value)
+        data.append(10)
+        try lanInput.write(contentsOf: data)
+    }
+
+    private func lanEvent(_ data: Data) {
+        guard let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let event = value["event"] as? String else { return }
+        switch event {
+        case "invitation":
+            lanCode = value["invitation"] as? String ?? ""
+            lanStatus.stringValue = "Передайте IP и код через доверенный канал."
+        case "confirm_guest":
+            guard let request = value["request_id"] as? String else { return }
+            let dialog = NSAlert()
+            dialog.messageText = "Разрешить подключение гостя с кодом приглашения?"
+            dialog.addButton(withTitle: "Разрешить")
+            dialog.addButton(withTitle: "Отклонить").keyEquivalent = "\u{1b}"
+            dialog.beginSheetModal(for: window) { answer in
+                try? self.sendLan(["command": "decision", "request_id": request,
+                                   "accept": answer == .alertFirstButtonReturn])
+            }
+        case "ready":
+            guard let port = value["port"] as? Int, (1...65535).contains(port),
+                  let token = value["token"] as? String, token.utf8.count == 64 else { return }
+            lanConnection = ["REBORN_LAN_HTTP": String(port), "REBORN_LAN_LOCAL_TOKEN": token]
+            lanCode = ""
+            if lanGuest {
+                var defaults = settings!
+                defaults.set(lanAddress, forKey: "lastLanAddress")
+                if (try? defaults.save()) != nil { settings = defaults }
+            }
+        case "presence":
+            lanStatus.stringValue = value["connected"] as? Bool == true
+                ? "LAN · второй игрок подключён" : "LAN · ожидание второго игрока"
+        default: break
+        }
+        refresh()
+    }
+
+    private func stopLan() {
+        let process = lanProcess
+        lanProcess = nil
+        lanConnection = nil
+        lanCode = ""
+        lanAddress = ""
+        try? lanInput?.close()
+        lanInput = nil
+        if let process {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 6) {
+                if process.isRunning { process.terminate() }
+            }
+        }
+        if settings != nil { refresh() }
+    }
+
+    @objc private func copyLanAddress() { copyLanText(lanAddress) }
+    @objc private func copyLanCode() { copyLanText(lanCode) }
+
+    private func copyLanText(_ text: String) {
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     @objc private func exportLogs() {

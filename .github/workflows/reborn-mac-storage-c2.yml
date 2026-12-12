@@ -1,7 +1,7 @@
-name: macOS Profile Registration Recovery
+name: macOS LAN launcher candidate
 on:
   push:
-    branches: [feat/mac-profile-definition-recovery]
+    branches: [exp/lan-host-join-mac-b2]
     paths: ['mac/**', 'tools/*dependency_archive.py', 'tools/*storage_maintenance.py', 'dependencies/**', '.github/workflows/reborn-mac-storage-c2.yml']
   workflow_dispatch:
 permissions:
@@ -14,38 +14,44 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Fetch and verify the accepted macOS test.10 package
+      - name: Fetch and verify the accepted macOS test.11 package
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           mkdir -p "$RUNNER_TEMP/profile-base/install"
           zip="$RUNNER_TEMP/accepted.zip"
           curl -fsSL --proto '=https' --proto-redir '=https' \
-            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.10/GWENT-Reborn-macOS-Storage-arm64.zip -o "$zip"
-          printf '%s  %s\n' 518b4c5742139bf3524f9582b25136c172668b154344f3ead1531b5fdd6495d8 "$zip" | shasum -a 256 -c
+            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.11/GWENT-Reborn-macOS-Storage-arm64.zip -o "$zip"
+          printf '%s  %s\n' d93bf50d27880d382ac320e27be8d8460534b9b709f34d32608179a049632e40 "$zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$zip" "$RUNNER_TEMP/profile-base/install"
           app="$RUNNER_TEMP/profile-base/install/GWENT Reborn/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
           echo "BASE_RESOURCES=$app/Contents/Resources" >> "$GITHUB_ENV"
-      - name: Build signed macOS test.11 with unchanged runtime
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.404'
+      - name: Build signed macOS test.12 with unchanged runtime
         run: |
           set -euo pipefail
-          mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/profile-11" "0.1.8-test.11" "$BASE_RESOURCES/mac/session-assets"
+          assets="$RUNNER_TEMP/lan-session-assets"
+          mac/build-ai-session.sh "$assets"
+          cp "$BASE_RESOURCES/mac/session-assets/RebornWindow.exe" "$assets/"
+          mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/lan-12" "0.1.8-test.12" "$assets"
       - name: Verify the extracted app and macOS storage boundaries
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/Проверка с пробелами"
           mkdir "$root"
-          /usr/bin/ditto -x -k "$RUNNER_TEMP/profile-11/GWENT-Reborn-macOS-Storage-arm64.zip" "$root"
+          /usr/bin/ditto -x -k "$RUNNER_TEMP/lan-12/GWENT-Reborn-macOS-Storage-arm64.zip" "$root"
           test "$(find "$root" -mindepth 1 -maxdepth 1 -print | wc -l | tr -d ' ')" = 1
           game="$root/GWENT Reborn"
           app="$game/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
           resources="$app/Contents/Resources"
           cmp mac/profile_registration.py "$resources/mac/profile_registration.py"
-          for file in GwentAI.dll RebornWindow.exe; do
-            cmp "$BASE_RESOURCES/mac/session-assets/$file" "$resources/mac/session-assets/$file"
-          done
+          cmp "$BASE_RESOURCES/mac/session-assets/RebornWindow.exe" "$resources/mac/session-assets/RebornWindow.exe"
+          test -f "$resources/mac/session-assets/RebornLan.dll"
+          "$resources/python/bin/python3" -E -s -B "$resources/mac/lan/launcher_service.py" --help
           legacy="$HOME/Library/Application Support/GWENT-Reborn/Mac-0A-2"
           test ! -e "$legacy"
           mkdir -p "$legacy"
@@ -60,7 +66,7 @@ jobs:
           test "$(find "$legacy" -type f | wc -l | tr -d ' ')" = 1
           /usr/bin/codesign --verify --deep --strict "$app"
           cd "$game"
-          find . -maxdepth 3 -print | LC_ALL=C sort > "$RUNNER_TEMP/profile-11/Storage-C2-directory-tree.txt"
+          find . -maxdepth 3 -print | LC_ALL=C sort > "$RUNNER_TEMP/lan-12/Storage-C2-directory-tree.txt"
           "$resources/python/bin/python3" -B -m unittest discover -s "$GITHUB_WORKSPACE/tools" -p test_storage_maintenance.py -v
           "$resources/python/bin/python3" -B "$resources/mac/storage_maintenance.py" --platform macos --root "$game" backup "$root/backup.zip"
           "$resources/python/bin/python3" -B "$resources/mac/storage_maintenance.py" --platform macos --root "$game" restore "$root/backup.zip"
@@ -79,10 +85,10 @@ jobs:
           print("PASS: verified old signed app quarantined and restored on Apple Silicon")
           PY_TEST
           "$resources/python/bin/python3" -B "$resources/mac/dependency_archive.py" --help
-          (cd "$RUNNER_TEMP/profile-11"; shasum -a 256 -c SHA256SUMS)
+          (cd "$RUNNER_TEMP/lan-12"; shasum -a 256 -c SHA256SUMS)
       - name: Verify complete update, component reuse, rollback and recovery
         run: |
-          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/profile-11" mac-v0.1.8-test.10 mac-v0.1.8-test.11
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/lan-12" mac-v0.1.8-test.11 mac-v0.1.8-test.12
       - name: Run the pinned Wine and TLS smoke checks
         run: |
           set -euo pipefail
@@ -101,12 +107,12 @@ jobs:
           export REBORN_CI_PROFILE_MODULE="$RUNNER_TEMP/Проверка с пробелами/GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/local_profiles.py"
           export REBORN_CI_WHEEL="$RUNNER_TEMP/wheelhouse/$wheel"
           "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_runtime.py "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$uv/uv"
-      - name: Upload checked version 11
+      - name: Upload checked LAN candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: GWENT-Reborn-macOS-Profile-Recovery-test.11
+          name: GWENT-Reborn-macOS-LAN-candidate-test.12
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/profile-11/GWENT-Reborn-macOS-Storage-*.zip
-            ${{ runner.temp }}/profile-11/GWENT-Reborn-macOS-Storage-update.json
-            ${{ runner.temp }}/profile-11/SHA256SUMS
+            ${{ runner.temp }}/lan-12/GWENT-Reborn-macOS-Storage-*.zip
+            ${{ runner.temp }}/lan-12/GWENT-Reborn-macOS-Storage-update.json
+            ${{ runner.temp }}/lan-12/SHA256SUMS
