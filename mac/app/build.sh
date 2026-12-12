@@ -71,6 +71,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>Подключение к другу для матча GWENT в локальной сети.</string>
 </dict></plist>
 PLIST
 # LaunchServices can present the system Rosetta prompt when opening this
