@@ -2,9 +2,9 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 
-if (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] != "--initialize-settings"))
+if (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] is not ("--initialize-settings" or "--initialize-logger")))
 {
-    Console.Error.WriteLine("Usage: AuthorityProbe <private client directory> <GwentHost.Core.dll> [--initialize-settings]");
+    Console.Error.WriteLine("Usage: AuthorityProbe <private client directory> <GwentHost.Core.dll> [--initialize-settings|--initialize-logger]");
     return 2;
 }
 
@@ -38,6 +38,13 @@ try
                 && asset.ParameterType.IsInstanceOfType(assets));
         initialize.Invoke(null, [assets, Type.Missing, Type.Missing, Type.Missing]);
         Console.WriteLine("Initialized native GwentSettings from the private client.");
+    }
+    if (args is [_, _, "--initialize-logger"])
+    {
+        var logging = Assembly.Load("RedLogger");
+        var logger = Activator.CreateInstance(Assembly.Load("ConsoleLogger").GetType("RedLogger.ConsoleLogger", true)!);
+        logging.GetType("RedLogger.RedLog", true)!.GetMethod("Initialize")!.Invoke(null, [logger]);
+        Console.WriteLine("Initialized the native global logger.");
     }
     var connector = entry.Invoke(null, [null, null, false]);
     Console.WriteLine(connector is null ? "Native factory returned null." : "Native connector was constructed.");

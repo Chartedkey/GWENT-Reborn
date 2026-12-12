@@ -101,7 +101,7 @@ async def collect_start(socket, relay):
                 return decks
 
 
-async def run_case(root, tls, owner, guest, guest_first, alternate, orphan=False, finish=False):
+async def run_case(root, tls, owner, guest, guest_first, alternate, orphan=False, finish=False, attempts=1):
     relay = load_relay(root / "server/deploy/relay.py", owner, guest, alternate)
     # Capture relay result calls instead of sending them to any database.
     finishes = []
@@ -121,54 +121,56 @@ async def run_case(root, tls, owner, guest, guest_first, alternate, orphan=False
                 await asyncio.wait_for(abandoned.wait_closed(), 4)
                 assert abandoned.close_code == 1008
 
-        async with AsyncExitStack() as stack:
-            order = (guest, owner) if guest_first else (owner, guest)
-            sockets = {}
-            for uid in order:
-                socket = await stack.enter_async_context(connect(url, **options))
-                sockets[uid] = socket
-                role = "host" if uid == owner else "client"
-                await socket.send(bundle_join(relay, f"{role}-key-{uid}"))
-                if uid == order[0]:
-                    await asyncio.wait_for(wait_for_pending(relay), 2)
+        for _ in range(attempts):
+            finishes.clear()
+            async with AsyncExitStack() as stack:
+                order = (guest, owner) if guest_first else (owner, guest)
+                sockets = {}
+                for uid in order:
+                    socket = await stack.enter_async_context(connect(url, **options))
+                    sockets[uid] = socket
+                    role = "host" if uid == owner else "client"
+                    await socket.send(bundle_join(relay, f"{role}-key-{uid}"))
+                    if uid == order[0]:
+                        await asyncio.wait_for(wait_for_pending(relay), 2)
 
-            positions = {}
-            for uid, socket in sockets.items():
-                frame = await receive(socket)
-                assert frame[:2] == bytes((255, relay.CMD_SETUP_PLAYERS))
-                positions[uid] = struct.unpack_from("<i", frame, 8)[0]
-            p1 = owner if alternate else order[0]
-            p2 = guest if p1 == owner else owner
-            assert positions == {p1: 1, p2: 2}
+                positions = {}
+                for uid, socket in sockets.items():
+                    frame = await receive(socket)
+                    assert frame[:2] == bytes((255, relay.CMD_SETUP_PLAYERS))
+                    positions[uid] = struct.unpack_from("<i", frame, 8)[0]
+                p1 = owner if alternate else order[0]
+                p2 = guest if p1 == owner else owner
+                assert positions == {p1: 1, p2: 2}
 
-            for uid, socket in sockets.items():
-                initialized = relay.build_player_initialized_payload("Fixture", 9, {"Deck": json.dumps({"fixture": uid}), "PlayerInfo": "{}"})
-                await socket.send(relay.build_red_bundle(relay.CMD_PLAYER_INITIALIZED, initialized))
-            expected = {1: {"fixture": p1}, 2: {"fixture": p2}}
-            for socket in sockets.values():
-                assert await collect_start(socket, relay) == expected
+                for uid, socket in sockets.items():
+                    initialized = relay.build_player_initialized_payload("Fixture", 9, {"Deck": json.dumps({"fixture": uid}), "PlayerInfo": "{}"})
+                    await socket.send(relay.build_red_bundle(relay.CMD_PLAYER_INITIALIZED, initialized))
+                expected = {1: {"fixture": p1}, 2: {"fixture": p2}}
+                for socket in sockets.values():
+                    assert await collect_start(socket, relay) == expected
 
-            # Both synthetic peers received both complete deck payloads.
-            if finish:
-                for seq in (3, 4):
-                    report = bytes((0, relay.CMD_RELAY_CROWNS, 0, 0)) + struct.pack("<I", seq)
-                    report += b"\0" + json.dumps({"p1": 2, "p2": 1, "winner": 1}).encode("utf-16-le")
-                    await sockets[p1].send(report)
-                notices = await asyncio.gather(*(receive_finish(socket, relay) for socket in sockets.values()))
-                assert notices[0] == notices[1]
-                for _ in range(50):
-                    if len(finishes) == 2:
-                        break
-                    await asyncio.sleep(.02)
-                assert finishes == [(2, notices[0], p1, True), (1, notices[0], p2, False)]
-            else:
-                await sockets[p1].close()
+                # Both synthetic peers received both complete deck payloads.
+                if finish:
+                    for seq in (3, 4):
+                        report = bytes((0, relay.CMD_RELAY_CROWNS, 0, 0)) + struct.pack("<I", seq)
+                        report += b"\0" + json.dumps({"p1": 2, "p2": 1, "winner": 1}).encode("utf-16-le")
+                        await sockets[p1].send(report)
+                    notices = await asyncio.gather(*(receive_finish(socket, relay) for socket in sockets.values()))
+                    assert notices[0] == notices[1]
+                    for _ in range(50):
+                        if len(finishes) == 2:
+                            break
+                        await asyncio.sleep(.02)
+                    assert finishes == [(2, notices[0], p1, True), (1, notices[0], p2, False)]
+                else:
+                    await sockets[p1].close()
     assert relay._pending_ws is None
     if not finish:
         assert not finishes
     terminal = "identical finish id, one result per profile" if finish else "disconnect without result"
     print(f"{'candidate' if alternate else 'stock'} owner={owner} guest_first={guest_first} "
-          f"P1={p1}: assignment, readiness, both deck payloads, {terminal} PASS")
+          f"P1={p1} attempts={attempts}: assignment, readiness, both deck payloads, {terminal} PASS")
 
 
 async def receive_finish(socket, relay):
@@ -211,7 +213,7 @@ async def main(root, folder):
     tls = make_tls(root, folder)
     await confirm_tls(tls)
     await run_case(root, tls, ALICE, BOB, True, False)
-    await run_case(root, tls, ALICE, BOB, True, True, orphan=True)
+    await run_case(root, tls, ALICE, BOB, True, True, orphan=True, attempts=2)
     await run_case(root, tls, ALICE, BOB, False, True, finish=True)
     await run_case(root, tls, BOB, ALICE, True, True, finish=True)
     await run_case(root, tls, ALICE, BOB, True, True)

@@ -103,9 +103,19 @@ def verify(api_port, delivery_port, tls):
 
 
 if __name__ == "__main__":
+    import subprocess
     import tempfile
 
-    if len(sys.argv) != 2:
+    if len(sys.argv) == 4 and sys.argv[1] == "--worker":
+        run(Path(sys.argv[2]).resolve(), Path(sys.argv[3]))
+    elif len(sys.argv) == 2:
+        # Keep the temporary directory in the parent. SQLite's Windows file
+        # handles are released before the parent removes the fixture.
+        with tempfile.TemporaryDirectory(prefix="reborn-b0-invite-") as directory:
+            subprocess.run(
+                [sys.executable, "-X", "utf8", "-B", __file__, "--worker", sys.argv[1], directory],
+                check=True,
+                timeout=45,
+            )
+    else:
         raise SystemExit("Usage: invitation_probe.py <extracted Gwent AI 0.5.0 package>")
-    with tempfile.TemporaryDirectory(prefix="reborn-b0-invite-") as directory:
-        run(Path(sys.argv[1]).resolve(), Path(directory))
