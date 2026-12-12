@@ -49,6 +49,7 @@ class Session:
         self.players = tuple(players)
         self.id = str(uuid4())
         self.presence = {}
+        self.launchers = {}
         self.room = None
         self.last_decline = None
         self.db = sqlite3.connect(path)
@@ -98,6 +99,8 @@ class Session:
             self.presence[player] = (state, time.monotonic())
             if state == "busy" and self.room and self.room.phase == "invited" and self.room.guest == player:
                 self.close_room(self.room)
+        elif op == "launcher":
+            self.launchers[player] = time.monotonic()
         elif op == "invite":
             if self.room:
                 raise Refused("room_busy")
@@ -139,6 +142,7 @@ class Session:
         elif op != "status":
             raise Refused("unknown_operation")
         return {"session": self.id, "peer": peer, "peer_state": self.presence_of(peer),
+                "peer_connected": peer in self.launchers and time.monotonic() - self.launchers[peer] <= TTL,
                 "room": self.room.view() if self.room else None, "declined": self.last_decline}
 
     def require_room(self, match_id):

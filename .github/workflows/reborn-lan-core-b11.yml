@@ -1,7 +1,7 @@
-name: LAN Core B1.1
+name: LAN Core and Pairing
 on:
   push:
-    branches: [exp/lan-core-b11]
+    branches: [exp/lan-core-b11, exp/lan-host-join-b2]
     paths: ['tools/lan-core/**', 'tools/lan-b0/**', 'windows/tools/PatchAI/**', 'windows/tools/TestCasual/**', '.github/workflows/reborn-lan-core-b11.yml']
   workflow_dispatch:
 permissions:
@@ -51,6 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           python -X utf8 -B tools/lan-core/test_lan.py "$RUNNER_TEMP/gwent-ai"
+          python -X utf8 -B tools/lan-core/test_pairing.py "$RUNNER_TEMP/gwent-ai"
           python -X utf8 -B tools/lan-b0/invitation_probe.py "$RUNNER_TEMP/gwent-ai"
           python -X utf8 -B tools/lan-b0/relay_probe.py "$RUNNER_TEMP/gwent-ai"
       - name: Build and verify the Casual adapter
