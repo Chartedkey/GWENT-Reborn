@@ -18,8 +18,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: v0.3.3-test.16
-      SHA: 2c78071d4186e41cd747d585007d24e7275e6ae6
-      RUN: '48910987043'
+      SHA: 8afb3a25b2b8824f093d1cda8c7510d4081f97a4
+      RUN: '48911095363'
     steps:
       - name: Require all CI checks for the exact release commit
         run: |
