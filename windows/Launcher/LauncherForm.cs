@@ -150,6 +150,13 @@ internal sealed partial class LauncherForm : Form
                 image.Save(screenshot, System.Drawing.Imaging.ImageFormat.Png);
             }
 
+            using (var lanLauncher = new LauncherForm(storage, storageB2: true))
+            {
+                lanLauncher.Build();
+                if (lanLauncher.lanAddress.IsDisposed || lanLauncher.lanCode.IsDisposed || lanLauncher.lanStatus.IsDisposed)
+                    throw new InvalidDataException("Changing launcher language disposed the LAN controls.");
+            }
+
             File.WriteAllText(path, """{"Difficulty":99,"Deck":-1,"Workers":3,"Speed":99,"Pace":99}""");
             using var invalid = new LauncherForm(storage);
             if (invalid.preferences is not { Difficulty: 3, Deck: 0, Workers: SearchWorkers.Default,
@@ -167,7 +174,8 @@ internal sealed partial class LauncherForm : Form
         table.Controls.Clear();
         foreach (var control in previous)
             if (control != status && control != preparation && control != aiSettings &&
-                control != deck && control != language && control != windowed)
+                control != deck && control != language && control != windowed &&
+                control != lanAddress && control != lanCode && control != lanStatus)
                 control.Dispose();
 
         table.Controls.Add(new Label { Text = "GWENT: Reborn", AutoSize = true,
