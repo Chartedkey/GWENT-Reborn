@@ -101,8 +101,13 @@ async def collect_start(socket, relay):
                 return decks
 
 
-async def run_case(root, tls, owner, guest, guest_first, alternate, orphan=False, finish=False, attempts=1):
+async def run_case(root, tls, owner, guest, guest_first, alternate, orphan=False, finish=False, attempts=1, observe_disconnect=None, clock=None):
     relay = load_relay(root / "server/deploy/relay.py", owner, guest, alternate)
+    if clock is not None:
+        # Replace the relay module's clock only. The WebSocket transport and
+        # asyncio deadlines continue using the real clocks.
+        relay.time = types.SimpleNamespace(time=lambda: clock)
+    match_ids = []
     # Capture relay result calls instead of sending them to any database.
     finishes = []
 
@@ -158,19 +163,30 @@ async def run_case(root, tls, owner, guest, guest_first, alternate, orphan=False
                         await sockets[p1].send(report)
                     notices = await asyncio.gather(*(receive_finish(socket, relay) for socket in sockets.values()))
                     assert notices[0] == notices[1]
+                    match_ids.append(notices[0])
                     for _ in range(50):
                         if len(finishes) == 2:
                             break
                         await asyncio.sleep(.02)
                     assert finishes == [(2, notices[0], p1, True), (1, notices[0], p2, False)]
                 else:
-                    await sockets[p1].close()
+                    departed = p1 if observe_disconnect != 2 else p2
+                    await sockets[departed].close()
+                    if observe_disconnect is not None:
+                        survivor = p2 if departed == p1 else p1
+                        # The peer still answers a round-trip ping even though
+                        # the authority/guest has explicitly closed its socket.
+                        pong = await sockets[survivor].ping()
+                        await asyncio.wait_for(pong, 2)
+                        assert sockets[survivor].open
+                        print(f"B1 observation: relay kept P{3 - observe_disconnect} connected after P{observe_disconnect} left")
     assert relay._pending_ws is None
     if not finish:
         assert not finishes
     terminal = "identical finish id, one result per profile" if finish else "disconnect without result"
     print(f"{'candidate' if alternate else 'stock'} owner={owner} guest_first={guest_first} "
           f"P1={p1} attempts={attempts}: assignment, readiness, both deck payloads, {terminal} PASS")
+    return match_ids
 
 
 async def receive_finish(socket, relay):
