@@ -11,8 +11,8 @@ env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
   WIN_TAG: v0.3.3-test.18
-  WIN_SHA: db50b95e93f9a1f1b3ebd9142f137a3aaa382746
-  WIN_RUN: '48990869656'
+  WIN_SHA: dd86611bd1a22922fada3212ede0fa813f37b55b
+  WIN_RUN: '48991468987'
   MAC_TAG: mac-v0.1.8-test.12
   MAC_SHA: a3c244674d78463f1baef435951abaf78099caab
   MAC_RUN: '48990912710'
@@ -41,7 +41,7 @@ jobs:
             printf '%s  %s.zip\n' "$sum" "$destination" | sha256sum -c
             unzip -q "$destination.zip" -d "$destination"
           }
-          fetch "$WIN_RUN" "$WIN_SHA" exp/lan-host-join-b2 reborn-lan-windows-b2.yml GWENT-Reborn-Windows-LAN-candidate-test.18 win
+          fetch "$WIN_RUN" "$WIN_SHA" exp/lan-host-join-b2 reborn-windows-storage-b2.yml GWENT-Reborn-Windows-LAN-candidate-test.18 win
           fetch "$MAC_RUN" "$MAC_SHA" exp/lan-host-join-mac-b2 reborn-mac-storage-c2.yml GWENT-Reborn-macOS-LAN-candidate-test.12 mac
           win="$(dirname "$(find win -name UPDATE-SHA256SUMS -type f)")"
           mac="$(dirname "$(find mac -name SHA256SUMS -type f)")"
@@ -271,7 +271,34 @@ jobs:
             printf '%s\n' "$renderer" > "$root/Runtime/macOS/Prefixes/$renderer/user.reg"
           done
           tag() { /usr/libexec/PlistBuddy -c 'Print :RebornReleaseTag' "$app/Contents/Info.plist"; }
-          update() { "$py" -E -s -B "$resources/mac/app/portable_updates.py" --root "$root" --tag "$(tag)" "$@"; }
+          cat > api-probe.py <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          from urllib.error import HTTPError
+
+          script = Path(sys.argv.pop(1))
+          sys.path.insert(0, str(script.parent))
+          import portable_updates
+          import updates
+
+          public_api = updates.api
+
+          def hosted_api(suffix):
+              try:
+                  return public_api(suffix)
+              except HTTPError as error:
+                  if error.code != 403 or error.headers.get("X-RateLimit-Remaining") != "0":
+                      raise
+                  return json.loads(subprocess.check_output(["gh", "api", "repos/Chartedkey/GWENT-Reborn" + suffix]))
+
+          updates.api = hosted_api
+          portable_updates.main()
+          PY
+          update() {
+            "$py" -E -s -B "$PWD/api-probe.py" "$resources/mac/app/portable_updates.py" --root "$root" --tag "$(tag)" "$@"
+          }
           test "$(tag)" = mac-v0.1.8-test.11
           update check | grep -Fx 'REBORN_UPDATE='
           update --test-builds check | grep -Fx "REBORN_UPDATE=$MAC_TAG"
