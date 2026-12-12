@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           assets="$RUNNER_TEMP/lan-session-assets"
-          mac/build-ai-session.sh "$assets"
+          bash mac/build-ai-session.sh "$assets"
           cp "$BASE_RESOURCES/mac/session-assets/RebornWindow.exe" "$assets/"
           mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/lan-12" "0.1.8-test.12" "$assets"
       - name: Verify the extracted app and macOS storage boundaries
