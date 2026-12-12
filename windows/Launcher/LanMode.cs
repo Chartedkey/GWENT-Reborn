@@ -120,9 +120,9 @@ internal sealed partial class LauncherForm
 
     private void StartLan(string action, string address, string invitation, long player)
     {
-        var runtime = storage.PathFor("Runtime/Windows");
         var package = AppContext.BaseDirectory;
         PackageIntegrity.Verify(package);
+        var runtime = Path.Combine(package, "runtime");
         var cache = Directory.CreateDirectory(storage.PathFor("Cache/Sessions")).FullName;
         var db = storage.PathFor("Profiles/LAN/Matches.sqlite3");
         var info = new ProcessStartInfo(Path.Combine(runtime, "python", "python.exe")) {
