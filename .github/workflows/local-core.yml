@@ -1,0 +1,21 @@
+name: Local core
+
+on:
+  push:
+    paths-ignore:
+      - 'docs/research/**'
+  pull_request:
+
+jobs:
+  checks:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet run --project tests/Match.Checks --configuration Release
+      - run: dotnet run --project src/Match.Local --configuration Release -- demo 42
