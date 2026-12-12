@@ -74,6 +74,26 @@ var step = casual.GetMethod("Next");
 Require(step.Invoke(null, [true, true, 0.1, 3.0]).ToString() == "Wait" &&
         step.Invoke(null, [true, true, 25.0, 25.0]).ToString() == "Start" &&
         step.Invoke(null, [false, true, 25.0, 3.0]).ToString() == "Drop", "wait is bounded and cancellation wins");
+Environment.SetEnvironmentVariable("REBORN_LAN_HTTP", "1");
+ready.SetValue(null, true);
+RebornLan.Client.Confirmed = true;
+RebornLan.Client.Busy = true;
+menu.Open();
+friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
+Require(!friend.Button.Enabled && !friend.Label.Enabled && friend.Text == "Friend is busy", "busy guest cannot be invited: " + friend.Text + " " + string.Join(" | ", log));
+panel.Control.Click(PopupData.EResult.ThirdOption);
+Require(RebornLan.Client.Invites == 0, "busy guest dispatch blocked");
+panel.Control.Click(PopupData.EResult.Cancel);
+RebornLan.Client.Busy = false;
+menu.Open();
+friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
+Require(friend.Button.Enabled && friend.Label.Enabled, "confirmed session enables friend");
+panel.Control.Click(PopupData.EResult.ThirdOption);
+Require(RebornLan.Client.Invites == 1 && menu.DeckSelections == 2, "friend uses separate invitation path");
+menu.Open();
+panel.Control.Click(PopupData.EResult.Accept);
+Require(menu.DeckSelections == 3, "confirmed LAN session preserves Play vs AI");
+Environment.SetEnvironmentVariable("REBORN_LAN_HTTP", null);
 Require(log.Count == 0, "no hook errors");
 Console.WriteLine("PASS: packaged Casual hooks, disabled friend, cancel, repeated selection, local recovery, bounded search and Practice isolation.");
 

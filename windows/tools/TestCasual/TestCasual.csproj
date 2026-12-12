@@ -5,4 +5,8 @@
     <AssemblyName>Assembly-CSharp</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="LanFixture/**/*.cs" />
+    <ProjectReference Include="LanFixture/RebornLan.csproj" />
+  </ItemGroup>
 </Project>

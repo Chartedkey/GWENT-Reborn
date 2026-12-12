@@ -116,15 +116,17 @@ internal static class LocalCasual
         var ai = Get(bindings[Enum.Parse(resultType, "Accept")], "Pair");
         var friend = Get(bindings[Enum.Parse(resultType, "ThirdOption")], "Pair");
         var cancel = Get(bindings[Enum.Parse(resultType, "Cancel")], "Pair");
+        var lan = LanCall("CanInvite") is bool ready && ready;
+        var label = LanCall("InviteStatus") as string;
         Call(ai, "SetText", new object[] { "Play vs AI", true });
-        Call(friend, "SetText", new object[] { "Play with Friend", true });
+        Call(friend, "SetText", new object[] { label ?? "Play with Friend", true });
         Call(cancel, "SetText", new object[] { "Cancel", true });
         var button = Get(friend, "Button");
         if (button != null)
-            Call(button, "SetEnabled", new object[] { false });
+            Call(button, "SetEnabled", new object[] { lan });
         var glyph = Get(friend, "Label");
         if (glyph != null)
-            Call(glyph, "SetEnabled", new object[] { false });
+            Call(glyph, "SetEnabled", new object[] { lan });
         StackButtons(__instance);
     }
 
@@ -239,7 +241,7 @@ internal static class LocalCasual
         __state = null;
         if (s_Choice == null || !ReferenceEquals(s_Choice, Get(__instance, "CurrentPopupData")))
             return true;
-        if (__0.ToString() == "ThirdOption")
+        if (__0.ToString() == "ThirdOption" && !Equals(LanCall("CanInvite"), true))
             return false;
         __state = s_Choice;
         return true;
@@ -250,9 +252,14 @@ internal static class LocalCasual
         if (__state == null || !ReferenceEquals(s_Choice, __state) || !(bool)Get(__state, "HasResult"))
             return;
         var menu = s_Menu;
-        var play = Get(__state, "PopupResult").ToString() == "Accept";
+        var choice = Get(__state, "PopupResult").ToString();
         ClearChoice();
-        if (!play)
+        if (choice == "ThirdOption")
+        {
+            LanCall("Invite");
+            return;
+        }
+        if (choice != "Accept")
             return;
         try
         {
@@ -267,6 +274,29 @@ internal static class LocalCasual
         finally
         {
             s_Confirmed = false;
+        }
+    }
+
+    private static object LanCall(string name)
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REBORN_LAN_HTTP")))
+            return null;
+        try
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.GetName().Name != "RebornLan")
+                    continue;
+                var lan = assembly.GetType("RebornLan.Client", false);
+                var method = lan == null ? null : lan.GetMethod(name, BindingFlags.Public | BindingFlags.Static);
+                return ReferenceEquals(method, null) ? null : method.Invoke(null, new object[0]);
+            }
+            return null;
+        }
+        catch (Exception error)
+        {
+            s_Log("Reborn Casual: LAN invitation unavailable: " + error.GetType().Name);
+            return null;
         }
     }
 
