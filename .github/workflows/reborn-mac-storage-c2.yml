@@ -106,6 +106,10 @@ jobs:
           printf '%s  %s\n' "$expected" "$RUNNER_TEMP/wheelhouse/$wheel" | shasum -a 256 -c
           export REBORN_CI_PROFILE_MODULE="$RUNNER_TEMP/Проверка с пробелами/GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/local_profiles.py"
           export REBORN_CI_WHEEL="$RUNNER_TEMP/wheelhouse/$wheel"
+          export REBORN_CI_LAN_SERVICE="${REBORN_CI_PROFILE_MODULE%/*}/lan/launcher_service.py"
+          shared=$(sed -n 's/^windows_sha=//p' mac/build-ai-session.sh)
+          git show "$shared:tools/lan-core/test_launcher_service.py" > "$RUNNER_TEMP/test_launcher_service.py"
+          export REBORN_CI_LAN_TEST="$RUNNER_TEMP/test_launcher_service.py"
           "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_runtime.py "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$uv/uv"
       - name: Upload checked LAN candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

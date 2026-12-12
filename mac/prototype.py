@@ -229,9 +229,8 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
     log_root = storage.path("Logs/macOS/Sessions") if storage else ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
     started = datetime.now().timestamp()
-    label = f"{datetime.now().astimezone():%Y%m%d-%H%M%S}-{os.getpid()}-{stage}"
-    logs = log_root / label
-    logs.mkdir(mode=0o700)
+    label = f"{datetime.now().astimezone():%Y%m%d-%H%M%S}-{os.getpid()}"
+    logs = Path(tempfile.mkdtemp(prefix=label + "-", suffix="-" + stage, dir=log_root))
     env = storage_env(storage, difficulty) | {"REBORN_MAC_RUN_LOGS": str(logs)}
     fetch_asset = (lambda url, sha, path, env: storage.fetch(fetch, url, sha, path, env)) if storage else fetch
     command = ["/bin/bash", str(ai / "scripts/run-local.sh")]

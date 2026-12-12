@@ -344,6 +344,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         play.isEnabled = !busy && ready && (!lanDesired || lanConnection != nil)
         lanModeButton.isEnabled = !busy && ready
         copyLanAddressButton.isHidden = lanProcess == nil || lanGuest || lanAddress.isEmpty
+        copyLanAddressButton.title = lanAddress + " · Копировать IP"
         copyLanCodeButton.isHidden = lanCode.isEmpty
         profiles.isEnabled = !busy && ready
         export.isEnabled = !busy
