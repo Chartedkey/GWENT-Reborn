@@ -10,6 +10,7 @@ internal sealed partial class LauncherForm
 {
     private readonly Label lanStatus = new() { AutoSize = true, ForeColor = Color.Gainsboro };
     private readonly LinkLabel lanAddress = new() { AutoSize = true, LinkColor = Color.LightSkyBlue, Visible = false };
+    private readonly LinkLabel lanCode = new() { AutoSize = true, LinkColor = Color.LightSkyBlue, Visible = false };
     private Process? lanProcess;
     private bool lanDesired;
     private LanConnection? lanConnection;
@@ -166,9 +167,11 @@ internal sealed partial class LauncherForm
                         lanAddress.Click += CopyLanAddress;
                         lanAddress.Tag = address;
                         lanAddress.Visible = true;
-                        MessageBox.Show(this, T("Передайте адрес и одноразовый код другу через доверенный канал. Код скопирован.",
-                            "Share the address and one-time code with your friend through a trusted channel. The code has been copied."),
-                            ClipboardInvitation());
+                        lanCode.Text = T("Копировать приглашение", "Copy invitation");
+                        lanCode.Click += CopyLanCode;
+                        lanCode.Visible = true;
+                        lanStatus.Text = T("Передайте IP и код другу через доверенный канал.",
+                            "Share the IP and code with your friend through a trusted channel.");
                         break;
                     case "confirm_guest":
                         var accepted = MessageBox.Show(this, T("Разрешить подключение гостя с кодом приглашения?",
@@ -180,6 +183,7 @@ internal sealed partial class LauncherForm
                     case "ready":
                         lanConnection = new LanConnection(value.GetProperty("port").GetInt32(), value.GetProperty("token").GetString()!);
                         lanInvitation = null;
+                        lanCode.Visible = false;
                         if (enteredLanAddress is { } last)
                         {
                             preferences = preferences with { LastLanAddress = last };
@@ -208,10 +212,9 @@ internal sealed partial class LauncherForm
         finally { if (process == lanProcess) StopLan(); }
     }
 
-    private string ClipboardInvitation()
+    private void CopyLanCode(object? sender, EventArgs args)
     {
         if (lanInvitation is { } invitation) Clipboard.SetText(invitation);
-        return T("Приглашение LAN", "LAN invitation");
     }
 
     private void CopyLanAddress(object? sender, EventArgs args)
@@ -228,6 +231,8 @@ internal sealed partial class LauncherForm
         enteredLanAddress = null;
         lanAddress.Click -= CopyLanAddress;
         lanAddress.Visible = false;
+        lanCode.Click -= CopyLanCode;
+        lanCode.Visible = false;
         if (process is not null)
         {
             try { process.StandardInput.Close(); } catch (IOException) { }

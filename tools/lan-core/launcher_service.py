@@ -3,6 +3,7 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
 import json
+import logging
 from pathlib import Path
 import secrets
 import sys
@@ -121,6 +122,9 @@ async def guest(data, commands, scratch):
 
 
 async def run(args):
+    # The pinned relay configures root logging on import. Keep diagnostics
+    # away from the launchers' private JSON stdout channel.
+    logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
     loop = asyncio.get_running_loop()
     inbox = asyncio.Queue()
 

@@ -59,8 +59,10 @@ jobs:
           $core = ./tools/TestStorageB1.ps1 -Artifacts artifacts -Stage B2
           & "$core/runtime/python/python.exe" -X utf8 -B ../tools/lan-core/test_pairing.py "$core/runtime/ai"
           if ($LASTEXITCODE -ne 0) { throw 'Packaged pairing regression failed.' }
-          & "$core/runtime/python/python.exe" -X utf8 -B "$core/tools/lan/launcher_service.py" --help
-          if ($LASTEXITCODE -ne 0) { throw 'Packaged LAN service cannot start.' }
+          & "$core/runtime/python/python.exe" -X utf8 -B ../tools/lan-core/test_launcher_service.py "$core/tools/lan/launcher_service.py" "$core/runtime/ai"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged LAN service regression failed.' }
+          & "$core/runtime/python/python.exe" -X utf8 -B tools/TestRegistrationServer.py "$core"
+          if ($LASTEXITCODE -ne 0) { throw 'HTTPS profile registration regression failed.' }
           dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Casual adapter verification failed.' }
       - name: Verify test.17 update, preserved preparation and rollback

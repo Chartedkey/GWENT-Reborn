@@ -244,6 +244,7 @@ internal sealed partial class LauncherForm : Form
         {
             AddButton("Режим игры…", "Play mode…", ChooseLanMode);
             table.Controls.Add(lanAddress);
+            table.Controls.Add(lanCode);
             table.Controls.Add(lanStatus);
         }
         if (storageB2)
