@@ -19,6 +19,10 @@ namespace RebornUI
 
             internal float Width { get { return Right - Left; } }
             internal float Height { get { return Top - Bottom; } }
+            internal bool IsUsable
+            {
+                get { return Width > 0 && Height > 0 && !float.IsInfinity(Width) && !float.IsInfinity(Height); }
+            }
 
             internal Box Intersect(Box other)
             {
@@ -52,6 +56,15 @@ namespace RebornUI
         }
 
         private const float Tolerance = 0.25f;
+
+        internal static bool TryViewportBox(float x0, float y0, float x1, float y1, float x2, float y2,
+            float x3, float y3, out Box viewport)
+        {
+            // Use the inner edges so numerical error cannot enlarge the clip.
+            viewport = new Box(Math.Max(x0, x1), Math.Max(y0, y3), Math.Min(x2, x3), Math.Min(y1, y2));
+            return viewport.IsUsable && Math.Abs(x0 - x1) <= Tolerance && Math.Abs(x2 - x3) <= Tolerance &&
+                Math.Abs(y0 - y3) <= Tolerance && Math.Abs(y1 - y2) <= Tolerance;
+        }
 
         internal static bool TryPlan(Box viewport, Box first, Box second, Box third,
             out Box starter, out Box shop, out string reason)

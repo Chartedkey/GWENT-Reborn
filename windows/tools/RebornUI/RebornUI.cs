@@ -128,7 +128,7 @@ namespace RebornUI
         private sealed class Tile
         {
             private static FieldInfo sectionField, prefabField, contentField, titleField, titleLocalizationField,
-                descriptionField, descriptionLocalizationField, artworkField, popupControlField, currentSectionField, binderField, assetLoaderField;
+                descriptionField, descriptionLocalizationField, artworkField, popupControlField, currentSectionField, binderField, assetLoaderField, mainCameraField, overlayCameraField;
             private static MethodInfo highlightMethod;
             private static PropertyInfo textProperty;
             private readonly UIMainMenuWindow owner;
@@ -173,6 +173,8 @@ namespace RebornUI
                 popupControlField = Field(typeof(PopupPanel), "m_Control");
                 currentSectionField = Field(typeof(UIMainMenuContentPanel), "m_CurrentSection");
                 binderField = Field(typeof(UIMainMenuWindow), "m_Binder");
+                mainCameraField = Field(typeof(UIPanelSorter), "m_UIMainCamera");
+                overlayCameraField = Field(typeof(UIPanelSorter), "m_UIOverlayCamera");
                 highlightMethod = typeof(UIMainMenuWindow).GetMethod("HandleChildPaneHighlight",
                     BindingFlags.Instance | BindingFlags.NonPublic, null,
                     new[] { typeof(UIMainMenuPane), typeof(bool) }, null);
@@ -230,15 +232,19 @@ namespace RebornUI
                 UIMainMenuPane[] stock = { owner.Panes[0], owner.Panes[1], owner.Panes[2] };
                 Box first = Bounds(stock[0].transform), second = Bounds(stock[1].transform), third = Bounds(stock[2].transform);
                 Box viewport;
-                bool projected = TryViewport(out viewport);
+                string viewportFailure;
+                bool projected = TryViewport(out viewport, out viewportFailure);
+                LogPlayReference();
                 Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "Shop geometry: screen={0}x{1}, fullscreen={2}, canvas scale={3:0.###}, canvas pixels={4}, container={5}, " +
-                    "visible={6}, available width after Open Keg={7:0.##} content units; Card Kegs [{8}], Meteorite Powder [{9}], Open Keg [{10}]",
-                    Screen.width, Screen.height, Screen.fullScreen, canvas.scaleFactor, canvas.pixelRect,
-                    Bounds(content), viewport, viewport.Right - third.Right, first, second, third));
+                    "visible={6}; Card Kegs [{7}], Meteorite Powder [{8}], Open Keg [{9}]",
+                    Screen.width, Screen.height, Screen.fullScreen, canvas.scaleFactor, canvas.pixelRect, Bounds(content),
+                    projected ? viewport + ", available after Open Keg=" +
+                        (viewport.Right - third.Right).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                        + " content units" : "unknown (projection failed)", first, second, third));
                 if (!projected)
                 {
-                    Log("Skipped: the screen/Canvas viewport cannot be projected onto Shop.");
+                    Log("Skipped viewport: " + viewportFailure + ".");
                     return;
                 }
 
@@ -380,27 +386,211 @@ namespace RebornUI
                 return new Box(minX, minY, maxX, maxY);
             }
 
-            private bool TryViewport(out Box viewport)
+            private static string PathName(Transform item)
+            {
+                string name = item.name;
+                while (item.parent != null)
+                {
+                    item = item.parent;
+                    name = item.name + "/" + name;
+                }
+                return name;
+            }
+
+            private static string CameraName(Camera camera)
+            {
+                return camera == null ? "none" : PathName(camera.transform);
+            }
+
+            private Camera FindViewportCamera(out string source)
+            {
+                source = "screen-space";
+                if (canvas.renderMode == RenderMode.ScreenSpaceOverlay) return null;
+                if (canvas.renderMode == RenderMode.ScreenSpaceCamera)
+                {
+                    source = canvas.worldCamera == null ? "screen-space without a render camera" : "Canvas.worldCamera";
+                    return canvas.worldCamera;
+                }
+
+                // CrimsonUI's sorter places the stock panel, including its
+                // position, depth and scale relative to this camera. The
+                // worldCamera field can be null on a rendered WorldSpace Canvas.
+                var ui = GwentUIManager.Instance;
+                UIPanelSorter sorter = ui == null ? null : ui.PanelSorter;
+                if (sorter != null && (canvas == sorter.MainCanvas || canvas == sorter.OverlayCanvas))
+                {
+                    bool main = canvas == sorter.MainCanvas;
+                    var configured = (Camera)(main ? mainCameraField : overlayCameraField).GetValue(sorter);
+                    source = main ? "UIPanelSorter.m_UIMainCamera" : "UIPanelSorter.m_UIOverlayCamera";
+                    if (configured != null) return configured;
+                    source += " unset; native Camera.main fallback";
+                    return Camera.main;
+                }
+                source = "Canvas.worldCamera (Canvas outside the native sorter)";
+                return canvas.worldCamera;
+            }
+
+            private static Box PixelBox(Rect rect)
+            {
+                return new Box(rect.xMin, rect.yMin, rect.xMax, rect.yMax);
+            }
+
+            private bool TryViewport(out Box viewport, out string reason)
             {
                 viewport = default(Box);
-                Rect pixels = canvas.pixelRect;
-                Vector2 min, max;
-                Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-                if (canvas.renderMode != RenderMode.ScreenSpaceOverlay && camera == null) return false;
-                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(content,
-                    new Vector2(Math.Max(0, pixels.xMin), Math.Max(0, pixels.yMin)), camera, out min) ||
-                    !RectTransformUtility.ScreenPointToLocalPointInRectangle(content,
-                    new Vector2(Math.Min(Screen.width, pixels.xMax), Math.Min(Screen.height, pixels.yMax)), camera, out max))
+                reason = string.Empty;
+                string cameraSource;
+                Camera camera = FindViewportCamera(out cameraSource);
+                Log("Shop viewport: canvas=" + PathName(canvas.transform) + ", content=" + PathName(content) +
+                    ", mode=" + canvas.renderMode + ", Canvas.worldCamera=" + CameraName(canvas.worldCamera) +
+                    ", chosen camera=" + CameraName(camera) + " (" + cameraSource + ").");
+                Box canvasPixels = PixelBox(canvas.pixelRect);
+                Box pixels = canvasPixels.Intersect(new Box(0, 0, Screen.width, Screen.height));
+                if (!pixels.IsUsable)
+                {
+                    reason = "Canvas pixel rect and screen do not intersect";
                     return false;
-                viewport = new Box(min.x, min.y, max.x, max.y);
+                }
+                if (canvas.renderMode == RenderMode.WorldSpace && camera == null)
+                {
+                    reason = "WorldSpace Canvas has no camera from " + cameraSource;
+                    return false;
+                }
+                if (camera != null)
+                {
+                    Log("Shop camera: pixelRect=" + camera.pixelRect + ", targetDisplay=" + camera.targetDisplay +
+                        ", depth=" + camera.depth + ", orthographic=" + camera.orthographic +
+                        ", layer=" + content.gameObject.layer + ", cullingMask=0x" + camera.cullingMask.ToString("X8") + ".");
+                    if (!camera.isActiveAndEnabled)
+                    {
+                        reason = "selected camera is inactive or disabled";
+                        return false;
+                    }
+                    if (camera.targetTexture != null || camera.targetDisplay != canvas.targetDisplay)
+                    {
+                        reason = "selected camera renders to a texture or a different display";
+                        return false;
+                    }
+                    if ((camera.cullingMask & (1 << content.gameObject.layer)) == 0)
+                    {
+                        reason = "selected camera does not render the Shop content layer";
+                        return false;
+                    }
+                    pixels = pixels.Intersect(PixelBox(camera.pixelRect));
+                    if (!pixels.IsUsable)
+                    {
+                        reason = "camera pixel rect does not intersect the Canvas/screen viewport";
+                        return false;
+                    }
+                }
+
+                Log("Shop projection: input pixels [" + pixels + "], " +
+                    (camera == null ? "Canvas rect ratio to world/local" : "native camera rays to the Shop rect plane") + ".");
+                if (!ProjectViewport(camera, pixels, canvasPixels, out viewport, out reason)) return false;
+                Log("Shop projection: unmasked viewport [" + viewport + "].");
+                bool masked = false;
                 for (Transform current = content; current != null; current = current.parent)
                 {
                     var mask = current.GetComponent<Mask>();
                     var rectangular = current.GetComponent<RectMask2D>();
-                    if ((mask != null && mask.isActiveAndEnabled) || (rectangular != null && rectangular.isActiveAndEnabled))
-                        viewport = viewport.Intersect(Bounds(current));
+                    bool isMask = mask != null && mask.isActiveAndEnabled;
+                    bool isRectMask = rectangular != null && rectangular.isActiveAndEnabled;
+                    if (!isMask && !isRectMask) continue;
+                    masked = true;
+                    Box bounds = Bounds(current);
+                    viewport = viewport.Intersect(bounds);
+                    Log("Shop mask: " + PathName(current) + " (" + (isMask ? "Mask" : "") +
+                        (isMask && isRectMask ? "+" : "") + (isRectMask ? "RectMask2D" : "") +
+                        ") [" + bounds + "]; intersection [" + viewport + "].");
+                    if (!viewport.IsUsable && reason.Length == 0)
+                        reason = "active mask empties viewport at " + PathName(current);
                 }
-                return viewport.Width > 0 && viewport.Height > 0;
+                if (!masked) Log("Shop masks: no active ancestor masks; carousel neighbour collision check remains enabled.");
+                return reason.Length == 0;
+            }
+
+            private bool ProjectViewport(Camera camera, Box pixels, Box canvasPixels, out Box viewport, out string reason)
+            {
+                viewport = default(Box);
+                reason = string.Empty;
+                var points = new Vector2[4];
+                RectTransform root = canvas.transform as RectTransform;
+                if (camera == null && (root == null || !PixelBox(root.rect).IsUsable))
+                {
+                    reason = "screen-space Canvas has no usable root RectTransform";
+                    return false;
+                }
+                content.GetWorldCorners(corners);
+                Vector3 normal = Vector3.Cross(corners[1] - corners[0], corners[3] - corners[0]);
+                if (camera != null && normal.sqrMagnitude < 0.00000001f)
+                {
+                    reason = "Shop world-space rect is degenerate";
+                    return false;
+                }
+                Plane plane = new Plane(normal, corners[0]);
+                for (int i = 0; i < points.Length; ++i)
+                {
+                    Vector2 pixel = new Vector2(i < 2 ? pixels.Left : pixels.Right, i == 0 || i == 3 ? pixels.Bottom : pixels.Top);
+                    Vector3 world;
+                    if (camera == null)
+                    {
+                        Rect rect = root.rect;
+                        world = root.TransformPoint(new Vector3(
+                            rect.xMin + (pixel.x - canvasPixels.Left) / canvasPixels.Width * rect.width,
+                            rect.yMin + (pixel.y - canvasPixels.Bottom) / canvasPixels.Height * rect.height, 0));
+                    }
+                    else
+                    {
+                        Ray ray = camera.ScreenPointToRay(pixel);
+                        float distance;
+                        if (!plane.Raycast(ray, out distance))
+                        {
+                            reason = "native camera ray misses or intersects behind the camera at corner " + i + " " + pixel;
+                            return false;
+                        }
+                        world = ray.GetPoint(distance);
+                        float depth = camera.WorldToScreenPoint(world).z;
+                        if (float.IsNaN(depth) || depth < camera.nearClipPlane || depth > camera.farClipPlane)
+                        {
+                            reason = "projected Shop plane falls outside the camera clip range at corner " + i + " " + pixel;
+                            return false;
+                        }
+                    }
+                    Vector3 local = content.InverseTransformPoint(world);
+                    points[i] = new Vector2(local.x, local.y);
+                    Log("Shop projection corner " + i + ": pixel " + pixel + " -> content " + points[i] + ".");
+                }
+                if (!ShopPlacement.TryViewportBox(points[0].x, points[0].y, points[1].x, points[1].y,
+                    points[2].x, points[2].y, points[3].x, points[3].y, out viewport))
+                {
+                    reason = "projected viewport is non-finite, inverted, empty, or not aligned to the Shop axes";
+                    return false;
+                }
+                return true;
+            }
+
+            private void LogPlayReference()
+            {
+                foreach (UIMainMenuSection section in owner.ParentSection.ParentContentPanel.Sections)
+                {
+                    if (section == null || section.SectionType != EMainMenuSection.Multiplayer) continue;
+                    foreach (UIMainMenuWindow window in section.Windows)
+                    {
+                        if (window == null || window.Panes.Count != 5) continue;
+                        var sizes = new List<string>();
+                        foreach (UIMainMenuPane item in window.Panes)
+                        {
+                            if (item != null)
+                            {
+                                Box bounds = Bounds(item.transform);
+                                sizes.Add(item.Kind + " " + bounds.Width.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+                            }
+                        }
+                        Log("Play geometry reference: widths in Shop content units [" + string.Join(", ", sizes.ToArray()) +
+                            "]; Shop uses its own viewport and clipping.");
+                        return;
+                    }
+                }
             }
 
             private bool Obstructed(Box starter, Box shop)

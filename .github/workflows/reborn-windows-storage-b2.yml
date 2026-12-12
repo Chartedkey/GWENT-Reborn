@@ -1,7 +1,7 @@
-name: Windows RebornUI Shop Layout
+name: Windows RebornUI Shop Viewport
 on:
   push:
-    branches: [feat/windows-reborn-ui-shop]
+    branches: [feat/windows-reborn-ui-viewport]
     paths: ['windows/**', 'tools/*dependency_archive.py', 'tools/*storage_maintenance.py', 'dependencies/**', '.github/workflows/reborn-windows-storage-b2.yml']
   workflow_dispatch:
 permissions:
@@ -43,43 +43,43 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'nginx TLS test failed.' }
       - name: Verify backup, transactional restore and safe cleanup in fixtures
         run: python -B -m unittest discover -s ../tools -p test_storage_maintenance.py -v
-      - name: Build Windows RebornUI Shop Layout and verify update from published test.12
+      - name: Build Windows RebornUI Shop Viewport and verify update from published test.13
         id: preservation
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          $base = Join-Path $env:RUNNER_TEMP 'Accepted test.12'
+          $base = Join-Path $env:RUNNER_TEMP 'Accepted test.13'
           $candidate = Join-Path (Get-Location) 'artifacts/candidate'
-          $outer = Join-Path $env:RUNNER_TEMP 'approved-test12-artifact.zip'
-          gh api "repos/$env:GH_REPO/actions/artifacts/16582050452/zip" > $outer
-          if ($LASTEXITCODE -ne 0) { throw 'Approved test.12 artifact download failed.' }
-          if ((Get-FileHash -LiteralPath $outer).Hash -ne 'ec344a70957929a95b2f183c39f2f6571794eb95942021a5dea92786f163e1e6') {
-            throw 'Test.12 CI artifact SHA-256 mismatch.'
+          $outer = Join-Path $env:RUNNER_TEMP 'approved-test13-artifact.zip'
+          gh api "repos/$env:GH_REPO/actions/artifacts/16583487466/zip" > $outer
+          if ($LASTEXITCODE -ne 0) { throw 'Approved test.13 artifact download failed.' }
+          if ((Get-FileHash -LiteralPath $outer).Hash -ne '47fe1c85b5f8580b600afa84a32ead06effaf26c7a5eb84afc826fce4727fda2') {
+            throw 'Test.13 CI artifact SHA-256 mismatch.'
           }
-          $assets = Join-Path $env:RUNNER_TEMP 'approved-test12-assets'
+          $assets = Join-Path $env:RUNNER_TEMP 'approved-test13-assets'
           Expand-Archive -LiteralPath $outer -DestinationPath $assets
           $zip = Join-Path $assets 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
           $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split ' ')[0]
-          if ((Get-FileHash -LiteralPath $zip).Hash -ne $expected) { throw 'Test.12 installer SHA-256 mismatch.' }
-          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-test12.json'
-          curl.exe -fsSL "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.12/REBORN-STORAGE-UPDATE.json" -o $publicManifest
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $publicManifest).Hash -ne '5403b2bdccb8aeb179b33991b166e03a9b8ac12677fc9cb2a94699ad645a2628') {
-            throw 'Published test.12 manifest SHA-256 mismatch.'
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $expected) { throw 'Test.13 installer SHA-256 mismatch.' }
+          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-test13.json'
+          curl.exe -fsSL "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.13/REBORN-STORAGE-UPDATE.json" -o $publicManifest
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $publicManifest).Hash -ne 'cd657f60fe78b8435e9d8e9b73b41f913eeac1dfe06b6e695271d9fdf98475af') {
+            throw 'Published test.13 manifest SHA-256 mismatch.'
           }
           Expand-Archive -LiteralPath $zip -DestinationPath $base
           $root = Join-Path $base 'GWENT Reborn'
-          $priorCore = Join-Path $root 'Core/Windows/0.3.3-test.12'
+          $priorCore = Join-Path $root 'Core/Windows/0.3.3-test.13'
           $public = Get-Content -LiteralPath $publicManifest -Raw | ConvertFrom-Json
           if ((Get-Content -LiteralPath (Join-Path $priorCore 'SHA256SUMS') -Raw) -cne $public.sums) {
-            throw 'Test.12 CI installer and published manifest differ.'
+            throw 'Test.13 CI installer and published manifest differ.'
           }
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.13' -Destination $candidate -ReuseRuntimeFrom $priorCore
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.14' -Destination $candidate -ReuseRuntimeFrom $priorCore
           $core = ./tools/TestStorageB1.ps1 -Artifacts $candidate -Stage B2
           $module = Join-Path $core 'tools/storage_maintenance.py'
           & (Join-Path $core 'runtime/python/python.exe') -B $module --help
           if ($LASTEXITCODE -ne 0) { throw 'Bundled maintenance command failed.' }
-          dotnet run --project Tests/Tests.csproj -c Release -- --reborn-ui-shop-update "$root" "$candidate/update"
+          dotnet run --project Tests/Tests.csproj -c Release -- --reborn-ui-viewport-update "$root" "$candidate/update"
           if ($LASTEXITCODE -ne 0) { throw 'RebornUI update verification failed.' }
           "core=$core" >> $env:GITHUB_OUTPUT
       - name: Verify stable GwentAI, Local Casual, Practice and HTTPS profile recovery
@@ -92,10 +92,10 @@ jobs:
           $expected = '543d6d2fe7210203a04b494edcfffad7adb1e764ca58bbf51391c1faf029140e'
           foreach ($variant in @('GwentAI.dll', 'host/GwentAI.dll', 'host-core/GwentAI.dll')) {
             if ((Get-FileHash -LiteralPath "$core/runtime/ai/dist/$variant").Hash -ne $expected) {
-              throw "AI binary differs from the accepted test.12 build: $variant"
+              throw "AI binary differs from the accepted test.13 build: $variant"
             }
           }
-          Write-Host 'PASS: accepted test.12 GwentAI in all three locations, with no first-login patch.'
+          Write-Host 'PASS: accepted test.13 GwentAI in all three locations, with no first-login patch.'
           if (!(Test-Path -LiteralPath "$core/tools/RebornUI.dll")) { throw 'RebornUI is missing from the package.' }
           if ((Get-FileHash -LiteralPath "$core/tools/RebornUI.dll").Hash -ne
               (Get-FileHash -LiteralPath tools/RebornUI/RebornUI.dll).Hash) { throw 'Packaged RebornUI differs.' }
@@ -134,7 +134,7 @@ jobs:
           }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-RebornUI-Shop-Windows-test.13
+          name: GWENT-Reborn-RebornUI-Viewport-Windows-test.14
           if-no-files-found: error
           path: |
             windows/artifacts/candidate/GWENT-Reborn-Storage-B2-Windows-x64.zip

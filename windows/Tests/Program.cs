@@ -3,6 +3,11 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--reborn-ui-viewport-update", var installedTest13, var viewportCandidate])
+{
+    await MelonIntegrityTests.VerifyUpdate(installedTest13, viewportCandidate, "0.3.3-test.13", "0.3.3-test.14");
+    return;
+}
 if (args is ["--reborn-ui-shop-update", var installedTest12, var shopCandidate])
 {
     await MelonIntegrityTests.VerifyUpdate(installedTest12, shopCandidate, "0.3.3-test.12", "0.3.3-test.13");

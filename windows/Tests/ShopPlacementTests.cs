@@ -23,7 +23,27 @@ internal static class ShopPlacementTests
             out _, out _, out reason) && reason.Contains("evenly spaced"));
         Require(!ShopPlacement.TryPlan(new(-640, -360, 640, 140), kegs, powder, open,
             out _, out _, out reason) && reason.Contains("stock"));
+        VerifyReportedShopRow();
         Console.WriteLine("PASS: Shop geometry at 1920x1080 / 1.5 Canvas scale, original gaps, clipping and adjacent-slot detection.");
+    }
+
+    private static void VerifyReportedShopRow()
+    {
+        // Original report: 1920×1080, scale 1, three 260×365 tiles
+        // at x=0/285/570. Only the projected camera corners are a fixture.
+        var kegs = new ShopPlacement.Box(0, -182.5f, 260, 182.5f);
+        var powder = new ShopPlacement.Box(285, -182.5f, 545, 182.5f);
+        var open = new ShopPlacement.Box(570, -182.5f, 830, 182.5f);
+        Require(ShopPlacement.TryViewportBox(-240, -540, -240, 540, 1680, 540, 1680, -540, out var viewport));
+        Require(ShopPlacement.TryPlan(viewport, kegs, powder, open, out var starter, out var shop, out _));
+        Require(starter.SamePosition(new(855, -182.5f, 1115, 182.5f)));
+        Require(shop.SamePosition(new(1140, -182.5f, 1400, 182.5f)));
+        Require(!ShopPlacement.TryPlan(viewport.Intersect(new(-240, -540, 1380, 540)),
+            kegs, powder, open, out _, out _, out var masked) && masked.Contains("need"));
+        Require(!ShopPlacement.TryViewportBox(0, 0, 0, 0, 0, 0, 0, 0, out _));
+        Require(!ShopPlacement.TryViewportBox(-240, -540, -230, 540, 1680, 540, 1640, -540, out _));
+        Require(!ShopPlacement.TryViewportBox(float.NaN, -540, -240, 540, 1680, 540, 1680, -540, out _));
+        Console.WriteLine("PASS: reported Shop row requires 1400 units; valid projection fits, empty/skewed projection and clipping fail.");
     }
 
     private static void Require(bool condition)
