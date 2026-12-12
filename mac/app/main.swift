@@ -555,8 +555,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let profile = catalog.profiles[picker.indexOfSelectedItem]
                 self.invoke("prototype.py", ["--root", self.root.path, "profiles", "--select", String(profile.id)],
                             showProgress: true) { result, details in
-                    if result == 0, let registered { registered() }
-                else if result == 0 && startGame { self.launchGame() }
+                    if result == 0 && startGame { self.launchGame() }
                     else {
                         self.finish(result == 0 ? "Выбран профиль \(profile.username)." :
                                     self.errorText(details, fallback: "Не удалось выбрать профиль."))
@@ -594,7 +593,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.start("Создание локального профиля…")
             let args = (lan ? ["--lan-profile"] : []) + ["--root", self.root.path, "profile-create"] + (first ? ["--first"] : []) + ["--", username]
             self.invoke("prototype.py", args, showProgress: true) { result, details in
-                if result == 0 && startGame { self.launchGame() }
+                if result == 0, let registered { registered() }
+                else if result == 0 && startGame { self.launchGame() }
                 else {
                     self.finish(result == 0 ? "Создан профиль \(username)." :
                                 self.errorText(details, fallback: "Не удалось создать профиль."))
