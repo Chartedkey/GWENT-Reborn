@@ -9,11 +9,14 @@ import sqlite3
 import struct
 import sys
 import tempfile
+import threading
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from websockets.legacy.client import connect
 from websockets.legacy.server import serve
 
-from bridge import Bridge
+from bridge import Bridge, http_adapter
 from core import Refused
 from gateway import Gateway, bind_address, server_context
 from legacy import Legacy
@@ -78,6 +81,27 @@ async def test(root, folder):
                 prefix = f"ws://127.0.0.1:{ports[player]}/{bridge.local_token}/"
                 peers[player] = (bridge, prefix)
                 legacies[player] = Legacy(bridge, player, prefix + "game/")
+
+            http = http_adapter(peers[A][0], legacies[A], asyncio.get_running_loop())
+            thread = threading.Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            stack.callback(http.server_close)
+            stack.push_async_callback(asyncio.to_thread, http.shutdown)
+
+            def local_post(token, route, body):
+                url = f"http://127.0.0.1:{http.server_port}/{token}/{route}"
+                request = Request(url, json.dumps(body).encode(), method="POST")
+                try:
+                    with urlopen(request, timeout=8) as response:
+                        return response.status, json.load(response)
+                except HTTPError as exc:
+                    return exc.code, None
+
+            assert await asyncio.to_thread(local_post, "0" * 64, "control", {"op": "status"}) == (404, None)
+            code, status = await asyncio.to_thread(local_post, "a" * 64, "control", {"op": "status"})
+            assert code == 200 and status["peer"] == B
+            code, _ = await asyncio.to_thread(local_post, "a" * 64, "legacy", ["GET", f"/internal/game_invitations/pending/{A}", {}])
+            assert code == 200
 
             async def rpc(player, op, **args):
                 bridge, prefix = peers[player]

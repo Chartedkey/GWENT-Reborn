@@ -32,6 +32,7 @@ async def run_room(session, room, wire):
     ready = asyncio.Event()
     started = asyncio.Event()
     terminal = asyncio.Event()
+    notified = set()
     lock = asyncio.Lock()
 
     async def send(slot, build):
@@ -89,9 +90,12 @@ async def run_room(session, room, wire):
                 if not isinstance(outcome, dict) or outcome.get("winner") not in (1, 2, 3):
                     raise Refused("bad_crown_report")
                 if not room.finished:
+                    session.finish_room(room)
+                    # The stock relay waits for the outcome screen to subscribe.
+                    await asyncio.sleep(.5)
                     for participant in (1, 2):
                         await send(participant, lambda seq: wire.build_game_finished(str(room.alias), seq))
-                    room.finished = True
+                        notified.add(participant)
                     terminal.set()
             elif not room.finished and not (target == wire.TARGET_TARGET_PLAYER and dest == slot):
                 def forward(seq):
@@ -136,13 +140,14 @@ async def run_room(session, room, wire):
         results = await asyncio.gather(*workers, return_exceptions=True)
         if any(isinstance(result, Refused) for result in results):
             error = True
-        if not room.finished:
-            for slot in (1, 2):
-                try:
-                    async with asyncio.timeout(1):
-                        await send(slot, lambda seq: wire.build_game_finished(str(room.alias), seq, True))
-                except Exception:
-                    pass
+        for slot in (1, 2):
+            if slot in notified:
+                continue
+            try:
+                async with asyncio.timeout(1):
+                    await send(slot, lambda seq: wire.build_game_finished(str(room.alias), seq, not room.finished))
+            except Exception:
+                pass
         await asyncio.gather(*(socket.close(code=1011 if error else 1000) for socket in sockets),
                              return_exceptions=True)
         session.close_room(room)

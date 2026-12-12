@@ -146,6 +146,11 @@ class Session:
             raise Refused("unknown_room")
         return self.room
 
+    def finish_room(self, room):
+        with self.db:
+            self.db.execute("UPDATE match SET ended=1 WHERE id=?", (room.uuid,))
+        room.finished = True
+
     def close_room(self, room):
         if self.room is not room:
             return

@@ -89,7 +89,7 @@ def http_adapter(bridge, legacy, loop, port=0):
 
         def do_POST(self):
             prefix = f"/{bridge.local_token}/"
-            if not hmac.compare_digest(self.path[:len(prefix)], prefix):
+            if not hmac.compare_digest(self.path[:len(prefix)].encode(), prefix.encode()):
                 self.send_error(404)
                 return
             route = self.path[len(prefix):]
