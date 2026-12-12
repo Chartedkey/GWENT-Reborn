@@ -11,11 +11,11 @@ env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
   WIN_TAG: v0.3.3-test.18
-  WIN_SHA: dd86611bd1a22922fada3212ede0fa813f37b55b
-  WIN_RUN: '48991468987'
+  WIN_SHA: a151470970eea25ef72b869e58a064a75b587a1c
+  WIN_RUN: '48991648060'
   MAC_TAG: mac-v0.1.8-test.12
-  MAC_SHA: a3c244674d78463f1baef435951abaf78099caab
-  MAC_RUN: '48990912710'
+  MAC_SHA: 917d72603036590115d0933b30ca092662b1a160
+  MAC_RUN: '48991688102'
 jobs:
   publish:
     if: github.repository == 'Chartedkey/GWENT-Reborn'
@@ -41,6 +41,8 @@ jobs:
             printf '%s  %s.zip\n' "$sum" "$destination" | sha256sum -c
             unzip -q "$destination.zip" -d "$destination"
           }
+          timeout 900s gh run watch "$WIN_RUN" --interval 20 --exit-status
+          timeout 900s gh run watch "$MAC_RUN" --interval 20 --exit-status
           fetch "$WIN_RUN" "$WIN_SHA" exp/lan-host-join-b2 reborn-windows-storage-b2.yml GWENT-Reborn-Windows-LAN-candidate-test.18 win
           fetch "$MAC_RUN" "$MAC_SHA" exp/lan-host-join-mac-b2 reborn-mac-storage-c2.yml GWENT-Reborn-macOS-LAN-candidate-test.12 mac
           win="$(dirname "$(find win -name UPDATE-SHA256SUMS -type f)")"
