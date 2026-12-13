@@ -1,9 +1,12 @@
 """Private subprocess protocol shared by the Windows and macOS launchers."""
 import argparse
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from datetime import datetime, timezone
 import json
 import logging
+import os
+import ssl
 from pathlib import Path
 import secrets
 import sys
@@ -14,7 +17,7 @@ import time
 # Windows uses an embeddable Python with an explicit module search path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from websockets.exceptions import ConnectionClosed, WebSocketException
+from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatusCode, WebSocketException
 from websockets.legacy.server import serve
 
 from bridge import Bridge, http_adapter
@@ -26,10 +29,30 @@ from pairing import (
 )
 from wire import MAX_FRAME, load_wire
 
+RECOVERY_LIMIT = 45
+POLL_TIMEOUT = 7
+
+
+def diagnostic(path, role, stage, category, initiator):
+    if path is None:
+        return
+    line = f"{datetime.now(timezone.utc).isoformat()} {role} {stage} {category} initiator={initiator}\n"
+    try:
+        # Arguments come only from the verified launcher and fixed classifications below.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        if path.is_symlink():
+            return
+        with os.fdopen(os.open(path, flags, 0o600), "a", encoding="ascii") as output:
+            if output.tell() < 65536:
+                output.write(line)
+    except OSError:
+        pass
+
+
 
 @asynccontextmanager
-async def local_bridge(address, port, token, cert, player):
-    bridge = Bridge(f"wss://{address}:{port}", token, cert, secrets.token_hex(32))
+async def local_bridge(address, port, token, cert, player, *, local_gateway=False):
+    bridge = Bridge(f"wss://{address}:{port}", token, cert, secrets.token_hex(32), local_gateway=local_gateway)
     async with serve(bridge.handler, "127.0.0.1", 0, max_size=MAX_FRAME, max_queue=8,
                      close_timeout=1, compression=None) as listener:
         game_port = listener.sockets[0].getsockname()[1]
@@ -50,24 +73,72 @@ def emit(event, **details):
     print(json.dumps({"event": event, **details}, ensure_ascii=True), flush=True)
 
 
-async def bridge_status(bridge, environment, commands, get_peer_interval=2):
-    while True:
-        try:
-            state = await bridge.request({"op": "launcher"})
-            if "session" not in state:
-                raise ValueError()
-            if environment:
-                emit("ready", **environment)
-                environment = None
-            emit("presence", connected=state["peer_connected"], state=state["peer_state"])
-        except (OSError, ValueError, TimeoutError, WebSocketException):
-            emit("disconnected")
-            return
-        try:
-            if await asyncio.wait_for(commands.get(), get_peer_interval) is None:
-                return
-        except asyncio.TimeoutError:
+def presence_failure(error):
+    if isinstance(error, ssl.SSLError):
+        return "tls_rejected", "peer_gateway", False
+    if isinstance(error, InvalidStatusCode):
+        return "http_rejected", "peer_gateway", error.status_code >= 500
+    if isinstance(error, InvalidHandshake):
+        return "handshake_failed", "transport", True
+    if isinstance(error, ConnectionClosed):
+        if error.rcvd and error.rcvd.code == 1008:
+            return "access_rejected", "peer_gateway", False
+        return "transport_closed", "peer_gateway" if error.rcvd else "transport", True
+    if isinstance(error, TimeoutError):
+        return "timeout", "transport", True
+    if isinstance(error, OSError):
+        return "socket_error", "transport", True
+    return "invalid_response", "peer_gateway", False
+
+
+async def bridge_status(bridge, environment, commands, role, log, get_peer_interval=2):
+    async def launcher_closed():
+        while await commands.get() is not None:
             pass
+
+    failure_since = None
+    stop = asyncio.create_task(launcher_closed())
+    try:
+        while True:
+            poll = asyncio.create_task(asyncio.wait_for(bridge.request({"op": "launcher"}), POLL_TIMEOUT))
+            try:
+                await asyncio.wait((poll, stop), return_when=asyncio.FIRST_COMPLETED)
+                if stop.done():
+                    diagnostic(log, role, "end", "launcher_closed", "local_launcher")
+                    return
+                state = poll.result()
+                if not isinstance(state, dict) or not isinstance(state.get("session"), str):
+                    raise ValueError()
+                if environment:
+                    emit("ready", **environment)
+                    diagnostic(log, role, "ready", "ok", "local_service")
+                    environment = None
+                if failure_since is not None:
+                    diagnostic(log, role, "recovered", "ok", "local_service")
+                    failure_since = None
+                emit("presence", connected=state["peer_connected"], state=state["peer_state"])
+            except (OSError, ValueError, TimeoutError, WebSocketException, KeyError) as error:
+                category, initiator, retry = presence_failure(error)
+                now = time.monotonic()
+                if failure_since is None:
+                    failure_since = now
+                if not retry or now - failure_since >= RECOVERY_LIMIT:
+                    diagnostic(log, role, "end", category, initiator if not retry else "recovery_deadline")
+                    emit("disconnected", reason=category)
+                    return
+                diagnostic(log, role, "presence_retry", category, initiator)
+                emit("reconnecting")
+            finally:
+                if not poll.done():
+                    poll.cancel()
+                    await asyncio.gather(poll, return_exceptions=True)
+            done, _ = await asyncio.wait((stop,), timeout=1 if failure_since is not None else get_peer_interval)
+            if done:
+                diagnostic(log, role, "end", "launcher_closed", "local_launcher")
+                return
+    finally:
+        stop.cancel()
+        await asyncio.gather(stop, return_exceptions=True)
 
 
 async def host(args, data, commands, scratch):
@@ -81,8 +152,13 @@ async def host(args, data, commands, scratch):
                              data["player"], fingerprint, code=code)
     context = server_context(certificate, directory / "fake.key")
     try:
-        async with serve(enrollment.handler, address, PORT, ssl=context, max_size=MAX_FRAME,
-                         max_queue=8, ping_interval=10, ping_timeout=10, close_timeout=1, compression=None):
+        async with AsyncExitStack() as listeners:
+            for interface in dict.fromkeys((address, "127.0.0.1")):
+                await listeners.enter_async_context(serve(
+                    enrollment.handler, interface, PORT, ssl=context, max_size=MAX_FRAME,
+                    max_queue=8, ping_interval=10, ping_timeout=10, close_timeout=1, compression=None
+                ))
+            diagnostic(args.diagnostics, "host", "listener", "private_and_loopback", "local_service")
             emit("invitation", address=address, invitation=enrollment.invitation, code=enrollment.code,
                  card=server_card(address, fingerprint))
             pending = None
@@ -107,8 +183,9 @@ async def host(args, data, commands, scratch):
                     if not choice["accept"]:
                         emit("rejected")
                         return
-            async with local_bridge(address, PORT, enrollment.host_token, certificate, data["player"]) as local:
-                await bridge_status(*local, commands)
+            async with local_bridge(address, PORT, enrollment.host_token, certificate, data["player"],
+                                    local_gateway=True) as local:
+                await bridge_status(*local, commands, "host", args.diagnostics)
     finally:
         await enrollment.close()
 
@@ -146,7 +223,7 @@ async def guest(args, data, commands, scratch):
     async with local_bridge(address, PORT, token, file, data["player"]) as local:
         if args.state:
             remember_pin(args.state, address, fingerprint)
-        await bridge_status(*local, commands)
+        await bridge_status(*local, commands, "guest", args.diagnostics)
 
 
 async def run(args):
@@ -172,11 +249,14 @@ async def run(args):
                 loop.call_soon_threadsafe(inbox.put_nowait, None)
 
     threading.Thread(target=read, daemon=True).start()
+    role = "unknown"
     try:
         data = await inbox.get()
         if data is None:
             return
         player_id(data.get("player"))
+        role = {"host": "host", "join": "guest"}.get(data.get("command"), "unknown")
+        diagnostic(args.diagnostics, role, "start", "ok", "local_launcher")
         with tempfile.TemporaryDirectory(prefix="lan-", dir=args.cache) as directory:
             scratch = Path(directory)
             if data.get("command") == "host":
@@ -189,11 +269,13 @@ async def run(args):
         # Never output arguments from transport/OS failures, which could contain
         # certificate material or protected local endpoint paths.
         if isinstance(error, CertificateMismatch):
-            emit("error", reason="certificate_mismatch")
+            reason, initiator = "certificate_mismatch", "peer_gateway"
         elif isinstance(error, ConnectionClosed):
-            emit("error", reason="pairing_refused")
+            reason, initiator = "pairing_refused", "peer_gateway" if error.rcvd else "transport"
         else:
-            emit("error", reason=type(error).__name__)
+            reason, initiator, _ = presence_failure(error)
+        diagnostic(args.diagnostics, role, "setup_failed", reason, initiator)
+        emit("error", reason=reason)
 
 
 if __name__ == "__main__":
@@ -202,4 +284,5 @@ if __name__ == "__main__":
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--state", type=Path)
+    parser.add_argument("--diagnostics", type=Path)
     asyncio.run(run(parser.parse_args()))

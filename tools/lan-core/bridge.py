@@ -23,7 +23,7 @@ from wire import MAX_FRAME
 
 
 class Bridge:
-    def __init__(self, remote, token, cert, local_token):
+    def __init__(self, remote, token, cert, local_token, *, local_gateway=False):
         address = urlsplit(remote)
         if address.scheme != "wss" or address.path or address.username or address.password or address.query or address.fragment:
             raise ValueError("The gateway must be an explicit private wss://IPv4:port address.")
@@ -31,6 +31,7 @@ class Bridge:
         if not address.port:
             raise ValueError("The gateway port is required.")
         self.remote = remote
+        self.transport = {"host": "127.0.0.1", "server_hostname": address.hostname} if local_gateway else {}
         self.headers = {"Authorization": "Bearer " + token, "X-Reborn-LAN": VERSION}
         self.tls = ssl.create_default_context(cafile=str(cert))
         self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -41,7 +42,7 @@ class Bridge:
     def upstream(self, path):
         return connect(self.remote + path, ssl=self.tls, extra_headers=self.headers,
                        max_size=MAX_FRAME, max_queue=8, compression=None, open_timeout=5,
-                       ping_interval=10, ping_timeout=10, close_timeout=1)
+                       ping_interval=10, ping_timeout=10, close_timeout=1, **self.transport)
 
     async def request(self, data):
         async with self.upstream("/control") as remote:

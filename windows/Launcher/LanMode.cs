@@ -154,13 +154,13 @@ internal sealed partial class LauncherForm
             info.Environment.Remove(key);
         foreach (var arg in new[] { "-E", "-s", "-B", Path.Combine(package, "tools", "lan", "launcher_service.py"),
             "--source", Path.Combine(runtime, "ai"), "--database", db, "--cache", cache,
-            "--state", storage.PathFor("Settings/LAN") })
+            "--state", storage.PathFor("Settings/LAN"), "--diagnostics", storage.PathFor("Logs/Windows/lan-service.log") })
             info.ArgumentList.Add(arg);
         var process = Process.Start(info) ?? throw new IOException("LAN service could not start.");
         lanProcess = process;
         lanConnection = null;
         enteredLanAddress = action == "join" ? address : null;
-        _ = process.StandardError.ReadToEndAsync();
+        _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
         lanStatus.Text = T("Подключение LAN…", "Connecting to LAN…");
         RefreshPlay();
         SendLan(process, new { command = action, address, invitation, code, replace_trust = replaceTrust, player = player.ToString(System.Globalization.CultureInfo.InvariantCulture) });
@@ -219,6 +219,9 @@ internal sealed partial class LauncherForm
                             WritePreferences();
                         }
                         RefreshPlay();
+                        break;
+                    case "reconnecting":
+                        lanStatus.Text = T("Восстановление связи LAN…", "Reconnecting to LAN…");
                         break;
                     case "presence":
                         lanStatus.Text = value.GetProperty("connected").GetBoolean()

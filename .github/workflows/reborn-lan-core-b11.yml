@@ -1,7 +1,7 @@
 name: LAN Core and Pairing
 on:
   push:
-    branches: [exp/lan-ux-b21]
+    branches: [exp/lan-stability-b23]
     paths: ['tools/lan-core/**', 'tools/lan-b0/**', 'windows/tools/PatchAI/**', 'windows/tools/TestCasual/**', '.github/workflows/reborn-lan-core-b11.yml']
   workflow_dispatch:
 permissions:
