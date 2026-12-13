@@ -121,7 +121,7 @@ jobs:
           printf '%s  %s\n' d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11 "$RUNNER_TEMP/lan-source.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/scripts/selfsigned.py' 'gwent-ai/server/deploy/relay.py' -d "$source"
           "$python" -B mac/ci_lan_launcher.py "$app"
-          "$python" -B "$RUNNER_TEMP/casual-patch/tools/lan-core/test_lan.py" "$source/gwent-ai"
+          PYTHONPATH="$app/Contents/Resources/mac/lan" "$python" -B "$RUNNER_TEMP/casual-patch/tools/lan-core/test_lan.py" "$source/gwent-ai"
       - name: Verify complete update, component reuse, rollback and recovery
         run: |
           "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/lan-16" mac-v0.1.8-test.15 mac-v0.1.8-test.16
