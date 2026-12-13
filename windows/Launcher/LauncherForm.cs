@@ -27,6 +27,8 @@ internal sealed partial class LauncherForm : Form
     private readonly Label status = new() { AutoSize = true, ForeColor = Color.Gainsboro };
     private readonly TableLayoutPanel table = new() { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new(24),
         AutoScroll = true };
+    private readonly Button collectLogs = new() { AutoSize = true, ForeColor = Color.WhiteSmoke,
+        BackColor = Color.FromArgb(46, 53, 61), FlatStyle = FlatStyle.Flat };
     private readonly ProgressBar preparation = new() { Width = 440, Visible = false };
     internal static readonly ReleaseVersion Installed = ReleaseVersion.Parse(
         typeof(LauncherForm).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion);
@@ -60,6 +62,19 @@ internal sealed partial class LauncherForm : Form
         ForeColor = Color.WhiteSmoke;
         Font = new("Segoe UI", 10);
         Controls.Add(table);
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new(24, 0, 0, 6) };
+        footer.Controls.Add(collectLogs);
+        Controls.Add(footer);
+        collectLogs.Click += async (_, _) => await CollectLogsAsync();
+        Shown += async (_, _) =>
+        {
+            try
+            {
+                if (Directory.Exists(storage.PathFor("Cache/DiagnosticExports")))
+                    await RunDiagnosticExportAsync(prune: true);
+            }
+            catch (Exception error) { Log(error); }
+        };
         var settings = new TableLayoutPanel { ColumnCount = 2, RowCount = 4, Dock = DockStyle.Fill };
         settings.ColumnStyles.Add(new(SizeType.Absolute, 173));
         settings.ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -170,6 +185,7 @@ internal sealed partial class LauncherForm : Form
     private void Build()
     {
         loading = true;
+        collectLogs.Text = T("Собрать журналы", "Collect logs");
         table.SuspendLayout();
         var previous = table.Controls.Cast<Control>().ToArray();
         table.Controls.Clear();
@@ -475,6 +491,44 @@ internal sealed partial class LauncherForm : Form
         table.Controls.Add(button);
         return button;
     }
+
+    private async Task CollectLogsAsync()
+    {
+        if (!collectLogs.Enabled) return;
+        collectLogs.Enabled = false;
+        try
+        {
+            await RunDiagnosticExportAsync();
+            if (!IsDisposed) OpenFolder(storage.PathFor("Cache/DiagnosticExports"));
+        }
+        catch (Exception error)
+        {
+            Log(error);
+            if (!IsDisposed) MessageBox.Show(this, T("Не удалось собрать журналы. Проверьте launcher.log.",
+                "Could not collect logs. See launcher.log."), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { if (!IsDisposed) collectLogs.Enabled = true; }
+    }
+
+    private Task RunDiagnosticExportAsync(bool prune = false) => Task.Run(async () =>
+    {
+        var package = AppContext.BaseDirectory;
+        PackageIntegrity.Verify(package);
+        var info = new System.Diagnostics.ProcessStartInfo(Path.Combine(package, "runtime", "python", "python.exe"))
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = package
+        };
+        foreach (var argument in new[] { "-I", "-B", Path.Combine(package, "tools", "diagnostic_export.py"),
+                     "--platform", "Windows", "--root", storage.Root, "--version", Installed.ToString() })
+            info.ArgumentList.Add(argument);
+        if (prune) info.ArgumentList.Add("--prune");
+        using var process = System.Diagnostics.Process.Start(info) ?? throw new IOException("Diagnostics could not start.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        if (process.ExitCode != 0) throw new IOException("Diagnostic archive could not be created.");
+    });
 
     private static void OpenFolder(string directory) =>
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true });
