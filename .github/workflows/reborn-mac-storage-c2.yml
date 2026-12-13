@@ -44,7 +44,7 @@ jobs:
           git fetch --depth=1 origin "$shared"
           patch="$RUNNER_TEMP/casual-patch"
           mkdir "$patch"
-          git archive "$shared" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs tools/lan-core | tar -xf - -C "$patch"
+          git archive "$shared" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs tools/lan-core tools/lan-b0 | tar -xf - -C "$patch"
           cecil="$patch/cecil.zip"
           curl -fsSL --proto '=https' --proto-redir '=https' \
             https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/mono.cecil.0.11.6.nupkg -o "$cecil"
