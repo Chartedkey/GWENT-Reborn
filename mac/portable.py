@@ -291,16 +291,11 @@ class Storage:
         if target != archive:
             self.persist(archive, target, expected, entry["size_bytes"])
 
-    def diagnostic(self, output):
-        root = self.path("Logs/macOS")
-        paths = [root / name for name in ("launcher.log", "prepare.log")]
-        for session in sorted(self.path("Logs/macOS/Sessions").iterdir())[-8:]:
-            if not session.is_symlink() and session.is_dir():
-                paths.extend(sorted(session.glob("*.log"))[:30])
-        with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as archive:
-            for path in paths:
-                if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root):
-                    with path.open("rb") as stream:
-                        stream.seek(max(0, path.stat().st_size - 2 * 1024**2))
-                        data = stream.read(2 * 1024**2).replace(os.fsencode(self.root), b"<installation>")
-                        archive.writestr(path.relative_to(root).as_posix(), data)
+    def diagnostic(self, output=None, version=None):
+        import plistlib
+        from diagnostic_export import export
+
+        if version is None:
+            with self.path("GWENT Reborn.app/Contents/Info.plist").open("rb") as info:
+                version = plistlib.load(info)["RebornReleaseTag"].removeprefix("mac-v")
+        return export(self.root, "macOS", version, output)

@@ -241,7 +241,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var play = button("Играть", #selector(runGame))
     private lazy var choose = button("Выбрать ZIP…", #selector(chooseArchive))
     private lazy var profiles = button("Локальные профили…", #selector(manageProfiles))
-    private lazy var export = button("Экспорт журналов…", #selector(exportLogs))
+    private lazy var export = button("Собрать журналы", #selector(exportLogs))
+    private var exportingLogs = false
     private lazy var openRoot = button("Открыть папку игры", #selector(openGameFolder))
     private lazy var dependencies = button("Хранилище…", #selector(showStorage))
     private lazy var update = button("Проверить обновления", #selector(checkUpdates))
@@ -432,6 +433,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         refresh()
+        if FileManager.default.fileExists(atPath: diagnosticFolder.path) {
+            invoke("diagnostic_export.py", ["--root", root.path, "--platform", "macOS",
+                                           "--version", installedTag, "--prune"], showProgress: false) { _, _ in }
+        }
     }
 
     private func option(_ title: String, _ control: NSView) -> NSStackView {
@@ -452,7 +457,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         copyLanCodeButton.title = lanCode + " · Копировать код"
         copyLanTrustButton.isHidden = lanCard.isEmpty
         profiles.isEnabled = !busy && ready
-        export.isEnabled = !busy
+        export.isEnabled = !exportingLogs
         dependencies.isEnabled = !busy
         update.isEnabled = !busy
         rollback.isEnabled = !busy && FileManager.default.fileExists(
@@ -1221,15 +1226,26 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
+    private var diagnosticFolder: URL {
+        root.appendingPathComponent("Cache/DiagnosticExports", isDirectory: true)
+    }
+
     @objc private func exportLogs() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.zip]
-        panel.nameFieldStringValue = "GWENT-Reborn-logs.zip"
-        panel.beginSheetModal(for: window) { [weak self] result in
-            guard let self, result == .OK, let output = panel.url else { return }
-            self.start("Сохранение журналов…")
-            self.invoke("prototype.py", ["--root", self.root.path, "export", output.path], showProgress: true) { code, details in
-                self.finish(code == 0 ? "Журналы сохранены." : self.errorText(details, fallback: "Ошибка экспорта."))
+        guard !exportingLogs else { return }
+        exportingLogs = true
+        refresh()
+        invoke("prototype.py", ["--root", root.path, "export",
+                                "--version", String(installedTag.dropFirst(5))], showProgress: false) { code, _ in
+            self.exportingLogs = false
+            self.refresh()
+            if code == 0 {
+                NSWorkspace.shared.open(self.diagnosticFolder)
+                if !self.busy { self.status.stringValue = "Диагностический архив сохранён." }
+            } else {
+                let alert = NSAlert()
+                alert.messageText = "Не удалось собрать журналы."
+                alert.informativeText = "Проверьте доступ к папке Cache/DiagnosticExports."
+                alert.beginSheetModal(for: self.window)
             }
         }
     }

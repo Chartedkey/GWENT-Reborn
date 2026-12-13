@@ -522,7 +522,9 @@ def main():
     commands.add_parser("check")
     commands.add_parser("init")
     commands.add_parser("import-dependencies").add_argument("source", type=Path)
-    commands.add_parser("export").add_argument("output", type=Path)
+    diagnostics = commands.add_parser("export")
+    diagnostics.add_argument("output", type=Path, nargs="?")
+    diagnostics.add_argument("--version")
     profile_tools = commands.add_parser("profiles")
     profile_tools.add_argument("--select", type=int)
     new_profile = commands.add_parser("profile-create")
@@ -559,12 +561,11 @@ def main():
                 run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                      str(storage.path("GWENT Reborn.app"))], cwd=storage.root, env=launch_env())
                 storage.initialize()
-            else:
+            elif args.action == "import-dependencies":
                 with storage.exclusive():
-                    if args.action == "import-dependencies":
-                        print(f"Проверено и сохранено архивов: {storage.import_dependencies(args.source)}")
-                    else:
-                        storage.diagnostic(args.output)
+                    print(f"Проверено и сохранено архивов: {storage.import_dependencies(args.source)}")
+            else:
+                storage.diagnostic(args.output, args.version)
             return
         if args.action == "discover":
             candidate = storage.path(f"Original/Archives/{portable.ARCHIVE_NAME}") if storage else None
