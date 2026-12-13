@@ -11,8 +11,8 @@ env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
   TAG: mac-v0.1.8-test.14
-  SHA: cc213a2d659903b83bf55a6f6b871dba75ab3f55
-  RUN: '49129737558'
+  SHA: 32dcbeca2b40d6074bf1bf1a9c9750e68784508b
+  RUN: '49130085540'
 jobs:
   publish:
     if: github.repository == 'Chartedkey/GWENT-Reborn'
