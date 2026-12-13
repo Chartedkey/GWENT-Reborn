@@ -11,11 +11,11 @@ env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
   WIN_TAG: v0.3.3-test.23
-  WIN_SHA: 712b4c23b5cd7312a30c1d3be9680d7c0cf9a447
-  WIN_RUN: '49174976523'
+  WIN_SHA: 085924bd18025c6df1e56a5ced1c46bbe3cc5421
+  WIN_RUN: '49175683624'
   MAC_TAG: mac-v0.1.8-test.18
-  MAC_SHA: fafbb5c4c50256d2bb73724ae7b7a44360b574bf
-  MAC_RUN: '49175005757'
+  MAC_SHA: ae714cfc7c30345396aae726245761242e56ffcc
+  MAC_RUN: '49175695971'
 jobs:
   publish:
     if: github.repository == 'Chartedkey/GWENT-Reborn'
