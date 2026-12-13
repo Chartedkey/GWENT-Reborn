@@ -46,6 +46,14 @@ namespace GwentUnity
     internal sealed class AppMainMenuMultiplayerState
     {
         public int DeckSelections { get; private set; }
+        public int StockFriendTileActions { get; private set; }
+
+        private void OnInvitePanePressed()
+        {
+            if (Harmony.Prefix(nameof(OnInvitePanePressed))) StockFriendTileActions++;
+        }
+
+        public void OpenFriendTile() => OnInvitePanePressed();
 
         private void OnCasualPanelPressed()
         {

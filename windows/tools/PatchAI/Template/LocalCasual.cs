@@ -56,6 +56,7 @@ internal static class LocalCasual
             Patch(harmony, Method(popup, "CleanupBindings", 0), "RestoreLayout", null);
             Patch(harmony, Method(popup, "HandleDialogResult", 1), "ResultPrefix", null);
             Patch(harmony, Method(client, "OnLeaveState", 1), "LeaveMenuPrefix", null);
+            Patch(harmony, Method(client, "OnInvitePanePressed", 0), "FriendTilePrefix", null);
             Patch(harmony, s_MenuAction, "MenuPrefix", null);
             s_Installed = true;
         }
@@ -320,6 +321,14 @@ internal static class LocalCasual
             Call(control, "Hide", new object[] { true, true });
         if (Get(control, "CurrentPopupData") != null || GetProperty(control, "ParentLayer") != null)
             throw new InvalidOperationException("A native popup still owns the input layer.");
+    }
+
+    private static bool FriendTilePrefix()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REBORN_LAN_HTTP")))
+            return true;
+        LanCall("Invite");
+        return false;
     }
 
     private static object LanCall(string name)

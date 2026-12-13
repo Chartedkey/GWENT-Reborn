@@ -17,10 +17,12 @@ Invoke("Install", harmony, (Action<string>)log.Add);
 Require(harmony.Hooks.Count == 0, "opt-out leaves the client alone");
 Environment.SetEnvironmentVariable("GWENT_AI_CASUAL", "1");
 Invoke("Install", harmony, (Action<string>)log.Add);
-Require(harmony.Hooks.Count == 11 && log.Count == 0, "native hooks resolve on install");
+Require(harmony.Hooks.Count == 12 && log.Count == 0, "native hooks resolve on install");
 
 var menu = new AppMainMenuMultiplayerState();
 var panel = GwentUIManager.Instance.PopupManager;
+menu.OpenFriendTile();
+Require(menu.StockFriendTileActions == 1, "the offline Friend Match tile keeps its original behavior");
 Require(!menu.Open() && panel.Errors == 1, "failed AI initialization blocks Casual");
 ready.SetValue(null, true);
 Require(!menu.Open() && panel.Control.CurrentPopupData?.title == "Choose Opponent", "open mode choice: " + string.Join(" | ", log));
@@ -99,6 +101,12 @@ RebornLan.Client.BeforeInvite = () => Require(panel.Control.ParentLayer == null 
     "the choice fully releases input before dispatching an invitation");
 panel.Control.Click(PopupData.EResult.ThirdOption);
 Require(RebornLan.Client.Invites == 1 && menu.DeckSelections == 2, "friend uses the original adapter invitation path");
+menu.OpenFriendTile();
+Require(RebornLan.Client.Invites == 2 && menu.StockFriendTileActions == 1, "the PLAY tile uses the same LAN invitation path");
+RebornLan.Client.Busy = true;
+menu.OpenFriendTile();
+Require(RebornLan.Client.Invites == 2 && menu.StockFriendTileActions == 1, "the PLAY tile cannot invite a busy peer");
+RebornLan.Client.Busy = false;
 menu.Open();
 panel.Control.Click(PopupData.EResult.Accept);
 Require(menu.DeckSelections == 3, "confirmed LAN session preserves Play vs AI");
