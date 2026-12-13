@@ -233,27 +233,27 @@ namespace RebornLan
         internal static void Install()
         {
             var harmony = new HarmonyLib.Harmony("com.chartedkey.gwent-reborn.lan-diagnostics");
-            try
-            {
-                logFile = Environment.GetEnvironmentVariable("REBORN_LAN_CLIENT_LOG");
-                Add(harmony, typeof(RedLobbyManager), "ProcessBundle", "Bundle", "BundleResult", null);
-                Add(harmony, typeof(ANetworkConnector), "ExecuteCommand", "Execute", null, "Executed");
-                Add(harmony, typeof(ActionManager), "ApplyAction", null, "Applied", null);
-                Add(harmony, typeof(RequestPlayCardAction), "ForceResolve", "BeforeResolve", "AfterResolve", null);
-                Add(harmony, typeof(OnlineNetworkConnector), "GameFinishedHandler", "Finished", null, null);
-            }
-            catch (Exception error)
-            {
-                harmony.UnpatchSelf();
-                MelonLogger.Warning("LAN match diagnostics unavailable: " + error.GetType().Name);
-            }
+            logFile = Environment.GetEnvironmentVariable("REBORN_LAN_CLIENT_LOG");
+            Add(harmony, typeof(OnlineNetworkConnector), "SendCommand", "Sending", null, null);
+            Add(harmony, typeof(RedLobbyManager), "ProcessBundle", "Bundle", "BundleResult", null);
+            Add(harmony, typeof(ANetworkConnector), "ExecuteCommand", "Execute", null, "Executed");
+            Add(harmony, typeof(ActionManager), "ApplyAction", null, "Applied", null);
+            Add(harmony, typeof(RequestPlayCardAction), "ForceResolve", "BeforeResolve", "AfterResolve", null);
+            Add(harmony, typeof(OnlineNetworkConnector), "GameFinishedHandler", "Finished", null, null);
         }
 
         private static void Add(HarmonyLib.Harmony harmony, Type type, string method, string prefix, string postfix, string finalizer)
         {
-            var target = AccessTools.DeclaredMethod(type, method);
-            if (ReferenceEquals(target, null)) throw new MissingMethodException(type.FullName, method);
-            harmony.Patch(target, Hook(prefix), Hook(postfix), null, Hook(finalizer), null);
+            try
+            {
+                var target = AccessTools.DeclaredMethod(type, method);
+                if (ReferenceEquals(target, null)) throw new MissingMethodException(type.FullName, method);
+                harmony.Patch(target, Hook(prefix), Hook(postfix), null, Hook(finalizer), null);
+            }
+            catch (Exception error)
+            {
+                MelonLogger.Warning("LAN diagnostic hook unavailable: " + method + " " + error.GetType().Name);
+            }
         }
 
         private static HarmonyMethod Hook(string name)
@@ -343,6 +343,21 @@ namespace RebornLan
                 value = 10 * value + c - 48;
             }
             return 0;
+        }
+
+        private static void Sending(OnlineNetworkConnector __instance, IGameCommand __0, Target __1, EPlayerId __2)
+        {
+            if (match == null) return;
+            try
+            {
+                var game = __0 as GwentCommand;
+                if (game == null) return;
+                var action = ActionId(game.Message);
+                if (Significant(action))
+                    Write("send_begin action=" + action + " local=" + (int)__instance.PlayerId +
+                        " target=" + (int)__1 + " targetPlayer=" + (int)__2);
+            }
+            catch (Exception) { }
         }
 
         private static void Bundle(RedBundle __0, out bool __state)
