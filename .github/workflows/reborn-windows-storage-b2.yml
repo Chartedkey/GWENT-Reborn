@@ -74,13 +74,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'HTTPS profile registration regression failed.' }
           dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Casual adapter verification failed.' }
-      - name: Verify private IPv4 stability and recovery in both roles
-        run: |
-          $core = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'Storage B2') -Recurse -Filter 'GWENT-Reborn.exe' |
-            Where-Object { $_.DirectoryName -like '*Core*0.3.3-test.21' } | Select-Object -First 1).DirectoryName
-          if (!$core) { throw 'Installed Windows launcher was not found.' }
-          & "$core/runtime/python/python.exe" -X utf8 -B tools/TestLanLauncher.py "$core"
-          if ($LASTEXITCODE -ne 0) { throw 'Private IPv4 endurance test failed.' }
       - name: Check packaged Friend invitation protocol
         run: |
           $core = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'Storage B2') -Recurse -Filter 'GWENT-Reborn.exe' |
@@ -89,6 +82,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Friend invitation protocol checks failed.' }
       - name: Verify test.20 update, preserved preparation and rollback
         run: dotnet run --project Tests/Tests.csproj -c Release -- --lan-casual-update "$env:REBORN_OLD_ROOT" "artifacts/update"
+      - name: Verify private IPv4 stability and recovery in both roles
+        run: |
+          $core = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'Storage B2') -Recurse -Filter 'GWENT-Reborn.exe' |
+            Where-Object { $_.DirectoryName -like '*Core*0.3.3-test.21' } | Select-Object -First 1).DirectoryName
+          if (!$core) { throw 'Installed Windows launcher was not found.' }
+          & "$core/runtime/python/python.exe" -X utf8 -B tools/TestLanLauncher.py "$core"
+          if ($LASTEXITCODE -ne 0) { throw 'Private IPv4 endurance test failed.' }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: GWENT-Reborn-Windows-LAN-candidate-test.21

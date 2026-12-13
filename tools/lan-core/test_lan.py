@@ -16,6 +16,9 @@ from urllib.request import Request, urlopen
 from websockets.legacy.client import connect
 from websockets.legacy.server import serve
 
+# The Windows embedded interpreter deliberately omits the script directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from bridge import Bridge, http_adapter
 from core import Refused
 from gateway import Gateway, bind_address, server_context
