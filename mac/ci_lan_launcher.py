@@ -39,10 +39,13 @@ async def expect(process, key, value=None, timeout=16):
                 event = json.loads(line)
             except ValueError:
                 continue
-            if (value is None and key in event) or event.get(key) == value:
+            if key in event and (value is None or event[key] == value):
                 return event
             if event.get("event") == "error":
-                raise AssertionError("Peer service reported a LAN error")
+                reason = event.get("reason")
+                known = {"certificate_mismatch", "pairing_refused", "ConnectionRefusedError", "OSError",
+                         "ValueError", "TimeoutError", "FileNotFoundError", "PermissionError"}
+                raise AssertionError("Peer service reported " + (reason if reason in known else "an error"))
     raise AssertionError(f"Child exited before reporting {key}")
 
 
@@ -78,5 +81,12 @@ async def verify(app, work):
 
 
 if __name__ == "__main__":
+    app = Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="reborn-swift-lan-") as directory:
-        asyncio.run(verify(Path(sys.argv[1]).resolve(strict=True), Path(directory)))
+        try:
+            asyncio.run(verify(app, Path(directory)))
+        except Exception:
+            log = app.parent / "Logs/macOS/lan-launcher.log"
+            if log.is_file():
+                print(log.read_text(encoding="utf-8"), file=sys.stderr)
+            raise
