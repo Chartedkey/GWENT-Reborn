@@ -2,6 +2,32 @@ import AppKit
 import Darwin
 import UniformTypeIdentifiers
 
+// A single POSIX read on a pipe returns the bytes already available.
+private func consumeLanPipe(_ pipe: Pipe, receive: (Data) -> Bool) -> Int32? {
+    let descriptor = pipe.fileHandleForReading.fileDescriptor
+    defer { try? pipe.fileHandleForReading.close() }
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while true {
+        let count = buffer.withUnsafeMutableBytes { Darwin.read(descriptor, $0.baseAddress, $0.count) }
+        if count > 0 {
+            if !receive(Data(buffer.prefix(count))) { return nil }
+        } else if count == 0 {
+            return nil
+        } else if errno != EINTR {
+            return errno
+        }
+    }
+}
+
+private enum LanDiagnostic: String, CaseIterable {
+    case missingModule = "ModuleNotFoundError"
+    case permissions = "PermissionError"
+    case missingFile = "FileNotFoundError"
+    case syntax = "SyntaxError"
+    case loader = "dyld"
+    case system = "OSError"
+}
+
 private let editCommands = [
     ("Вырезать", "cut:", "x"), ("Копировать", "copy:", "c"),
     ("Вставить", "paste:", "v"), ("Выбрать всё", "selectAll:", "a")
@@ -253,6 +279,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lanCode = ""
     private var lanCard = ""
     private var lanEndedMessage: String?
+    private var lanDeadline: DispatchWorkItem?
+    private var lanSheet: NSWindow?
     private var lanGuest = false
     private let tiers = ["easy", "normal", "hard", "impossible"]
 
@@ -791,10 +819,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dialog.window.initialFirstResponder = field
         dialog.addButton(withTitle: "Сверить и подключиться")
         dialog.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+        guard let process = lanProcess else { return }
+        lanSheet = dialog.window
         dialog.beginSheetModal(for: window) { response in
+            guard self.lanProcess === process else { return }
+            self.lanSheet = nil
             let card = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if response == .alertFirstButtonReturn && !card.isEmpty {
-                try? self.sendLan(["command": "trust", "card": card])
+                self.replyLan(["command": "trust", "card": card],
+                              status: "Ожидание подтверждения хоста…", timeout: 195)
             } else {
                 self.stopLan()
                 self.lanStatus.stringValue = "Подключение отменено."
@@ -820,7 +853,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func startLan(host: Bool, address: String, code: String, replaceTrust: Bool, player: String) {
         let process = Process()
         process.executableURL = python
-        process.arguments = ["-E", "-s", "-B", mac.appendingPathComponent("lan/launcher_service.py").path,
+        process.arguments = ["-E", "-s", "-B", "-u", mac.appendingPathComponent("lan/launcher_service.py").path,
             "--source", root.appendingPathComponent("Runtime/macOS/gwent-ai").path,
             "--database", root.appendingPathComponent("Profiles/LAN/Matches.sqlite3").path,
             "--cache", root.appendingPathComponent("Cache/Sessions").path,
@@ -828,29 +861,45 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         let input = Pipe()
         let output = Pipe()
+        let diagnostics = Pipe()
         process.standardInput = input
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        process.standardError = diagnostics
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         do {
             try process.run()
-            lanProcess = process
-            lanInput = input.fileHandleForWriting
-            lanAddress = address
-            lanGuest = !host
-            lanEndedMessage = nil
-            lanStatus.stringValue = "Подключение LAN…"
-            refresh()
+        } catch {
+            recordLan("launch_failed", number: (error as NSError).code)
+            lanStatus.stringValue = "Служба LAN не запустилась. См. журнал LAN."
+            return
+        }
+        lanProcess = process
+        lanInput = input.fileHandleForWriting
+        lanAddress = address
+        lanGuest = !host
+        lanEndedMessage = nil
+        let saved = root.appendingPathComponent("Settings/LAN/Trusted").appendingPathComponent(address)
+        let waitsForHost = !host && (code.hasPrefix("R1-") ||
+            (!replaceTrust && FileManager.default.fileExists(atPath: saved.path)))
+        lanStatus.stringValue = waitsForHost ? "Ожидание подтверждения хоста…" : "Подключение LAN…"
+        armLanDeadline(waitsForHost ? 195 : 20)
+        recordLan(host ? "host_started" : "join_started")
+        refresh()
+        watchLan(process, output: output, diagnostics: diagnostics)
+        do {
             try sendLan(["command": host ? "host" : "join", "address": address, "invitation": code,
                          "code": host ? code : "", "replace_trust": replaceTrust, "player": player])
         } catch {
-            stopLan()
-            lanStatus.stringValue = "Служба LAN не запустилась."
-            return
+            failLan("Не удалось передать запрос службе LAN. Повторите подключение.", reason: "stdin_failed")
         }
-        DispatchQueue.global(qos: .utility).async {
+    }
+
+    private func watchLan(_ process: Process, output: Pipe, diagnostics: Pipe) {
+        let readers = DispatchGroup()
+        DispatchQueue.global(qos: .utility).async(group: readers) {
             var pending = Data()
-            while let data = try? output.fileHandleForReading.read(upToCount: 4096), !data.isEmpty {
-                pending.append(data)
+            let failure = consumeLanPipe(output) { chunk in
+                pending.append(chunk)
                 while let newline = pending.firstIndex(of: 10) {
                     let line = Data(pending[..<newline])
                     pending.removeSubrange(...newline)
@@ -859,13 +908,86 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         self.lanEvent(line)
                     }
                 }
-                if pending.count > 4096 { break }
+                return pending.count <= 4096
             }
+            if failure != nil || !pending.isEmpty {
+                DispatchQueue.main.async {
+                    guard self.lanProcess === process else { return }
+                    self.failLan("Нарушен обмен данными со службой LAN. Повторите подключение.", reason: "stdout_failed")
+                }
+            }
+        }
+        DispatchQueue.global(qos: .utility).async(group: readers) {
+            var tail = Data()
+            var kinds = Set<LanDiagnostic>()
+            var received = false
+            let failure = consumeLanPipe(diagnostics) { chunk in
+                received = true
+                tail.append(chunk)
+                let sample = String(decoding: tail, as: UTF8.self)
+                for kind in LanDiagnostic.allCases where sample.contains(kind.rawValue) { kinds.insert(kind) }
+                tail = Data(tail.suffix(128))
+                return true
+            }
+            let labels = kinds.map(\.rawValue).sorted()
+            let hasDiagnostics = received
             DispatchQueue.main.async {
                 guard self.lanProcess === process else { return }
-                self.stopLan()
-                self.lanStatus.stringValue = self.lanEndedMessage ?? "LAN-сеанс завершён или не подтверждён."
+                if let failure { self.recordLan("stderr_read_failed", number: Int(failure)) }
+                if hasDiagnostics {
+                    self.recordLan("stderr " + (labels.isEmpty ? "unclassified" : labels.joined(separator: ",")))
+                }
             }
+        }
+        readers.notify(queue: .main) {
+            guard self.lanProcess === process else { return }
+            if process.isRunning { self.recordLan("pipes_closed") }
+            else { self.recordLan("service_exit", number: Int(process.terminationStatus)) }
+            let message = self.lanEndedMessage ?? (self.lanConnection == nil
+                ? "Служба LAN завершилась до подключения. См. журнал LAN."
+                : "LAN-сеанс завершён.")
+            self.stopLan()
+            self.lanStatus.stringValue = message
+        }
+    }
+
+    private func recordLan(_ label: String, number: Int? = nil) {
+        // Only fixed stage names, allowlisted exception categories and numeric exit statuses.
+        let line = ISO8601DateFormatter().string(from: Date()) + " " + label +
+            (number.map { " \($0)" } ?? "") + "\n"
+        let path = root.appendingPathComponent("Logs/macOS/lan-launcher.log").path
+        let descriptor = Darwin.open(path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600)
+        guard descriptor >= 0 else { return }
+        defer { Darwin.close(descriptor) }
+        var entry = stat()
+        guard fstat(descriptor, &entry) == 0, entry.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG), entry.st_size < 65536 else { return }
+        Data(line.utf8).withUnsafeBytes { bytes in
+            _ = Darwin.write(descriptor, bytes.baseAddress, bytes.count)
+        }
+    }
+
+    private func armLanDeadline(_ seconds: TimeInterval) {
+        lanDeadline?.cancel()
+        let task = DispatchWorkItem { [weak self] in
+            self?.failLan("Служба LAN не ответила вовремя. Проверьте адрес хоста и повторите подключение.", reason: "timeout")
+        }
+        lanDeadline = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: task)
+    }
+
+    private func failLan(_ message: String, reason: String) {
+        recordLan(reason)
+        stopLan()
+        lanStatus.stringValue = message
+    }
+
+    private func replyLan(_ value: [String: Any], status: String, timeout: TimeInterval) {
+        do {
+            try sendLan(value)
+            lanStatus.stringValue = status
+            armLanDeadline(timeout)
+        } catch {
+            failLan("Связь со службой LAN потеряна. Повторите подключение.", reason: "stdin_failed")
         }
     }
 
@@ -881,28 +1003,57 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
               let event = value["event"] as? String else { return }
         switch event {
         case "invitation":
+            recordLan("invitation")
+            armLanDeadline(190)
             lanCode = value["code"] as? String ?? ""
             lanCard = value["card"] as? String ?? ""
             lanStatus.stringValue = "Код действует 3 минуты. Для первого подключения передайте карточку сервера."
         case "trust_required":
+            recordLan("trust_required")
+            armLanDeadline(190)
             confirmServerCard()
         case "expired", "attempts_exhausted":
             lanEndedMessage = "Код аннулирован. Создайте новый LAN-сеанс."
         case "error" where value["reason"] as? String == "certificate_mismatch":
+            recordLan("certificate_mismatch")
             lanEndedMessage = "Сертификат изменился. Получите карточку у хоста и подтвердите сервер заново."
+        case "error":
+            let known = value["reason"] as? String
+            if known == "pairing_refused" {
+                recordLan("pairing_refused")
+                lanEndedMessage = "Хост отклонил запрос либо код неверен или истёк."
+            } else {
+                let allowed = ["OSError", "PermissionError", "FileNotFoundError", "TimeoutError", "ValueError",
+                               "InvalidStatusCode", "SSLCertVerificationError", "ConnectionRefusedError"]
+                recordLan("service_error " + (allowed.first { $0 == known } ?? "unclassified"))
+                lanEndedMessage = "Не удалось подключиться к LAN. Проверьте адрес, код и журнал LAN."
+            }
+        case "rejected":
+            lanEndedMessage = "Подключение отклонено."
+        case "disconnected":
+            lanEndedMessage = "Связь со службой LAN потеряна. Повторите подключение."
         case "confirm_guest":
-            guard let request = value["request_id"] as? String else { return }
+            recordLan("confirm_guest")
+            guard let process = lanProcess, let request = value["request_id"] as? String else { return }
             let dialog = NSAlert()
             dialog.messageText = "Разрешить подключение гостя с кодом приглашения?"
             dialog.addButton(withTitle: "Разрешить")
             dialog.addButton(withTitle: "Отклонить").keyEquivalent = "\u{1b}"
+            lanSheet = dialog.window
             dialog.beginSheetModal(for: window) { answer in
-                try? self.sendLan(["command": "decision", "request_id": request,
-                                   "accept": answer == .alertFirstButtonReturn])
+                guard self.lanProcess === process else { return }
+                self.lanSheet = nil
+                let accepted = answer == .alertFirstButtonReturn
+                self.replyLan(["command": "decision", "request_id": request, "accept": accepted],
+                              status: accepted ? "Подключение подтверждено…" : "Подключение отклонено.",
+                              timeout: 20)
             }
         case "ready":
             guard let port = value["port"] as? Int, (1...65535).contains(port),
                   let token = value["token"] as? String, token.utf8.count == 64 else { return }
+            lanDeadline?.cancel()
+            lanDeadline = nil
+            recordLan("ready")
             lanConnection = ["REBORN_LAN_HTTP": String(port), "REBORN_LAN_LOCAL_TOKEN": token]
             lanCode = ""
             if lanGuest {
@@ -921,6 +1072,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func stopLan() {
         let process = lanProcess
         lanProcess = nil
+        lanDeadline?.cancel()
+        lanDeadline = nil
+        if let sheet = lanSheet, window.attachedSheet === sheet {
+            window.endSheet(sheet, returnCode: .abort)
+        }
+        lanSheet = nil
         lanConnection = nil
         lanCode = ""
         lanCard = ""
@@ -933,6 +1090,99 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         if settings != nil { refresh() }
+    }
+
+    fileprivate static func verifyLan(role: String, card: String?) {
+        func require(_ condition: Bool, _ label: String) {
+            if !condition {
+                FileHandle.standardError.write(Data(("Swift LAN check failed: " + label + "\n").utf8))
+                exit(1)
+            }
+        }
+        func wait(_ label: String, seconds: TimeInterval = 10, for condition: () -> Bool) {
+            let end = Date().addingTimeInterval(seconds)
+            while !condition(), Date() < end {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.025))
+            }
+            require(condition(), label)
+        }
+        func inputField(in view: NSView) -> InputField? {
+            (view as? InputField) ?? view.subviews.lazy.compactMap { inputField(in: $0) }.first
+        }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        installMainMenu(app)
+        app.finishLaunching()
+        let launcher = Launcher()
+        launcher.ready = true
+        launcher.settings = try! LauncherSettings(launcher.root.appendingPathComponent("Settings/Launcher.json"))
+        launcher.layout()
+        launcher.lanDesired = true
+        defer { launcher.stopLan() }
+
+        let address = "127.0.0.1"
+        let code = "FA82XK9M" // Only used by the local CI fixture.
+        if role == "host" {
+            launcher.startLan(host: true, address: address, code: code, replaceTrust: false, player: "1000000000101")
+            wait("host card while service remains open") {
+                !launcher.lanCard.isEmpty && !launcher.copyLanTrustButton.isHidden
+            }
+            require(launcher.lanProcess?.isRunning == true, "host service still running")
+            let publication = try! JSONSerialization.data(withJSONObject: ["card": launcher.lanCard])
+            FileHandle.standardOutput.write(publication + Data([10]))
+            wait("host confirmation sheet") { launcher.lanSheet != nil && launcher.window.attachedSheet === launcher.lanSheet }
+            launcher.window.endSheet(launcher.lanSheet!, returnCode: .alertFirstButtonReturn)
+        } else if role == "join", let card {
+            func join(using certificate: String) {
+                launcher.startLan(host: false, address: address, code: code, replaceTrust: true, player: "1000000000102")
+                wait("guest trust sheet while service remains open") {
+                    launcher.lanSheet != nil && launcher.window.attachedSheet === launcher.lanSheet
+                }
+                require(launcher.lanProcess?.isRunning == true, "guest service still running")
+                guard let content = launcher.lanSheet?.contentView, let field = inputField(in: content) else {
+                    require(false, "certificate field missing")
+                    return
+                }
+                field.window?.endEditing(for: field)
+                field.stringValue = certificate
+                launcher.window.endSheet(launcher.lanSheet!, returnCode: .alertFirstButtonReturn)
+            }
+            join(using: String(card.dropLast(64)) + String(repeating: "0", count: 64))
+            wait("wrong fingerprint reported and service stopped") {
+                launcher.lanProcess == nil && launcher.lanStatus.stringValue.contains("Сертификат изменился")
+            }
+            join(using: card)
+        } else if role == "failure" {
+            let process = Process()
+            process.executableURL = launcher.python
+            process.arguments = ["-u", "-c",
+                "import sys; sys.stderr.write('PermissionError UNIQUE_PRIVATE_TEST_DATA\\n')"]
+            let output = Pipe()
+            let diagnostics = Pipe()
+            process.standardOutput = output
+            process.standardError = diagnostics
+            try! process.run()
+            launcher.lanProcess = process
+            launcher.watchLan(process, output: output, diagnostics: diagnostics)
+            wait("early process exit reported") {
+                launcher.lanProcess == nil && launcher.lanStatus.stringValue.contains("до подключения")
+            }
+            launcher.armLanDeadline(0.1)
+            wait("no-response watchdog") { launcher.lanStatus.stringValue.contains("не ответила") }
+            let file = launcher.root.appendingPathComponent("Logs/macOS/lan-launcher.log")
+            let journal = try! String(contentsOf: file, encoding: .utf8)
+            require(journal.contains("stderr PermissionError") && journal.contains("timeout"), "safe diagnostics")
+            require(!journal.contains("UNIQUE_PRIVATE_TEST_DATA"), "raw stderr was recorded")
+            print("PASS: early service failure, sanitized stderr and no-response timeout.")
+            return
+        } else {
+            require(false, "unknown CI role")
+            return
+        }
+        wait("connection and peer presence", seconds: 15) {
+            launcher.lanConnection != nil && launcher.lanStatus.stringValue == "LAN · второй игрок подключён"
+        }
+        print("PASS: packaged Swift LAN \(role), AppKit presentation, TLS connection and peer presence.")
     }
 
     @objc private func copyLanAddress() { copyLanText(lanAddress) }
@@ -1319,7 +1569,9 @@ private func verifyClipboard() {
     print("PASS: AppKit Edit shortcuts, text-field context menu, IP and invitation paste buttons.")
 }
 
-if CommandLine.arguments.contains("--reborn-ci-clipboard") {
+if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--reborn-ci-lan" {
+    Launcher.verifyLan(role: CommandLine.arguments[2], card: CommandLine.arguments.dropFirst(3).first)
+} else if CommandLine.arguments.contains("--reborn-ci-clipboard") {
     verifyClipboard()
 } else if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     print(GameOptions.currentWorkAreas())
