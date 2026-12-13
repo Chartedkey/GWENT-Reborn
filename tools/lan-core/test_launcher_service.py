@@ -35,45 +35,53 @@ def status(local):
 async def test(service, source, folder):
     args = [sys.executable, "-E", "-s", "-B", str(service), "--source", str(source),
             "--cache", str(folder)]
-    processes = []
-    try:
-        for side in ("host", "guest"):
-            processes.append(await asyncio.create_subprocess_exec(
-                *args, "--database", str(folder / (side + ".sqlite3")), stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL))
-        host, guest = processes
-        ids = ("1000000000101", "1000000000102")
-        await send(host, command="host", address="127.0.0.1", player=ids[0])
-        invitation = await expect(host, "invitation")
-        await send(guest, command="join", address="127.0.0.1", player=ids[1], invitation=invitation["invitation"])
-        approval = await expect(host, "confirm_guest", player=ids[1])
-        assert not (folder / "host.sqlite3").exists()
-        await send(host, command="decision", request_id=approval["request_id"], accept=True)
-        host_local, guest_local = await asyncio.gather(expect(host, "ready"), expect(guest, "ready"))
-        await asyncio.gather(expect(host, "presence", connected=True), expect(guest, "presence", connected=True))
-        for local, peer in zip((host_local, guest_local), ids[::-1]):
-            state = await asyncio.to_thread(status, local)
-            assert state["peer"] == peer and state["peer_state"] == "offline" and state["room"] is None
-        assert (folder / "host.sqlite3").is_file() and not (folder / "guest.sqlite3").exists()
-        assert host_local["port"] != guest_local["port"]
-    finally:
-        for process in processes:
-            process.stdin.close()
-        for process in processes:
-            try:
-                assert await asyncio.wait_for(process.wait(), 10) == 0
-            finally:
-                if process.returncode is None:
-                    process.kill()
-                    await process.wait()
-    for port in (17443, host_local["port"], guest_local["port"]):
-        with socket.socket() as probe:
-            probe.settimeout(.5)
-            assert probe.connect_ex(("127.0.0.1", port)) != 0
+    for saved in (False, True):
+        processes = []
+        try:
+            for side in ("host", "guest"):
+                processes.append(await asyncio.create_subprocess_exec(
+                    *args, "--state", str(folder / side / "LAN"),
+                    "--database", str(folder / (side + ".sqlite3")), stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL))
+            host, guest = processes
+            ids = ("1000000000101", "1000000000102")
+            await send(host, command="host", address="127.0.0.1", player=ids[0], code="d6k9xq")
+            invitation = await expect(host, "invitation", code="D6K9XQ")
+            if saved:
+                assert prior_card == invitation["card"]
+            prior_card = invitation["card"]
+            await send(guest, command="join", address="127.0.0.1", player=ids[1], invitation="d6k9xq")
+            if not saved:
+                await expect(guest, "trust_required")
+                assert not (folder / "host.sqlite3").exists()
+                await send(guest, command="trust", card=invitation["card"])
+            approval = await expect(host, "confirm_guest", player=ids[1])
+            await send(host, command="decision", request_id=approval["request_id"], accept=True)
+            host_local, guest_local = await asyncio.gather(expect(host, "ready"), expect(guest, "ready"))
+            await asyncio.gather(expect(host, "presence", connected=True), expect(guest, "presence", connected=True))
+            for local, peer in zip((host_local, guest_local), ids[::-1]):
+                state = await asyncio.to_thread(status, local)
+                assert state["peer"] == peer and state["peer_state"] == "offline" and state["room"] is None
+            assert host_local["port"] != guest_local["port"]
+        finally:
+            for process in processes:
+                process.stdin.close()
+            for process in processes:
+                try:
+                    assert await asyncio.wait_for(process.wait(), 10) == 0
+                finally:
+                    if process.returncode is None:
+                        process.kill()
+                        await process.wait()
+        for port in (17443, host_local["port"], guest_local["port"]):
+            with socket.socket() as probe:
+                probe.settimeout(.5)
+                assert probe.connect_ex(("127.0.0.1", port)) != 0
+    assert (folder / "host.sqlite3").is_file() and not (folder / "guest.sqlite3").exists()
 
 
 if __name__ == "__main__":
     service, source = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
     with tempfile.TemporaryDirectory(prefix="LAN launchers ") as directory:
         asyncio.run(test(service, source, Path(directory)))
-    print("PASS: two packaged launcher processes, protected connection, independent play and listener cleanup.")
+    print("PASS: first-use TLS card, remembered pin and host certificate, independent play and listener cleanup.")

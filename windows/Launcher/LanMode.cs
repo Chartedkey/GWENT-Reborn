@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using Reborn;
 
@@ -11,10 +13,12 @@ internal sealed partial class LauncherForm
     private readonly Label lanStatus = new() { AutoSize = true, ForeColor = Color.Gainsboro };
     private readonly LinkLabel lanAddress = new() { AutoSize = true, LinkColor = Color.LightSkyBlue, Visible = false };
     private readonly LinkLabel lanCode = new() { AutoSize = true, LinkColor = Color.LightSkyBlue, Visible = false };
+    private readonly LinkLabel lanTrust = new() { AutoSize = true, LinkColor = Color.LightSkyBlue, Visible = false };
     private Process? lanProcess;
     private bool lanDesired;
     private LanConnection? lanConnection;
     private string? lanInvitation;
+    private string? lanServerCard;
     private string? enteredLanAddress;
 
     private static bool IsLanAddress(string input)
@@ -25,10 +29,13 @@ internal sealed partial class LauncherForm
         return bytes[0] == 10 || bytes[0] == 172 && bytes[1] is >= 16 and <= 31 || bytes[0] == 192 && bytes[1] == 168;
     }
 
+    private static bool IsLanCode(string value) =>
+        Regex.IsMatch(value, @"\A[A-Za-z0-9]{6,12}\z");
+
     private async void ChooseLanMode()
     {
         if (busy) return;
-        using var dialog = new Form { Text = T("Режим игры", "Play mode"), ClientSize = new(420, 238),
+        using var dialog = new Form { Text = T("Режим игры", "Play mode"), ClientSize = new(440, 290),
             FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
             MinimizeBox = false, MaximizeBox = false };
         var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
@@ -48,9 +55,20 @@ internal sealed partial class LauncherForm
         if (interfaces.Items.Count > 0) interfaces.SelectedIndex = 0;
         var host = new TextBox { Width = 385, MaxLength = 15, Text = preferences.LastLanAddress,
             PlaceholderText = T("IPv4 хоста", "Host IPv4") };
-        var invitation = new TextBox { Width = 385, MaxLength = 100, UseSystemPasswordChar = true,
-            PlaceholderText = T("Одноразовый код приглашения", "One-time invitation code") };
-        controls.Controls.AddRange([modes, interfaces, host, invitation]);
+        var invitation = new TextBox { Width = 385, MaxLength = 100,
+            PlaceholderText = T("Короткий код или длинное приглашение", "Short code or long invitation") };
+        var hostCode = new TextBox { Width = 385, MaxLength = 12,
+            PlaceholderText = T("6–12 латинских букв или цифр. Можно оставить пустым.", "6–12 Latin letters or digits. Optional.") };
+        var generate = new Button { AutoSize = true, Text = T("Сгенерировать код", "Generate code") };
+        generate.Click += (_, _) =>
+        {
+            const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            hostCode.Text = new string(Enumerable.Range(0, 8)
+                .Select(_ => alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)]).ToArray());
+        };
+        var replaceTrust = new CheckBox { AutoSize = true,
+            Text = T("Подтвердить сервер заново", "Verify the server again") };
+        controls.Controls.AddRange([modes, interfaces, hostCode, generate, host, invitation, replaceTrust]);
         var confirm = new Button { AutoSize = true, Text = T("Продолжить", "Continue"), DialogResult = DialogResult.OK };
         var cancel = new Button { AutoSize = true, Text = T("Отмена", "Cancel"), DialogResult = DialogResult.Cancel };
         controls.Controls.AddRange([confirm, cancel]);
@@ -58,17 +76,19 @@ internal sealed partial class LauncherForm
         dialog.CancelButton = cancel;
         void RefreshMode()
         {
-            interfaces.Visible = modes.SelectedIndex == 1;
-            host.Visible = invitation.Visible = modes.SelectedIndex == 2;
+            interfaces.Visible = hostCode.Visible = generate.Visible = modes.SelectedIndex == 1;
+            host.Visible = invitation.Visible = replaceTrust.Visible = modes.SelectedIndex == 2;
             confirm.Enabled = modes.SelectedIndex switch
             {
-                1 => interfaces.SelectedItem is string,
-                2 => IsLanAddress(host.Text.Trim()) && invitation.Text.Trim().Length == 100,
+                1 => interfaces.SelectedItem is string && (hostCode.Text.Trim().Length == 0 || IsLanCode(hostCode.Text.Trim())),
+                2 => IsLanAddress(host.Text.Trim()) && (IsLanCode(invitation.Text.Trim()) ||
+                    Regex.IsMatch(invitation.Text.Trim(), @"\AR1-[0-9a-f]{64}-[0-9a-f]{32}\z")),
                 _ => true,
             };
         }
         modes.SelectedIndexChanged += (_, _) => RefreshMode();
         host.TextChanged += (_, _) => RefreshMode();
+        hostCode.TextChanged += (_, _) => RefreshMode();
         invitation.TextChanged += (_, _) => RefreshMode();
         RefreshMode();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
@@ -103,7 +123,7 @@ internal sealed partial class LauncherForm
                 catalog = await runtime.ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
             }
             if (catalog.ActiveId is not long id) throw new InvalidDataException(T("Выберите LAN-профиль.", "Select a LAN profile."));
-            StartLan(action, addressToUse, invite, id);
+            StartLan(action, addressToUse, invite, hostCode.Text.Trim(), replaceTrust.Checked, id);
         }
         catch (Exception error)
         {
@@ -118,7 +138,7 @@ internal sealed partial class LauncherForm
         }
     }
 
-    private void StartLan(string action, string address, string invitation, long player)
+    private void StartLan(string action, string address, string invitation, string code, bool replaceTrust, long player)
     {
         var package = AppContext.BaseDirectory;
         PackageIntegrity.Verify(package);
@@ -133,7 +153,8 @@ internal sealed partial class LauncherForm
         foreach (var key in info.Environment.Keys.Where(key => key.EndsWith("_PROXY", StringComparison.OrdinalIgnoreCase)).ToArray())
             info.Environment.Remove(key);
         foreach (var arg in new[] { "-E", "-s", "-B", Path.Combine(package, "tools", "lan", "launcher_service.py"),
-            "--source", Path.Combine(runtime, "ai"), "--database", db, "--cache", cache })
+            "--source", Path.Combine(runtime, "ai"), "--database", db, "--cache", cache,
+            "--state", storage.PathFor("Settings/LAN") })
             info.ArgumentList.Add(arg);
         var process = Process.Start(info) ?? throw new IOException("LAN service could not start.");
         lanProcess = process;
@@ -142,7 +163,7 @@ internal sealed partial class LauncherForm
         _ = process.StandardError.ReadToEndAsync();
         lanStatus.Text = T("Подключение LAN…", "Connecting to LAN…");
         RefreshPlay();
-        SendLan(process, new { command = action, address, invitation, player = player.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+        SendLan(process, new { command = action, address, invitation, code, replace_trust = replaceTrust, player = player.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         _ = ReadLan(process);
     }
 
@@ -161,17 +182,25 @@ internal sealed partial class LauncherForm
                 switch (value.GetProperty("event").GetString())
                 {
                     case "invitation":
-                        lanInvitation = value.GetProperty("invitation").GetString();
+                        lanInvitation = value.GetProperty("code").GetString();
+                        lanServerCard = value.GetProperty("card").GetString();
                         var address = value.GetProperty("address").GetString()!;
                         lanAddress.Text = address + "  ·  " + T("Копировать IP", "Copy IP");
                         lanAddress.Click += CopyLanAddress;
                         lanAddress.Tag = address;
                         lanAddress.Visible = true;
-                        lanCode.Text = T("Копировать приглашение", "Copy invitation");
+                        lanCode.Text = lanInvitation + "  ·  " + T("Копировать код", "Copy code");
+                        lanTrust.Text = T("Копировать карточку сервера", "Copy server card");
+                        lanTrust.Click += CopyLanTrust;
+                        lanTrust.Visible = true;
                         lanCode.Click += CopyLanCode;
                         lanCode.Visible = true;
-                        lanStatus.Text = T("Передайте IP и код другу через доверенный канал.",
-                            "Share the IP and code with your friend through a trusted channel.");
+                        lanStatus.Text = T("Код действует 3 минуты. Для первого подключения передайте карточку сервера.",
+                            "The code lasts 3 minutes. Share the server card for the first connection.");
+                        break;
+                    case "trust_required":
+                        if (AskForServerCard() is { } card) SendLan(process, new { command = "trust", card });
+                        else { StopLan(); lanStatus.Text = T("Подключение отменено.", "Connection canceled."); }
                         break;
                     case "confirm_guest":
                         var accepted = MessageBox.Show(this, T("Разрешить подключение гостя с кодом приглашения?",
@@ -198,6 +227,13 @@ internal sealed partial class LauncherForm
                         break;
                     case "rejected":
                     case "expired":
+                    case "attempts_exhausted":
+                        lanStatus.Text = T("Код аннулирован. Создайте новый LAN-сеанс.", "Code expired or locked. Start a new LAN session.");
+                        break;
+                    case "error" when value.GetProperty("reason").GetString() == "certificate_mismatch":
+                        lanStatus.Text = T("Сертификат изменился. Получите карточку у хоста и подтвердите сервер заново.",
+                            "Certificate changed. Get the server card from the host and verify again.");
+                        break;
                     case "error":
                     case "disconnected":
                         lanStatus.Text = T("LAN-сеанс завершён или не подтверждён.", "LAN session ended or was not confirmed.");
@@ -210,6 +246,31 @@ internal sealed partial class LauncherForm
             if (process == lanProcess) lanStatus.Text = T("Связь с LAN-службой потеряна.", "Lost contact with the LAN service.");
         }
         finally { if (process == lanProcess) StopLan(); }
+    }
+
+    private string? AskForServerCard()
+    {
+        using var dialog = new Form { Text = T("Подтверждение сервера", "Verify server"),
+            ClientSize = new(470, 160), StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new(12) };
+        dialog.Controls.Add(panel);
+        panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new(430, 0), Text = T(
+            "Вставьте карточку, полученную от хоста через доверенный канал.", "Paste the server card shared by the host through a trusted channel.") });
+        var field = new TextBox { Width = 430, MaxLength = 100 };
+        var confirm = new Button { AutoSize = true, Text = T("Сверить и подключиться", "Verify and connect"), DialogResult = DialogResult.OK };
+        var cancel = new Button { AutoSize = true, Text = T("Отмена", "Cancel"), DialogResult = DialogResult.Cancel };
+        confirm.Enabled = false;
+        field.TextChanged += (_, _) => confirm.Enabled = field.Text.Trim().Length > 0;
+        panel.Controls.AddRange([field, confirm, cancel]);
+        dialog.AcceptButton = confirm;
+        dialog.CancelButton = cancel;
+        return dialog.ShowDialog(this) == DialogResult.OK ? field.Text.Trim() : null;
+    }
+
+    private void CopyLanTrust(object? sender, EventArgs args)
+    {
+        if (lanServerCard is { } card) Clipboard.SetText(card);
     }
 
     private void CopyLanCode(object? sender, EventArgs args)
@@ -229,6 +290,9 @@ internal sealed partial class LauncherForm
         lanConnection = null;
         lanInvitation = null;
         enteredLanAddress = null;
+        lanServerCard = null;
+        lanTrust.Click -= CopyLanTrust;
+        lanTrust.Visible = false;
         lanAddress.Click -= CopyLanAddress;
         lanAddress.Visible = false;
         lanCode.Click -= CopyLanCode;

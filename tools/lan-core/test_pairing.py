@@ -13,7 +13,7 @@ from websockets.legacy.server import serve
 
 from gateway import server_context
 from launcher_service import local_bridge
-from pairing import HostPairing, new_certificate, pair_guest
+from pairing import HostPairing, PAIRING_ATTEMPTS, new_certificate, pair_guest, pair_guest_code
 from wire import load_wire
 
 HOST, GUEST = "1000000000101", "1000000000102"
@@ -82,6 +82,23 @@ async def test(source, folder):
         await refused(guest, ConnectionClosed)
         assert denied.gateway is None and not (folder / "denied.db").exists()
         await denied.close()
+
+
+    for limited in (False, True):
+        host = HostPairing(folder / "short.db", wire, HOST, fingerprint, code="a5k8r2")
+        async with serve(host.handler, "127.0.0.1", 0, ssl=tls, close_timeout=1) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            await refused(pair_guest_code("127.0.0.1", port, "a5k8r2", "0" * 64, GUEST), ValueError)
+            assert host.attempts == PAIRING_ATTEMPTS and host.pending is None
+            if limited:
+                for _ in range(PAIRING_ATTEMPTS):
+                    await refused(pair_guest_code("127.0.0.1", port, "aaaaaa", fingerprint, GUEST), ConnectionClosed)
+                assert not host.attempts and host.invitation is None
+            else:
+                host.expires = 0
+            await refused(pair_guest_code("127.0.0.1", port, "a5k8r2", fingerprint, GUEST), ConnectionClosed)
+            assert host.gateway is None
+            await host.close()
 
 
 if __name__ == "__main__":

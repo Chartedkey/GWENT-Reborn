@@ -1,7 +1,7 @@
-name: Windows LAN launcher candidate
+name: Windows LAN connection UX
 on:
   push:
-    branches: [exp/lan-host-join-b2]
+    branches: [exp/lan-ux-b21]
     paths: ['windows/**', 'tools/lan-core/**', '.github/workflows/reborn-windows-storage-b2.yml']
   workflow_dispatch:
 permissions:
@@ -41,18 +41,27 @@ jobs:
           $destination = Join-Path $env:RUNNER_TEMP 'accepted-17-Unpacked'
           Expand-Archive -LiteralPath $package -DestinationPath $destination
           $root = Join-Path $destination 'GWENT Reborn'
-          $prior = Join-Path $root 'Core/Windows/0.3.3-test.17'
-          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-17.json'
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.17/REBORN-STORAGE-UPDATE.json" -o $publicManifest
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $publicManifest).Hash -ne '9cc95165519c4a599cb32f8179cce38cb7d964d949fe8f4cc58913127aa7e6b3') {
-            throw 'Published test.17 manifest SHA-256 mismatch.'
+          $prior = Join-Path $root 'Core/Windows/0.3.3-test.18'
+          $release = "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.18"
+          $coreZip = Join-Path $env:RUNNER_TEMP 'published-18.zip'
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "$release/GWENT-Reborn-Storage-Windows-x64.zip" -o $coreZip
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $coreZip).Hash -ne 'ddab53d946c1a98090f6dc99805d7d71af86789c3d9df9077520390bbe5046d0') {
+            throw 'Published test.18 package SHA-256 mismatch.'
+          }
+          Expand-Archive -LiteralPath $coreZip -DestinationPath $prior
+          $digest = (Get-FileHash (Join-Path $prior 'SHA256SUMS')).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $root 'Core/active-version'), "0.3.3-test.18`n$digest`n")
+          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-18.json'
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "$release/REBORN-STORAGE-UPDATE.json" -o $publicManifest
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $publicManifest).Hash -ne 'f8b3f240a9916e4a07d1d9d1b1fef2bce115c62941dd8d8c048ba1bc62700d1c') {
+            throw 'Published test.18 manifest SHA-256 mismatch.'
           }
           $public = Get-Content -LiteralPath $publicManifest -Raw | ConvertFrom-Json
           if ((Get-Content -LiteralPath (Join-Path $prior 'SHA256SUMS') -Raw) -cne $public.sums) {
-            throw 'Test.17 installer package differs from the published manifest.'
+            throw 'Test.18 package differs from the published manifest.'
           }
           "REBORN_OLD_ROOT=$root" >> $env:GITHUB_ENV
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.18' -Destination artifacts -ReuseRuntimeFrom $prior
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.19' -Destination artifacts -ReuseRuntimeFrom $prior
           if ($LASTEXITCODE -ne 0) { throw 'LAN candidate build failed.' }
       - name: Verify portable storage and the packaged LAN service
         run: |
@@ -65,11 +74,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'HTTPS profile registration regression failed.' }
           dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Casual adapter verification failed.' }
-      - name: Verify test.17 update, preserved preparation and rollback
+      - name: Verify test.18 update, preserved preparation and rollback
         run: dotnet run --project Tests/Tests.csproj -c Release -- --lan-b2-update "$env:REBORN_OLD_ROOT" "artifacts/update"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Windows-LAN-candidate-test.18
+          name: GWENT-Reborn-Windows-LAN-candidate-test.19
           if-no-files-found: error
           path: |
             windows/artifacts/update/*

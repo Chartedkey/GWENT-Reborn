@@ -3,9 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
-if (args is ["--lan-b2-update", var installedTest17, var lanCandidate])
+if (args is ["--lan-b2-update", var installedTest18, var lanCandidate])
 {
-    await MelonIntegrityTests.VerifyUpdate(installedTest17, lanCandidate, "0.3.3-test.17", "0.3.3-test.18", runtimeChanges: true);
+    await MelonIntegrityTests.VerifyUpdate(installedTest18, lanCandidate, "0.3.3-test.18", "0.3.3-test.19");
     return;
 }
 

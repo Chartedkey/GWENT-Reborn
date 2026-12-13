@@ -20,7 +20,10 @@ from websockets.legacy.server import serve
 from bridge import Bridge, http_adapter
 from gateway import bind_address, server_context
 from legacy import Legacy
-from pairing import HostPairing, PORT, new_certificate, pair_guest, player_id
+from pairing import (
+    CertificateMismatch, FORMAT, HostPairing, PORT, card_pin, identity_path, new_certificate,
+    pair_guest, pair_guest_code, pairing_code, player_id, remember_pin, saved_pin, server_card,
+)
 from wire import MAX_FRAME, load_wire
 
 
@@ -69,14 +72,19 @@ async def bridge_status(bridge, environment, commands, get_peer_interval=2):
 
 async def host(args, data, commands, scratch):
     address = bind_address(data["address"])
-    fingerprint = await asyncio.to_thread(new_certificate, args.source / "scripts/selfsigned.py", scratch, address)
+    code = pairing_code(data["code"]) if data.get("code") else None
+    directory = identity_path(args.state, "Hosts", address) if args.state else scratch
+    fingerprint = await asyncio.to_thread(new_certificate, args.source / "scripts/selfsigned.py", directory,
+                                          address, persistent=args.state is not None)
+    certificate = directory / "fake.crt"
     enrollment = HostPairing(args.database, load_wire(args.source / "server/deploy/relay.py"),
-                             data["player"], fingerprint)
-    context = server_context(scratch / "fake.crt", scratch / "fake.key")
+                             data["player"], fingerprint, code=code)
+    context = server_context(certificate, directory / "fake.key")
     try:
         async with serve(enrollment.handler, address, PORT, ssl=context, max_size=MAX_FRAME,
                          max_queue=8, ping_interval=10, ping_timeout=10, close_timeout=1, compression=None):
-            emit("invitation", address=address, invitation=enrollment.invitation)
+            emit("invitation", address=address, invitation=enrollment.invitation, code=enrollment.code,
+                 card=server_card(address, fingerprint))
             pending = None
             while enrollment.gateway is None:
                 if enrollment.pending and enrollment.pending[0] != pending:
@@ -85,6 +93,9 @@ async def host(args, data, commands, scratch):
                 try:
                     choice = await asyncio.wait_for(commands.get(), .25)
                 except asyncio.TimeoutError:
+                    if enrollment.attempts == 0:
+                        emit("attempts_exhausted")
+                        return
                     if time.monotonic() >= enrollment.expires:
                         emit("expired")
                         return
@@ -96,15 +107,30 @@ async def host(args, data, commands, scratch):
                     if not choice["accept"]:
                         emit("rejected")
                         return
-            async with local_bridge(address, PORT, enrollment.host_token, scratch / "fake.crt", data["player"]) as local:
+            async with local_bridge(address, PORT, enrollment.host_token, certificate, data["player"]) as local:
                 await bridge_status(*local, commands)
     finally:
         await enrollment.close()
 
 
-async def guest(data, commands, scratch):
+async def guest(args, data, commands, scratch):
     address = bind_address(data["address"])
-    enrollment = asyncio.create_task(pair_guest(address, PORT, data["invitation"], data["player"]))
+    invitation = data["invitation"].strip()
+    long_invitation = FORMAT.fullmatch(invitation)
+    if long_invitation:
+        fingerprint = long_invitation[1]
+        pairing = pair_guest(address, PORT, invitation, data["player"])
+    else:
+        code = pairing_code(invitation)
+        fingerprint = saved_pin(args.state, address) if args.state else None
+        if data.get("replace_trust") or not fingerprint:
+            emit("trust_required")
+            choice = await asyncio.wait_for(commands.get(), 180)
+            if choice is None or choice.get("command") != "trust":
+                return
+            fingerprint = card_pin(choice.get("card"), address)
+        pairing = pair_guest_code(address, PORT, code, fingerprint, data["player"])
+    enrollment = asyncio.create_task(pairing)
     command = asyncio.create_task(commands.get())
     try:
         await asyncio.wait((enrollment, command), return_when=asyncio.FIRST_COMPLETED)
@@ -118,6 +144,8 @@ async def guest(data, commands, scratch):
     file = scratch / "server.crt"
     file.write_text(certificate, encoding="ascii")
     async with local_bridge(address, PORT, token, file, data["player"]) as local:
+        if args.state:
+            remember_pin(args.state, address, fingerprint)
         await bridge_status(*local, commands)
 
 
@@ -154,13 +182,15 @@ async def run(args):
             if data.get("command") == "host":
                 await host(args, data, inbox, scratch)
             elif data.get("command") == "join":
-                await guest(data, inbox, scratch)
+                await guest(args, data, inbox, scratch)
             else:
                 raise ValueError("Invalid launcher request.")
     except (OSError, ValueError, TimeoutError, WebSocketException, KeyError) as error:
         # Never output arguments from transport/OS failures, which could contain
         # certificate material or protected local endpoint paths.
-        if isinstance(error, ConnectionClosed):
+        if isinstance(error, CertificateMismatch):
+            emit("error", reason="certificate_mismatch")
+        elif isinstance(error, ConnectionClosed):
             emit("error", reason="pairing_refused")
         else:
             emit("error", reason=type(error).__name__)
@@ -171,4 +201,5 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, required=True, help="Verified Gwent AI distribution")
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--state", type=Path)
     asyncio.run(run(parser.parse_args()))

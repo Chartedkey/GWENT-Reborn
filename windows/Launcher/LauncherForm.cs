@@ -154,7 +154,7 @@ internal sealed partial class LauncherForm : Form
             using (var lanLauncher = new LauncherForm(storage, storageB2: true))
             {
                 lanLauncher.Build();
-                if (lanLauncher.lanAddress.IsDisposed || lanLauncher.lanCode.IsDisposed || lanLauncher.lanStatus.IsDisposed)
+                if (lanLauncher.lanAddress.IsDisposed || lanLauncher.lanCode.IsDisposed || lanLauncher.lanStatus.IsDisposed || lanLauncher.lanTrust.IsDisposed)
                     throw new InvalidDataException("Changing launcher language disposed the LAN controls.");
             }
 
@@ -176,7 +176,7 @@ internal sealed partial class LauncherForm : Form
         foreach (var control in previous)
             if (control != status && control != preparation && control != aiSettings &&
                 control != deck && control != language && control != windowed &&
-                control != lanAddress && control != lanCode && control != lanStatus)
+                control != lanAddress && control != lanCode && control != lanStatus && control != lanTrust)
                 control.Dispose();
 
         table.Controls.Add(new Label { Text = "GWENT: Reborn", AutoSize = true,
@@ -254,6 +254,7 @@ internal sealed partial class LauncherForm : Form
             AddButton("Режим игры…", "Play mode…", ChooseLanMode);
             table.Controls.Add(lanAddress);
             table.Controls.Add(lanCode);
+            table.Controls.Add(lanTrust);
             table.Controls.Add(lanStatus);
         }
         if (storageB2)
