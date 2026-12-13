@@ -37,9 +37,9 @@ jobs:
             cp "$BASE_RESOURCES/mac/session-assets/$file" "$assets/"
           done
           python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lan_sha256"])'             "$BASE_RESOURCES/mac/session-assets/manifest.json" > "$assets/RebornLan.sha256"
-          shared=cf44bdc06bc2f45870c31357ac5ef0f8d0530f09
+          shared=a7a28edfb88b132810ff505d860a56d0d034a3c6
           git fetch --depth=1 origin "$shared"
-          for file in launcher_service.py pairing.py; do
+          for file in bridge.py launcher_service.py pairing.py; do
             git show "$shared:tools/lan-core/$file" > "$assets/lan/$file"
           done
           git show "$shared:tools/lan-core/test_launcher_service.py" > "$RUNNER_TEMP/test_launcher_service.py"
