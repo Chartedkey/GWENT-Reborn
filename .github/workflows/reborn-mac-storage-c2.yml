@@ -40,7 +40,7 @@ jobs:
             cp "$BASE_RESOURCES/mac/session-assets/$file" "$assets/"
           done
           python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lan_sha256"])'             "$BASE_RESOURCES/mac/session-assets/manifest.json" > "$assets/RebornLan.sha256"
-          shared=2b794e62e8e808706053eef17d02c3aead28bb5c
+          shared=1858e2e1dac22ef740da9ba86795848358b89b6d
           git fetch --depth=1 origin "$shared"
           patch="$RUNNER_TEMP/casual-patch"
           mkdir "$patch"
