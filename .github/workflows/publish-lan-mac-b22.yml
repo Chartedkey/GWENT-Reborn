@@ -1,0 +1,182 @@
+name: Publish and verify the macOS LAN connection fix
+on:
+  push:
+    branches: [ops/publish-lan-mac-b22]
+    paths: ['.github/workflows/publish-lan-mac-b22.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: reborn-lan-mac-b22-publication
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: mac-v0.1.8-test.14
+  SHA: d346c427cf5228af40d3ce95d4f34a3041684bb0
+  RUN: '49129411159'
+jobs:
+  publish:
+    if: github.repository == 'Chartedkey/GWENT-Reborn'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Require the successful signed Swift launcher tests
+        run: |
+          set -euo pipefail
+          timeout 900s gh run watch "$RUN" --interval 20 --exit-status
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg sha "$SHA" '
+            .head_sha == $sha and .head_branch == "exp/lan-mac-fix-b22"
+            and .path == ".github/workflows/reborn-mac-storage-c2.yml" and .conclusion == "success"' >/dev/null
+          gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" | jq -e '
+            [.jobs[].steps[] | select(.conclusion == "success").name] |
+            index("Reproduce the pipe stall and exercise both roles in the signed Swift launcher")' >/dev/null
+          record=$(gh api "repos/$GH_REPO/actions/runs/$RUN/artifacts" |
+            jq -ec '[.artifacts[] | select(.name == "GWENT-Reborn-macOS-LAN-candidate-test.14" and (.expired|not))] | select(length == 1) | .[0]')
+          id=$(jq -er '.id' <<< "$record")
+          sum=$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:";"")' <<< "$record")
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$sum" | sha256sum -c
+          unzip -q candidate.zip -d candidate
+          (cd candidate; sha256sum -c SHA256SUMS)
+      - name: Verify the Mac-only payload and unchanged runtime
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/mac-v0.1.8-test.13/GWENT-Reborn-macOS-Storage-update.json" -o base.json
+          printf '%s  base.json\n' 8e3c69041f322f0ed60a085548530044b7f078b6d6d27a75e825ce82d8e7e5f2 | sha256sum -c
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+
+          def digest(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+          folder = Path("candidate")
+          before = json.loads(Path("base.json").read_bytes())
+          after = json.loads((folder / "GWENT-Reborn-macOS-Storage-update.json").read_bytes())
+          assert after["tag"] == os.environ["TAG"]
+          assert after["platform"] == "macos-arm64" and after["layout"] == 1 and after["min_macos"] == "15.0"
+          assert all(after[key] == before[key] for key in ("schema", "client_sha256", "runtime_sha256"))
+          name = "GWENT-Reborn-macOS-Storage-arm64"
+          assets = (folder / (name + ".zip"), folder / (name + "-app.zip"))
+          assert digest(assets[0]) == after["full_sha256"] and digest(assets[1]) == after["component_sha256"]
+          for archive in assets:
+              with ZipFile(archive) as package:
+                  for item in package.namelist():
+                      path = PurePosixPath(item)
+                      assert not path.is_absolute() and ".." not in path.parts and "\\" not in item
+                      assert path.name.lower() not in {"gwent.exe", "unityplayer.dll", "assembly-csharp.dll", "data_definitions"}
+          with ZipFile(assets[0]) as full:
+              with full.open("GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/support/runtime.tar.xz") as stream:
+                  assert hashlib.file_digest(stream, "sha256").hexdigest() == after["runtime_sha256"]
+          assert {p.name for p in folder.iterdir()} == {p.name for p in assets} | {"GWENT-Reborn-macOS-Storage-update.json", "SHA256SUMS"}
+          PY
+      - name: Publish the verified immutable macOS prerelease
+        env:
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          if gh release view "$TAG" --json isDraft >/dev/null 2>&1 || gh api --silent "repos/$GH_REPO/git/ref/tags/$TAG"; then
+            echo "Release or tag already exists: $TAG" >&2
+            exit 1
+          fi
+          gh release create "$TAG" --target "$SHA" --draft --prerelease --latest=false --title "GWENT Reborn $TAG · LAN connection fix" \
+            --notes "Исправлено ожидание LAN на macOS. Карточка хоста и запрос доверия гостя появляются во время работы службы. Доставка штатным автообновлятором. CI https://github.com/$GH_REPO/actions/runs/$RUN"
+          id=$(gh release view "$TAG" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+          gh release upload "$TAG" candidate/*
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$TAG" --arg sha "$SHA" '
+            .draft and .prerelease and .tag_name == $tag and .target_commitish == $sha' >/dev/null
+          gh api "repos/$GH_REPO/releases/$id/assets" > uploaded.json
+          test "$(jq length uploaded.json)" = 4
+          for file in candidate/*; do
+            checksum="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            jq -e --arg name "${file##*/}" --arg sum "$checksum" '
+              any(.[]; .name == $name and .state == "uploaded" and .digest == $sum)' uploaded.json >/dev/null
+          done
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -e --arg tag "$TAG" '
+            .immutable and (.draft|not) and .prerelease and .tag_name == $tag' >/dev/null
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SHA"
+  macos-delivery:
+    needs: publish
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Test the macOS test.13 updater against the published macOS package
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/mac-v0.1.8-test.13/GWENT-Reborn-macOS-Storage-arm64.zip" -o accepted.zip
+          printf '%s  accepted.zip\n' e4d5e1b3e6e86a8c33bef1321cfcbb91eb8dc1de6f4c60c06b4911ba8359fb92 | shasum -a 256 -c
+          ditto -x -k accepted.zip .
+          root="$PWD/GWENT Reborn"
+          app="$root/GWENT Reborn.app"
+          resources="$app/Contents/Resources"
+          codesign --verify --deep --strict "$app"
+          py="$resources/python/bin/python3"
+          "$py" -E -s -B "$resources/mac/prototype.py" --portable --root "$root" init
+          for folder in Game Original Dependencies Profiles Settings Runtime; do
+            printf '%s\n' "$folder" > "$root/$folder/lan-preservation.txt"
+          done
+          mkdir -p "$root/Settings/LAN/Trusted"
+          printf '%s\n' trusted > "$root/Settings/LAN/Trusted/host.fixture"
+          for renderer in DXVK DXMT; do
+            mkdir -p "$root/Runtime/macOS/Prefixes/$renderer"
+            printf '%s\n' "$renderer" > "$root/Runtime/macOS/Prefixes/$renderer/user.reg"
+          done
+          tag() { /usr/libexec/PlistBuddy -c 'Print :RebornReleaseTag' "$app/Contents/Info.plist"; }
+          cat > api-probe.py <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          from urllib.error import HTTPError
+
+          script = Path(sys.argv.pop(1))
+          sys.path.insert(0, str(script.parent))
+          import portable_updates
+          import updates
+          public_api = updates.api
+
+          def hosted_api(suffix):
+              try:
+                  return public_api(suffix)
+              except HTTPError as error:
+                  if error.code != 403 or error.headers.get("X-RateLimit-Remaining") != "0":
+                      raise
+                  return json.loads(subprocess.check_output(["gh", "api", "repos/Chartedkey/GWENT-Reborn" + suffix]))
+
+          updates.api = hosted_api
+          portable_updates.main()
+          PY
+          update() {
+            "$py" -E -s -B "$PWD/api-probe.py" "$resources/mac/app/portable_updates.py" --root "$root" --tag "$(tag)" "$@"
+          }
+          test "$(tag)" = mac-v0.1.8-test.13
+          update check | grep -Fx 'REBORN_UPDATE='
+          update --test-builds check | grep -Fx "REBORN_UPDATE=$TAG"
+          update --test-builds install "$TAG"
+          test "$(tag)" = "$TAG"
+          codesign --verify --deep --strict "$app"
+          update rollback
+          test "$(tag)" = mac-v0.1.8-test.13
+          codesign --verify --deep --strict "$app"
+          update --test-builds install "$TAG"
+          test "$(tag)" = "$TAG"
+          codesign --verify --deep --strict "$app"
+          for folder in Game Original Dependencies Profiles Settings Runtime; do
+            grep -Fx "$folder" "$root/$folder/lan-preservation.txt"
+          done
+          for renderer in DXVK DXMT; do
+            grep -Fx "$renderer" "$root/Runtime/macOS/Prefixes/$renderer/user.reg"
+          done
+          grep -Fx trusted "$root/Settings/LAN/Trusted/host.fixture"
+          test "$(find "$root/Updates/Packages" -name '*arm64-app.zip' | wc -l | tr -d ' ')" = 1
+          test "$(find "$root/Updates/Packages" -name '*Storage-arm64.zip' | wc -l | tr -d ' ')" = 0
+          echo 'PASS: public component update, rollback, signature and fixture preservation.'
