@@ -2,6 +2,7 @@
 import asyncio
 import json
 from pathlib import Path
+import signal
 import socket
 import sys
 import tempfile
@@ -33,8 +34,12 @@ def status(local):
 
 
 async def test(service, source, folder):
-    args = [sys.executable, "-E", "-s", "-B", str(service), "--source", str(source),
-            "--cache", str(folder)]
+    args = [sys.executable, "-E", "-s", "-B"]
+    if sys.platform == "darwin":
+        args += ["-c", "import faulthandler,runpy,signal,sys;"
+                         "faulthandler.register(signal.SIGUSR1);"
+                         "sys.argv.pop(0);runpy.run_path(sys.argv[0],run_name='__main__')"]
+    args += [str(service), "--source", str(source), "--cache", str(folder)]
     for saved in (False, True):
         print(f"Testing {'returning' if saved else 'first-time'} guest", flush=True)
         processes = []
@@ -43,7 +48,7 @@ async def test(service, source, folder):
                 processes.append(await asyncio.create_subprocess_exec(
                     *args, "--state", str(folder / side / "LAN"),
                     "--database", str(folder / (side + ".sqlite3")), stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL))
+                    stdout=asyncio.subprocess.PIPE, stderr=None if sys.platform == "darwin" else asyncio.subprocess.DEVNULL))
             host, guest = processes
             ids = ("1000000000101", "1000000000102")
             await send(host, command="host", address="127.0.0.1", player=ids[0], code="d6k9xq")
@@ -64,6 +69,13 @@ async def test(service, source, folder):
                 state = await asyncio.to_thread(status, local)
                 assert state["peer"] == peer and state["peer_state"] == "offline" and state["room"] is None
             assert host_local["port"] != guest_local["port"]
+        except TimeoutError:
+            if sys.platform == "darwin":
+                for process in processes:
+                    if process.returncode is None:
+                        process.send_signal(signal.SIGUSR1)
+                await asyncio.sleep(.2)
+            raise
         finally:
             had_failure = sys.exc_info()[0] is not None
             for process in processes:
