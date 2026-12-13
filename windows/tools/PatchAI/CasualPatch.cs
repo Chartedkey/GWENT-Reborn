@@ -54,6 +54,24 @@ internal static class CasualPatch
 
     // Only the reflection hooks are transplanted. Rebind the template's BCL
     // references to the original mod's CLR 2.0 assemblies.
+    internal static void ReplaceUi(ModuleDefinition module)
+    {
+        var existing = module.GetType("GwentAI.Practice.LocalCasual")
+            ?? throw new InvalidDataException("Local Casual hooks are absent from this release.");
+        var replacement = AddHooks(module);
+        // Keep the existing game-side entry points pointed at the UI hooks.
+        // The rest of GwentAI, including its stock Practice and search code,
+        // stays attached to the original release assembly.
+        foreach (var method in module.Types.Where(type => type != existing).SelectMany(type => type.Methods))
+        {
+            if (!method.HasBody) continue;
+            foreach (var instruction in method.Body.Instructions)
+                if (instruction.Operand is MethodReference called && called.DeclaringType == existing)
+                    instruction.Operand = replacement.Methods.Single(item => item.FullName == called.FullName);
+        }
+        module.Types.Remove(existing);
+    }
+
     private static TypeDefinition AddHooks(ModuleDefinition module)
     {
         using var template = ModuleDefinition.ReadModule(typeof(CasualPatch).Assembly.Location);

@@ -79,7 +79,7 @@ internal static class ClockPatch
     // Cecil re-encodes metadata constants when it writes. These three external
     // enums are all Int32 in the pinned mod's constant table. Resolve just their
     // storage type in memory so CI can patch the mod without the client.
-    private sealed class EnumConstantResolver : DefaultAssemblyResolver
+    internal sealed class EnumConstantResolver : DefaultAssemblyResolver
     {
         internal EnumConstantResolver()
         {

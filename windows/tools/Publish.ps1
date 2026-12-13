@@ -1,4 +1,4 @@
-param([string]$Destination = (Join-Path $PSScriptRoot '../artifacts'), [switch]$StorageB1, [switch]$StorageB2, [string]$Version, [string]$ReuseRuntimeFrom)
+param([string]$Destination = (Join-Path $PSScriptRoot '../artifacts'), [switch]$StorageB1, [switch]$StorageB2, [string]$Version, [string]$ReuseRuntimeFrom, [switch]$RefreshCasualUi)
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 $cache = Join-Path ([System.IO.Path]::GetTempPath()) ('reborn-' + [guid]::NewGuid())
@@ -44,6 +44,20 @@ try {
     dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- $dist 054c8bfd66f2cfae2be486c8add319226aa485e3c93332474e114fe070594a26
     if ($LASTEXITCODE -ne 0) { throw 'Gwent AI definition and search-budget patch failed.' }
     ./tools/BuildSessionNet.ps1 $bundle
+  }
+  if ($RefreshCasualUi) {
+    if (!$ReuseRuntimeFrom) { throw 'Casual UI refresh requires a verified release runtime.' }
+    $dist = Join-Path $bundle 'runtime/ai/dist'
+    $cecilZip = Join-Path $bundle 'runtime/ai/.local/downloads/nuget/mono.cecil.0.11.6.nupkg'
+    if ((Get-FileHash -LiteralPath $cecilZip).Hash -ne 'd2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5') {
+      throw 'Mono.Cecil SHA-256 mismatch.'
+    }
+    $cecilDir = Join-Path $cache 'ai-cecil'
+    [IO.Compression.ZipFile]::ExtractToDirectory($cecilZip, $cecilDir)
+    $accepted = (Get-FileHash -LiteralPath (Join-Path $dist 'GwentAI.dll')).Hash.ToLowerInvariant()
+    $copies = @('GwentAI.dll', 'host/GwentAI.dll', 'host-core/GwentAI.dll') | ForEach-Object { Join-Path $dist $_ }
+    dotnet run --project tools/PatchAI/PatchAI.csproj -c Release "-p:CecilPath=$cecilDir/lib/netstandard2.0/Mono.Cecil.dll" -- --casual-ui $accepted @copies
+    if ($LASTEXITCODE -ne 0) { throw 'Could not refresh the released Casual UI hooks.' }
   }
   $sessionScript = Join-Path $bundle 'runtime/ai/scripts/windows_session.py'
   if (!(Select-String -Quiet -SimpleMatch 'with_name("profile_registration.py")' -LiteralPath $sessionScript)) {

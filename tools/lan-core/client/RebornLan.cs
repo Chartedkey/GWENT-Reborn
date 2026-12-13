@@ -50,6 +50,7 @@ namespace RebornLan
                 if (mask == null) throw new MissingFieldException("RestorationMod authority mask");
                 endpoint = "http://127.0.0.1:" + port + "/" + token + "/control";
                 Patch(harmony, typeof(PlayWithFriendController), "HandleGameInvitationReceived", "Incoming", null);
+                Patch(harmony, typeof(AppMainMenuMultiplayerState), "OnInvitePanePressed", "FriendTile", null);
                 Patch(harmony, typeof(AppPWFJoinLobbyState), "OnEnterState", "Entering", null);
                 Patch(harmony, typeof(GwentApp), "ReturnToMenu", null, "ResetAuthority");
                 Patch(harmony, typeof(AppPWFJoinLobbyState), "HandleLobbyNotFound", null, "ResetAuthority");
@@ -128,21 +129,21 @@ namespace RebornLan
         {
             var current = status;
             return installed && available && AtMenu() && current != null &&
-                (string)current["peer_state"] == "menu" && current["room"].Type == JTokenType.Null;
+                (string)current["peer_state"] == "menu" && current["room"] != null && current["room"].Type == JTokenType.Null;
         }
 
-        public static string InviteStatus()
+        private static bool FriendTile()
         {
-            var current = status;
-            if (!installed || !available || current == null) return "LAN unavailable";
-            return (string)current["peer_state"] == "busy" ? "Friend is busy" :
-                (string)current["peer_state"] == "offline" ? "Friend is offline" : "Play with Friend";
+            Invite();
+            return false;
         }
 
         public static void Invite()
         {
-            if (!CanInvite()) return;
-            ulong peer = ulong.Parse((string)status["peer"]);
+            var current = status;
+            ulong peer;
+            if (current == null || !CanInvite() || !ulong.TryParse((string)current["peer"], out peer))
+                return;
             var manager = ASingleton<FriendMatchManager>.Instance;
             if (manager == null || !manager.IsInitialzied) return;
             manager.FriendToInvite = peer;

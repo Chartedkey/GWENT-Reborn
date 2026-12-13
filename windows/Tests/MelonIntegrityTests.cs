@@ -101,7 +101,8 @@ internal static class MelonIntegrityTests
     }
 
     internal static async Task VerifyUpdate(string root, string update,
-        string installedVersion = "0.3.3-test.4", string candidateVersion = "0.3.3-test.5", bool runtimeChanges = false, bool aiChanges = true)
+        string installedVersion = "0.3.3-test.4", string candidateVersion = "0.3.3-test.5", bool runtimeChanges = false, bool aiChanges = true,
+        bool runtimeComponentChanges = true)
     {
         var storage = new PortableStorage(root);
         var versions = new PortableVersions(storage);
@@ -134,10 +135,12 @@ internal static class MelonIntegrityTests
         var manifest = Path.Combine(update, "REBORN-STORAGE-UPDATE.json");
         var delta = storage.PathFor("Updates/Packages/test-delta");
         Directory.CreateDirectory(delta);
-        string[] changedPackages = runtimeChanges
-            ? aiChanges ? ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip", "component-runtime.zip", "component-ai-engine.zip"]
-                        : ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip", "component-runtime.zip"]
-            : ["REBORN-STORAGE-UPDATE.json", "component-launcher.zip"];
+        var changedPackages = new List<string> { "REBORN-STORAGE-UPDATE.json", "component-launcher.zip" };
+        if (runtimeChanges)
+        {
+            if (runtimeComponentChanges) changedPackages.Add("component-runtime.zip");
+            if (aiChanges) changedPackages.Add("component-ai-engine.zip");
+        }
         foreach (var name in changedPackages)
             File.Copy(Path.Combine(update, name), Path.Combine(delta, name));
         await versions.InstallLocalAsync(Path.Combine(delta, Path.GetFileName(manifest)), UnityPatch.Digest(manifest),

@@ -3,6 +3,9 @@ using CrimsonUI;
 using GwentUnity;
 using HarmonyLib;
 
+AppDomain.CurrentDomain.AssemblyResolve += (_, request) =>
+    new AssemblyName(request.Name).Name is "UnityEngine.UI" or "UnityEngine.CoreModule"
+        ? typeof(PopupControl).Assembly : null;
 var mod = Assembly.LoadFrom(Path.GetFullPath(args.Single()));
 var hooks = mod.GetType("GwentAI.Practice.LocalCasual", throwOnError: true);
 var match = mod.GetType("GwentAI.Practice.CasualMatch", throwOnError: true);
@@ -14,20 +17,24 @@ Invoke("Install", harmony, (Action<string>)log.Add);
 Require(harmony.Hooks.Count == 0, "opt-out leaves the client alone");
 Environment.SetEnvironmentVariable("GWENT_AI_CASUAL", "1");
 Invoke("Install", harmony, (Action<string>)log.Add);
-Require(harmony.Hooks.Count == 9 && log.Count == 0, "native hooks resolve on install");
+Require(harmony.Hooks.Count == 11 && log.Count == 0, "native hooks resolve on install");
 
 var menu = new AppMainMenuMultiplayerState();
 var panel = GwentUIManager.Instance.PopupManager;
 Require(!menu.Open() && panel.Errors == 1, "failed AI initialization blocks Casual");
 ready.SetValue(null, true);
-Require(!menu.Open() && panel.Control.CurrentPopupData.title == "Choose Opponent", "open mode choice");
-Require(panel.Control.Pair(PopupData.EResult.Accept).Text == "Play vs AI", "native accept button");
+Require(!menu.Open() && panel.Control.CurrentPopupData?.title == "Choose Opponent", "open mode choice: " + string.Join(" | ", log));
+Require(panel.Control.Pair(PopupData.EResult.Accept).Text == "PLAY VS AI" &&
+    panel.Control.Pair(PopupData.EResult.Cancel).Text == "CANCEL" &&
+    !panel.Control.StockLayoutRestored && panel.Control.ButtonPanelHeight == 140f,
+    "three native raw-text rows with room to fit");
 var friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
-Require(friend.Text == "Play with Friend" && !friend.Button.Enabled && !friend.Label.Enabled, "friend is disabled");
+Require(friend.Text == "PLAY WITH FRIEND" && !friend.Button.Enabled && !friend.Label.Enabled, "friend is disabled");
 panel.Control.Click(PopupData.EResult.ThirdOption);
 Require(!panel.Control.CurrentPopupData.HasResult && menu.DeckSelections == 0, "friend input cannot dispatch");
 panel.Control.Click(PopupData.EResult.Cancel);
-Require(menu.DeckSelections == 0, "cancel remains in the main menu");
+Require(menu.DeckSelections == 0 && panel.Control.ParentLayer == null && !panel.Control.Hiding &&
+    panel.Control.StockLayoutRestored, "cancel closes the popup and restores the native layout");
 Require(!menu.Open(), "menu can be opened again");
 panel.Control.Click(PopupData.EResult.Accept);
 Require(menu.DeckSelections == 1, "play dispatches through the original deck picker exactly once");
@@ -80,7 +87,7 @@ RebornLan.Client.Confirmed = true;
 RebornLan.Client.Busy = true;
 menu.Open();
 friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
-Require(!friend.Button.Enabled && !friend.Label.Enabled && friend.Text == "Friend is busy", "busy guest cannot be invited: " + friend.Text + " " + string.Join(" | ", log));
+Require(!friend.Button.Enabled && !friend.Label.Enabled && friend.Text == "PLAY WITH FRIEND", "busy guest cannot be invited: " + friend.Text + " " + string.Join(" | ", log));
 panel.Control.Click(PopupData.EResult.ThirdOption);
 Require(RebornLan.Client.Invites == 0, "busy guest dispatch blocked");
 panel.Control.Click(PopupData.EResult.Cancel);
@@ -88,8 +95,10 @@ RebornLan.Client.Busy = false;
 menu.Open();
 friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
 Require(friend.Button.Enabled && friend.Label.Enabled, "confirmed session enables friend");
+RebornLan.Client.BeforeInvite = () => Require(panel.Control.ParentLayer == null && !panel.Control.Hiding,
+    "the choice fully releases input before dispatching an invitation");
 panel.Control.Click(PopupData.EResult.ThirdOption);
-Require(RebornLan.Client.Invites == 1 && menu.DeckSelections == 2, "friend uses separate invitation path");
+Require(RebornLan.Client.Invites == 1 && menu.DeckSelections == 2, "friend uses the original adapter invitation path");
 menu.Open();
 panel.Control.Click(PopupData.EResult.Accept);
 Require(menu.DeckSelections == 3, "confirmed LAN session preserves Play vs AI");

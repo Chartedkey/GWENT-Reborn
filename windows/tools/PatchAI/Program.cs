@@ -3,6 +3,24 @@ using Mono.Cecil.Cil;
 using System.Security.Cryptography;
 using System.Reflection.PortableExecutable;
 
+if (args.Length >= 3 && args[0] == "--casual-ui")
+{
+    var pinned = File.ReadAllBytes(args[2]);
+    if (Convert.ToHexStringLower(SHA256.HashData(pinned)) != args[1] ||
+        args.Skip(3).Any(path => !pinned.AsSpan().SequenceEqual(File.ReadAllBytes(path))))
+        throw new InvalidDataException("The released Casual binaries do not match.");
+    using var resolver = new ClockPatch.EnumConstantResolver();
+    using var prior = AssemblyDefinition.ReadAssembly(new MemoryStream(pinned), new ReaderParameters
+    {
+        InMemory = true, AssemblyResolver = resolver
+    });
+    CasualPatch.ReplaceUi(prior.MainModule);
+    using var output = new MemoryStream();
+    prior.Write(output);
+    foreach (var path in args.Skip(2)) File.WriteAllBytes(path, output.ToArray());
+    return;
+}
+
 if (args is not [var distribution, var expected])
     throw new ArgumentException("Expected Gwent AI distribution folder and original SHA-256.");
 var copies = new[] { "GwentAI.dll", "host/GwentAI.dll", "host-core/GwentAI.dll" };

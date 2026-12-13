@@ -7,12 +7,18 @@ internal static class LocalCasual
 {
     private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic |
         BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+    private const string AiLabel = "PLAY VS AI";
+    private const string FriendLabel = "PLAY WITH FRIEND";
+    private const string CancelLabel = "CANCEL";
     private static MethodInfo s_MenuAction;
     private static FieldInfo s_CasualReady;
     private static Action<string> s_Log;
     private static object s_Menu;
     private static object s_Choice;
     private static bool s_Confirmed;
+    private static bool s_Closing;
+    private static bool s_Configured;
+    private static object s_LayoutPopup;
     private static bool s_Installed;
     private static object s_LayoutOwner;
     private static object s_Vertical;
@@ -43,9 +49,12 @@ internal static class LocalCasual
             Patch(harmony, Method(matchmaking, "CheckForUpdate", 0), "AvailabilityPrefix", null);
             Patch(harmony, Method(setup, "HandleMatchmakingCancelled", 0), "DeckPickerPrefix", null);
             Patch(harmony, Method(setup, "HandlePanelVisibilityChanged", 2), "MatchSetupVisiblePrefix", null);
-            Patch(harmony, Method(popup, "UpdateButtonPanel", 0), null, "ButtonsPostfix");
+            var buttons = assembly.GetType("CrimsonUI.InputButtonContainer", true);
+            Patch(harmony, Method(buttons, "AddPairBinding", 7), "RawLabelPrefix", null);
+            Patch(harmony, Method(popup, "ConfigurePopup", 0), null, "ConfigurePostfix");
+            Patch(harmony, Method(popup, "HandleVisible", 0), null, "VisiblePostfix");
             Patch(harmony, Method(popup, "CleanupBindings", 0), "RestoreLayout", null);
-            Patch(harmony, Method(popup, "HandleDialogResult", 1), "ResultPrefix", "ResultPostfix");
+            Patch(harmony, Method(popup, "HandleDialogResult", 1), "ResultPrefix", null);
             Patch(harmony, Method(client, "OnLeaveState", 1), "LeaveMenuPrefix", null);
             Patch(harmony, s_MenuAction, "MenuPrefix", null);
             s_Installed = true;
@@ -86,9 +95,9 @@ internal static class LocalCasual
             Set(data, "title", "Choose Opponent");
             Set(data, "titleIsLocKey", false);
             Set(data, "messageIsLocKey", false);
-            // Placeholders use real stock keys until the native controls are bound.
-            Set(data, "acceptButtonKeyOverride", "input_accept_simple_popup");
-            Set(data, "thirdOptionButtonKeyOverride", "input_accept_simple_popup");
+            Set(data, "acceptButtonKeyOverride", AiLabel);
+            Set(data, "thirdOptionButtonKeyOverride", FriendLabel);
+            Set(data, "cancelButtonKeyOverride", CancelLabel);
             var results = (System.Collections.IList)Get(data, "ValidResults");
             var resultType = Field(data.GetType(), "PopupResult").FieldType;
             results.Add(Enum.Parse(resultType, "Accept"));
@@ -101,110 +110,132 @@ internal static class LocalCasual
         catch (Exception error)
         {
             s_Log("Reborn Casual: could not show opponent selection: " + error);
-            ClearChoice();
-            ShowError();
+            CloseFailedChoice();
         }
         return false;
     }
 
-    private static void ButtonsPostfix(object __instance)
+    private static void RawLabelPrefix(string __0, ref bool __5)
+    {
+        if (s_Choice != null && (__0 == AiLabel || __0 == FriendLabel || __0 == CancelLabel))
+            __5 = true;
+    }
+
+    private static void ConfigurePostfix(object __instance)
     {
         if (s_Choice == null || !ReferenceEquals(s_Choice, Get(__instance, "CurrentPopupData")))
             return;
-        var bindings = (System.Collections.IDictionary)Get(__instance, "m_Bindings");
-        var resultType = Field(s_Choice.GetType(), "PopupResult").FieldType;
-        var ai = Get(bindings[Enum.Parse(resultType, "Accept")], "Pair");
-        var friend = Get(bindings[Enum.Parse(resultType, "ThirdOption")], "Pair");
-        var cancel = Get(bindings[Enum.Parse(resultType, "Cancel")], "Pair");
-        var lan = LanCall("CanInvite") is bool ready && ready;
-        var label = LanCall("InviteStatus") as string;
-        Call(ai, "SetText", new object[] { "Play vs AI", true });
-        Call(friend, "SetText", new object[] { label ?? "Play with Friend", true });
-        Call(cancel, "SetText", new object[] { "Cancel", true });
-        var button = Get(friend, "Button");
-        if (button != null)
-            Call(button, "SetEnabled", new object[] { lan });
-        var glyph = Get(friend, "Label");
-        if (glyph != null)
-            Call(glyph, "SetEnabled", new object[] { lan });
-        StackButtons(__instance);
+        try
+        {
+            var bindings = (System.Collections.IDictionary)Get(__instance, "m_Bindings");
+            var resultType = Field(s_Choice.GetType(), "PopupResult").FieldType;
+            var friend = Get(bindings[Enum.Parse(resultType, "ThirdOption")], "Pair");
+            var enabled = Equals(LanCall("CanInvite"), true);
+            Call(Get(friend, "Button"), "SetEnabled", new object[] { enabled });
+            Call(Get(friend, "Label"), "SetEnabled", new object[] { enabled });
+            StackButtons(__instance);
+            s_Configured = true;
+        }
+        catch (Exception error)
+        {
+            s_Log("Reborn Casual: opponent popup configuration failed: " + error);
+        }
+    }
+
+    private static void VisiblePostfix(object __instance)
+    {
+        if (!s_Configured && s_Choice != null && ReferenceEquals(s_Choice, Get(__instance, "CurrentPopupData")))
+            CloseFailedChoice();
+    }
+
+    private static void CloseFailedChoice()
+    {
+        try
+        {
+            if (s_Choice != null)
+                CloseChoice(PopupManager(), s_Choice);
+        }
+        catch (Exception error)
+        {
+            s_Log("Reborn Casual: could not close invalid opponent popup: " + error);
+        }
+        finally
+        {
+            ClearChoice();
+        }
+        ShowError();
     }
 
     private static void StackButtons(object popup)
     {
-        var panel = Get(popup, "m_ButtonsPanel");
-        if (panel == null || s_LayoutOwner != null)
+        if (ReferenceEquals(s_LayoutPopup, popup))
             return;
-        try
-        {
-            var horizontalType = Type.GetType("UnityEngine.UI.HorizontalLayoutGroup, UnityEngine.UI", true);
-            var verticalType = Type.GetType("UnityEngine.UI.VerticalLayoutGroup, UnityEngine.UI", true);
-            var owner = GetProperty(panel, "gameObject");
-            var horizontal = owner.GetType().GetMethod("GetComponent", new[] { typeof(Type) })
-                .Invoke(owner, new object[] { horizontalType });
-            if (horizontal == null || !(bool)GetProperty(horizontal, "enabled"))
-                return;
-            var names = new[] { "padding", "childAlignment", "spacing",
-                "childControlWidth", "childControlHeight", "childForceExpandWidth", "childForceExpandHeight" };
-            var values = new object[names.Length];
+        var panel = Get(popup, "m_ButtonsPanel");
+        var horizontalType = Type.GetType("UnityEngine.UI.HorizontalLayoutGroup, UnityEngine.UI", true);
+        var verticalType = Type.GetType("UnityEngine.UI.VerticalLayoutGroup, UnityEngine.UI", true);
+        var owner = GetProperty(panel, "gameObject");
+        var horizontal = GetComponent(owner, horizontalType);
+        var names = new[] { "padding", "childAlignment", "spacing",
+            "childControlWidth", "childControlHeight", "childForceExpandWidth", "childForceExpandHeight", "enabled" };
+        var values = new object[names.Length];
+        if (horizontal != null)
             for (int i = 0; i < names.Length; i++)
                 values[i] = GetProperty(horizontal, names[i]);
 
-            // Unity permits only one LayoutGroup per GameObject. This is the
-            // popup's instantiated container. Preserve its stock properties for
-            // subsequent popups and leave its original children in place.
-            DestroyComponent(horizontal);
-            s_LayoutOwner = owner;
-            s_OriginalLayoutType = horizontalType;
-            s_OriginalLayoutProperties = names;
-            s_OriginalLayoutValues = values;
-            s_Vertical = AddComponent(owner, verticalType);
-            SetProperty(s_Vertical, "padding", values[0]);
-            SetProperty(s_Vertical, "childAlignment", values[1]);
-            SetProperty(s_Vertical, "spacing", 10f);
-            SetProperty(s_Vertical, "childControlWidth", values[3]);
-            SetProperty(s_Vertical, "childControlHeight", values[4]);
-            SetProperty(s_Vertical, "childForceExpandWidth", false);
-            SetProperty(s_Vertical, "childForceExpandHeight", false);
-            Call(panel, "ForceLayoutRebuild", new object[0]);
+        // Keep the stock buttons and their input bindings. Only replace their
+        // container's layout, then restore it before the native popup is reused.
+        var slot = GetProperty(Get(popup, "m_ButtonsPanelParent"), "gameObject");
+        var elementType = Type.GetType("UnityEngine.UI.LayoutElement, UnityEngine.UI", true);
+        var slotSize = GetComponent(slot, elementType);
+        var originalHeight = (float)GetProperty(slotSize, "preferredHeight");
+        var buttonRect = GetProperty(GetProperty(Get(panel, "m_ButtonPrefab"), "transform"), "rect");
+        var rowHeight = (float)GetProperty(buttonRect, "height");
+        if (rowHeight <= 0f)
+            throw new InvalidOperationException("The native popup button has no height.");
 
-            // The outer native popup auto-sizes from the ButtonPanelParent
-            // LayoutElement. A nested layout group alone does not resize it.
-            var slot = GetProperty(Get(popup, "m_ButtonsPanelParent"), "gameObject");
-            var elementType = Type.GetType("UnityEngine.UI.LayoutElement, UnityEngine.UI", true);
-            s_ButtonSlotSize = slot.GetType().GetMethod("GetComponent", new[] { typeof(Type) })
-                .Invoke(slot, new object[] { elementType });
-            s_OriginalSlotHeight = (float)GetProperty(s_ButtonSlotSize, "preferredHeight");
-            var preferred = (float)GetProperty(s_Vertical, "preferredHeight");
-            var buttonRect = GetProperty(GetProperty(Get(panel, "m_ButtonPrefab"), "transform"), "rect");
-            var rowHeight = (float)GetProperty(buttonRect, "height");
-            // Reserve the additional two rows even while the asset loader is
-            // keeping the native buttons hidden from the layout calculation.
-            var threeRows = s_OriginalSlotHeight + 2 * (rowHeight + 10f);
-            SetProperty(s_ButtonSlotSize, "preferredHeight", preferred > threeRows ? preferred : threeRows);
-        }
-        catch (Exception error)
+        s_LayoutPopup = popup;
+        s_LayoutOwner = owner;
+        s_OriginalLayoutProperties = names;
+        s_OriginalLayoutValues = values;
+        s_ButtonSlotSize = slotSize;
+        s_OriginalSlotHeight = originalHeight;
+        if (horizontal != null)
         {
-            RestoreLayout();
-            s_Log("Reborn Casual: stock popup layout retained: " + error);
+            DestroyComponent(horizontal);
+            s_OriginalLayoutType = horizontalType;
         }
+        s_Vertical = AddComponent(owner, verticalType);
+        if (horizontal != null)
+            SetProperty(s_Vertical, "padding", values[0]);
+        var alignment = Property(verticalType, "childAlignment").PropertyType;
+        SetProperty(s_Vertical, "childAlignment", Enum.Parse(alignment, "MiddleCenter"));
+        SetProperty(s_Vertical, "spacing", 10f);
+        SetProperty(s_Vertical, "childControlWidth", false);
+        SetProperty(s_Vertical, "childControlHeight", false);
+        SetProperty(s_Vertical, "childForceExpandWidth", false);
+        SetProperty(s_Vertical, "childForceExpandHeight", false);
+        SetProperty(slotSize, "preferredHeight", Math.Max(originalHeight, 3 * rowHeight + 20f));
+        Call(panel, "SetDirty", new object[0]);
     }
 
-    private static void RestoreLayout()
+    private static object GetComponent(object owner, Type type) =>
+        owner.GetType().GetMethod("GetComponent", new[] { typeof(Type) }).Invoke(owner, new object[] { type });
+
+    private static void RestoreLayout(object __instance)
     {
-        var owner = s_LayoutOwner;
-        if (owner == null)
+        if (!ReferenceEquals(s_LayoutPopup, __instance))
             return;
-        s_LayoutOwner = null;
         try
         {
             if (s_Vertical != null)
                 DestroyComponent(s_Vertical);
-            if (s_ButtonSlotSize != null)
-                SetProperty(s_ButtonSlotSize, "preferredHeight", s_OriginalSlotHeight);
-            var horizontal = AddComponent(owner, s_OriginalLayoutType);
-            for (int i = 0; i < s_OriginalLayoutProperties.Length; i++)
-                SetProperty(horizontal, s_OriginalLayoutProperties[i], s_OriginalLayoutValues[i]);
+            SetProperty(s_ButtonSlotSize, "preferredHeight", s_OriginalSlotHeight);
+            if (s_OriginalLayoutType != null)
+            {
+                var horizontal = AddComponent(s_LayoutOwner, s_OriginalLayoutType);
+                for (int i = 0; i < s_OriginalLayoutProperties.Length; i++)
+                    SetProperty(horizontal, s_OriginalLayoutProperties[i], s_OriginalLayoutValues[i]);
+            }
         }
         catch (Exception error)
         {
@@ -212,6 +243,8 @@ internal static class LocalCasual
         }
         finally
         {
+            s_LayoutPopup = null;
+            s_LayoutOwner = null;
             s_Vertical = null;
             s_OriginalLayoutType = null;
             s_OriginalLayoutProperties = null;
@@ -236,45 +269,57 @@ internal static class LocalCasual
             .Invoke(null, new object[] { component, false });
     }
 
-    private static bool ResultPrefix(object __instance, object __0, out object __state)
+    private static bool ResultPrefix(object __instance, object __0)
     {
-        __state = null;
-        if (s_Choice == null || !ReferenceEquals(s_Choice, Get(__instance, "CurrentPopupData")))
+        var data = s_Choice;
+        if (data == null || !ReferenceEquals(data, Get(__instance, "CurrentPopupData")))
             return true;
-        if (__0.ToString() == "ThirdOption" && !Equals(LanCall("CanInvite"), true))
+        if (s_Closing)
             return false;
-        __state = s_Choice;
-        return true;
-    }
+        var choice = __0.ToString();
+        if (choice == "ThirdOption" && !Equals(LanCall("CanInvite"), true))
+            return false;
 
-    private static void ResultPostfix(object __state)
-    {
-        if (__state == null || !ReferenceEquals(s_Choice, __state) || !(bool)Get(__state, "HasResult"))
-            return;
         var menu = s_Menu;
-        var choice = Get(__state, "PopupResult").ToString();
-        ClearChoice();
-        if (choice == "ThirdOption")
-        {
-            LanCall("Invite");
-            return;
-        }
-        if (choice != "Accept")
-            return;
         try
         {
-            s_Confirmed = true;
-            s_MenuAction.Invoke(menu, null);
+            s_Closing = true;
+            Set(data, "PopupResult", __0);
+            CloseChoice(PopupManager(), data);
+            ClearChoice();
+            if (choice == "ThirdOption")
+                LanCall("Invite");
+            else if (choice == "Accept")
+            {
+                s_Confirmed = true;
+                s_MenuAction.Invoke(menu, null);
+            }
         }
         catch (Exception error)
         {
-            s_Log("Reborn Casual: could not open deck picker: " + error);
+            s_Log("Reborn Casual: opponent selection could not finish: " + error);
+            ClearChoice();
             ShowError();
         }
         finally
         {
             s_Confirmed = false;
+            s_Closing = false;
         }
+        return false;
+    }
+
+    private static void CloseChoice(object manager, object data)
+    {
+        var control = Get(manager, "m_Control");
+        Call(manager, "ClosePopup", new[] { data });
+        // ClosePopup normally only starts a fade. Finish this specific popup
+        // before any action changes state. The client's Hidden handler
+        // unbinds controls and detaches the popup from the input layer.
+        if (ReferenceEquals(data, Get(control, "CurrentPopupData")))
+            Call(control, "Hide", new object[] { true, true });
+        if (Get(control, "CurrentPopupData") != null || GetProperty(control, "ParentLayer") != null)
+            throw new InvalidOperationException("A native popup still owns the input layer.");
     }
 
     private static object LanCall(string name)
@@ -304,13 +349,23 @@ internal static class LocalCasual
     {
         if (!ReferenceEquals(s_Menu, __instance))
             return;
-        var choice = s_Choice;
-        ClearChoice();
-        Call(PopupManager(), "ClosePopup", new[] { choice });
+        try
+        {
+            CloseChoice(PopupManager(), s_Choice);
+        }
+        catch (Exception error)
+        {
+            s_Log("Reborn Casual: closing opponent selection on menu exit failed: " + error);
+        }
+        finally
+        {
+            ClearChoice();
+        }
     }
 
     private static void ClearChoice()
     {
+        s_Configured = false;
         s_Choice = null;
         s_Menu = null;
     }
