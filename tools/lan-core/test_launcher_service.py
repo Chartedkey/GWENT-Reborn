@@ -2,7 +2,6 @@
 import asyncio
 import json
 from pathlib import Path
-import signal
 import socket
 import sys
 import tempfile
@@ -34,18 +33,14 @@ def status(local):
 
 
 async def test(service, source, folder):
-    args = [sys.executable, "-E", "-s", "-B"]
-    if sys.platform == "darwin":
-        args += ["-c", "import faulthandler,runpy,signal,sys;"
-                         "faulthandler.register(signal.SIGUSR1);"
-                         "sys.argv.pop(0);runpy.run_path(sys.argv[0],run_name='__main__')"]
-    args += [str(service), "--source", str(source), "--cache", str(folder)]
+    args = [sys.executable, "-E", "-s", "-B", str(service), "--source", str(source),
+            "--cache", str(folder)]
     processes = []
     try:
         for side in ("host", "guest"):
             processes.append(await asyncio.create_subprocess_exec(
                 *args, "--database", str(folder / (side + ".sqlite3")), stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=None if sys.platform == "darwin" else asyncio.subprocess.DEVNULL))
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL))
         host, guest = processes
         ids = ("1000000000101", "1000000000102")
         await send(host, command="host", address="127.0.0.1", player=ids[0])
