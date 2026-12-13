@@ -36,7 +36,7 @@ jobs:
           for file in RebornWindow.exe GwentAI.dll; do
             cp "$BASE_RESOURCES/mac/session-assets/$file" "$assets/"
           done
-          shared=712b4c23b5cd7312a30c1d3be9680d7c0cf9a447
+          shared=085924bd18025c6df1e56a5ced1c46bbe3cc5421
           git fetch --depth=1 origin "$shared"
           patch="$RUNNER_TEMP/gameplay-probe"
           mkdir "$patch"
