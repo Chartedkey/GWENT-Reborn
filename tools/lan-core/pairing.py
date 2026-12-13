@@ -216,7 +216,9 @@ async def pinned_context(address, port, fingerprint):
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    _, writer = await asyncio.wait_for(asyncio.open_connection(address, port, ssl=context), 5)
+    _, writer = await asyncio.wait_for(asyncio.open_connection(
+        address, port, ssl=context, ssl_handshake_timeout=5, ssl_shutdown_timeout=1
+    ), 5)
     try:
         leaf = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
         if not hmac.compare_digest(sha256(leaf).hexdigest(), fingerprint):

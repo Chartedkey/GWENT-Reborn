@@ -36,6 +36,7 @@ async def test(service, source, folder):
     args = [sys.executable, "-E", "-s", "-B", str(service), "--source", str(source),
             "--cache", str(folder)]
     for saved in (False, True):
+        print(f"Testing {'returning' if saved else 'first-time'} guest", flush=True)
         processes = []
         try:
             for side in ("host", "guest"):
@@ -64,15 +65,21 @@ async def test(service, source, folder):
                 assert state["peer"] == peer and state["peer_state"] == "offline" and state["room"] is None
             assert host_local["port"] != guest_local["port"]
         finally:
+            had_failure = sys.exc_info()[0] is not None
             for process in processes:
                 process.stdin.close()
-            for process in processes:
-                try:
-                    assert await asyncio.wait_for(process.wait(), 10) == 0
-                finally:
+            try:
+                exits = await asyncio.wait_for(asyncio.gather(*(process.wait() for process in processes)), 15)
+            except TimeoutError:
+                for process in processes:
                     if process.returncode is None:
                         process.kill()
-                        await process.wait()
+                await asyncio.gather(*(process.wait() for process in processes))
+                if not had_failure:
+                    raise
+            else:
+                if not had_failure:
+                    assert all(code == 0 for code in exits)
         for port in (17443, host_local["port"], guest_local["port"]):
             with socket.socket() as probe:
                 probe.settimeout(.5)
