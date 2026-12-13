@@ -34,9 +34,13 @@ POLL_TIMEOUT = 7
 
 
 def diagnostic(path, role, stage, category, initiator):
+    append_diagnostic(path, f"{role} {stage} {category} initiator={initiator}")
+
+
+def append_diagnostic(path, message):
     if path is None:
         return
-    line = f"{datetime.now(timezone.utc).isoformat()} {role} {stage} {category} initiator={initiator}\n"
+    line = f"{datetime.now(timezone.utc).isoformat()} {message}\n"
     try:
         # Arguments come only from the verified launcher and fixed classifications below.
         flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
@@ -51,8 +55,9 @@ def diagnostic(path, role, stage, category, initiator):
 
 
 @asynccontextmanager
-async def local_bridge(address, port, token, cert, player, *, local_gateway=False):
-    bridge = Bridge(f"wss://{address}:{port}", token, cert, secrets.token_hex(32), local_gateway=local_gateway)
+async def local_bridge(address, port, token, cert, player, *, local_gateway=False, trace=lambda *_: None):
+    bridge = Bridge(f"wss://{address}:{port}", token, cert, secrets.token_hex(32),
+                    local_gateway=local_gateway, trace=trace)
     async with serve(bridge.handler, "127.0.0.1", 0, max_size=MAX_FRAME, max_queue=8,
                      close_timeout=1, compression=None) as listener:
         game_port = listener.sockets[0].getsockname()[1]
@@ -141,6 +146,18 @@ async def bridge_status(bridge, environment, commands, role, log, get_peer_inter
         await asyncio.gather(stop, return_exceptions=True)
 
 
+def game_trace(path, role):
+    log = path.with_name("lan-game.log") if path else None
+
+    def trace(match, slot, event, detail):
+        # The match is a canonical UUID. Details contain only fixed labels,
+        # numeric header fields and a socket code, never a payload or path.
+        player = f"P{slot}" if slot else "local"
+        append_diagnostic(log, f"match={match} role={role} player={player} stage={event} {detail}".rstrip())
+
+    return trace
+
+
 async def host(args, data, commands, scratch):
     address = bind_address(data["address"])
     code = pairing_code(data["code"]) if data.get("code") else None
@@ -148,8 +165,9 @@ async def host(args, data, commands, scratch):
     fingerprint = await asyncio.to_thread(new_certificate, args.source / "scripts/selfsigned.py", directory,
                                           address, persistent=args.state is not None)
     certificate = directory / "fake.crt"
+    trace = game_trace(args.diagnostics, "host")
     enrollment = HostPairing(args.database, load_wire(args.source / "server/deploy/relay.py"),
-                             data["player"], fingerprint, code=code)
+                             data["player"], fingerprint, code=code, trace=trace)
     context = server_context(certificate, directory / "fake.key")
     try:
         async with AsyncExitStack() as listeners:
@@ -184,7 +202,7 @@ async def host(args, data, commands, scratch):
                         emit("rejected")
                         return
             async with local_bridge(address, PORT, enrollment.host_token, certificate, data["player"],
-                                    local_gateway=True) as local:
+                                    local_gateway=True, trace=trace) as local:
                 await bridge_status(*local, commands, "host", args.diagnostics)
     finally:
         await enrollment.close()
@@ -220,7 +238,8 @@ async def guest(args, data, commands, scratch):
         await asyncio.gather(enrollment, command, return_exceptions=True)
     file = scratch / "server.crt"
     file.write_text(certificate, encoding="ascii")
-    async with local_bridge(address, PORT, token, file, data["player"]) as local:
+    async with local_bridge(address, PORT, token, file, data["player"],
+                            trace=game_trace(args.diagnostics, "guest")) as local:
         if args.state:
             remember_pin(args.state, address, fingerprint)
         await bridge_status(*local, commands, "guest", args.diagnostics)

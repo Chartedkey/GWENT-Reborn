@@ -25,7 +25,7 @@ def bind_address(value):
 
 
 class Gateway:
-    def __init__(self, path, credentials, wire):
+    def __init__(self, path, credentials, wire, trace=lambda *_: None):
         if len(credentials) != 2 or len(set(credentials.values())) != 2 or any(
             len(token) != 64 or any(c not in "0123456789abcdef" for c in token)
             for token in credentials.values()
@@ -34,6 +34,7 @@ class Gateway:
         self.credentials = credentials
         self.session = Session(path, tuple(credentials))
         self.wire = wire
+        self.trace = trace
 
     async def handler(self, socket):
         headers = socket.request_headers.get_all("Authorization")
@@ -84,10 +85,12 @@ class Gateway:
             raise Refused("expected_native_join")
         if session.room is not room or room.phase != "joining" or player in room.sockets:
             raise Refused("room_unavailable")
+        slot = room.players.index(player) + 1
         room.sockets[player] = socket
+        self.trace(room.uuid, slot, "joined", "")
         if set(room.sockets) == set(room.players):
             room.phase = "playing"
-            room.task = asyncio.create_task(run_room(session, room, self.wire))
+            room.task = asyncio.create_task(run_room(session, room, self.wire, self.trace))
         try:
             while room.task is None:
                 remaining = room.deadline - time.monotonic()
@@ -101,7 +104,9 @@ class Gateway:
                     pass
             await socket.wait_closed()
         finally:
+            self.trace(room.uuid, slot, "gateway_socket_closed", f"code={socket.close_code}")
             if room.task is None:
+                self.trace(room.uuid, slot, "room_end", "stage=join reason=peer_closed_or_join_timeout")
                 session.close_room(room)
 
 

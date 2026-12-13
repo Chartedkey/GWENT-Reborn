@@ -23,7 +23,7 @@ from wire import MAX_FRAME
 
 
 class Bridge:
-    def __init__(self, remote, token, cert, local_token, *, local_gateway=False):
+    def __init__(self, remote, token, cert, local_token, *, local_gateway=False, trace=lambda *_: None):
         address = urlsplit(remote)
         if address.scheme != "wss" or address.path or address.username or address.password or address.query or address.fragment:
             raise ValueError("The gateway must be an explicit private wss://IPv4:port address.")
@@ -36,6 +36,7 @@ class Bridge:
         self.tls = ssl.create_default_context(cafile=str(cert))
         self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
         self.local_token = local_token
+        self.trace = trace
         if len(local_token) != 64:
             raise ValueError("The local adapter token must be 256 bits encoded as hex.")
 
@@ -63,10 +64,12 @@ class Bridge:
                 with suppress(ConnectionClosed):
                     await local.send('{"error":"gateway_unavailable"}')
             return
+        match = None
         try:
             if not route.startswith("game/"):
                 raise ValueError()
             match = str(UUID(route[5:]))
+            self.trace(match, 0, "bridge_open", "")
             async with self.upstream("/game/" + match) as remote:
                 async def forward(source, destination):
                     async for frame in source:
@@ -75,12 +78,17 @@ class Bridge:
                 transfers = [asyncio.create_task(forward(local, remote)),
                              asyncio.create_task(forward(remote, local))]
                 try:
-                    await asyncio.wait(transfers, return_when=asyncio.FIRST_COMPLETED)
+                    done, _ = await asyncio.wait(transfers, return_when=asyncio.FIRST_COMPLETED)
+                    side = "client" if transfers[0] in done else "gateway"
+                    code = local.close_code if side == "client" else remote.close_code
+                    self.trace(match, 0, "bridge_closed", f"side={side} code={code}")
                 finally:
                     for transfer in transfers:
                         transfer.cancel()
                     await asyncio.gather(*transfers, return_exceptions=True)
-        except (ValueError, OSError, asyncio.TimeoutError, ConnectionClosed):
+        except (ValueError, OSError, asyncio.TimeoutError, ConnectionClosed) as error:
+            if match:
+                self.trace(match, 0, "bridge_failed", f"reason={type(error).__name__}")
             await local.close(code=1011)
 
 

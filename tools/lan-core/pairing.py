@@ -122,9 +122,10 @@ def new_certificate(helper, folder, address, persistent=False):
 
 
 class HostPairing:
-    def __init__(self, database, wire, host_id, fingerprint, code=None):
+    def __init__(self, database, wire, host_id, fingerprint, code=None, *, trace=lambda *_: None):
         self.database = database
         self.wire = wire
+        self.trace = trace
         self.host_id = player_id(host_id)
         self.host_token = secrets.token_hex(32)
         self.secret = secrets.token_hex(16)
@@ -145,7 +146,7 @@ class HostPairing:
             raise ValueError("The guest confirmation has expired.")
         if accept:
             guest_token = secrets.token_hex(32)
-            self.gateway = Gateway(self.database, {self.host_id: self.host_token, pending[1]: guest_token}, self.wire)
+            self.gateway = Gateway(self.database, {self.host_id: self.host_token, pending[1]: guest_token}, self.wire, self.trace)
         else:
             guest_token = None
         self.secret = self.code = None

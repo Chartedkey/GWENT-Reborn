@@ -3,6 +3,7 @@ import argparse
 import asyncio
 from contextlib import AsyncExitStack
 import json
+import os
 from pathlib import Path
 import ssl
 import sqlite3
@@ -14,10 +15,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from websockets.legacy.client import connect
-from websockets.legacy.server import serve
+from websockets.legacy.server import serve, WebSocketServerProtocol
 
 # The Windows embedded interpreter deliberately omits the script directory.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, os.environ.get("REBORN_TEST_LAN_CORE", str(Path(__file__).resolve().parent)))
 
 from bridge import Bridge, http_adapter
 from core import Refused
@@ -26,11 +27,88 @@ from legacy import Legacy
 from wire import load_wire
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "lan-b0"))
-from relay_probe import make_tls, bundle_join, collect_start, receive_finish
+from relay_probe import make_tls, bundle_join, receive_finish
 
 A, B = "1000000000101", "1000000000102"
 TOKENS = {A: "1" * 64, B: "2" * 64}
 NORMAL = {"winner": "p1", "rounds": [2, 1], "reason": "completed"}
+
+
+async def gameplay(sockets, wire, owner, guest):
+    async def read(player):
+        return await asyncio.wait_for(sockets[player].recv(), 3)
+
+    async def ack(player, outgoing, expected):
+        await sockets[player].send(outgoing)
+        reply = await read(player)
+        if reply[:2] == bytes((255, wire.CMD_GAME_FINISHED)):
+            raise AssertionError(f"Native game channel ended with GameFinished server_error={reply[-1]}")
+        assert reply[:2] == bytes((255, wire.CMD_CONFIRM_RECEIVED)), reply[:2]
+        assert reply[8:] == struct.pack("<IB", expected, 0)
+        return wire.get_seq(reply)
+
+    last = {}
+    native = Path(os.environ["REBORN_TEST_NATIVE_FRAMES"]) if "REBORN_TEST_NATIVE_FRAMES" in os.environ else None
+    samples = json.loads(native.read_bytes()) if native else None
+    stats_payload = bytes.fromhex(samples["stats"]) if samples else struct.pack("<5d", 1, 2, 3, 0.1, 0.01)
+    for player in (owner, guest):
+        await sockets[player].send(wire.build_red_bundle(wire.CMD_PLAYER_TIME_REQ, struct.pack("<d", 1.0), 2))
+        clock = await read(player)
+        assert clock[:2] == bytes((255, wire.CMD_CURRENT_TIME_RES))
+        stats = wire.build_red_bundle(7, stats_payload, 3)
+        last[player] = await ack(player, stats, 3)
+        assert last[player] == wire.get_seq(clock) + 1
+
+    p1_action = bytes.fromhex(samples["game"]) if samples else b"\0" + "10;1;0;0;0;256".encode("utf-16-le")
+    p2_action = b"\0" + "8;2;0".encode("utf-16-le")
+    for number, (player, peer, payload) in enumerate(((owner, guest, p1_action), (guest, owner, p2_action),
+                                                      (owner, guest, p1_action)), 4):
+        number = 2 * number
+        slot = 1 if player == owner else 2
+        action = bytes((0, 0, wire.TARGET_TARGET_PLAYER, 3 - slot)) + struct.pack("<I", number) + payload
+        ack_seq = await ack(player, action, number)
+        assert ack_seq == last[player] + 1
+        last[player] = ack_seq
+        delivered = await read(peer)
+        assert delivered[:4] == action[:3] + bytes((slot,))
+        assert delivered[8:] == payload
+        assert wire.get_seq(delivered) == last[peer] + 1
+        last[peer] = wire.get_seq(delivered)
+        # Client-side ACK is consumed. Sending a replay receives the cumulative
+        # ACK again, without queuing a duplicate action on the other client.
+        await sockets[peer].send(wire.build_confirm_received(last[peer], number))
+        last[player] = await ack(player, action, number)
+        self_targeted = action[:3] + bytes((slot,)) + struct.pack("<I", number + 1) + payload
+        last[player] = await ack(player, self_targeted, number + 1)
+        try:
+            await asyncio.wait_for(sockets[peer].recv(), .06)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("A replay or self-targeted command reached the other client.")
+    # An older eligible sequence does not move the cumulative ACK backwards.
+    await ack(owner, wire.build_red_bundle(7, stats_payload, 3), 13)
+
+
+async def start_frames(socket, wire, owner, guest):
+    result = []
+    for number in range(2, 9):
+        frame = await asyncio.wait_for(socket.recv(), 3)
+        assert wire.get_seq(frame) == number
+        if frame[:2] == bytes((255, wire.CMD_BROADCAST_EVENT)):
+            result.append(struct.unpack_from("<h", frame, 8)[0])
+        else:
+            assert frame[0] == 0
+            slot = frame[3]
+            value = json.loads(frame[8:])
+            if frame[1] == wire.CMD_RELAY_DECK:
+                assert value == {"player": (owner, guest)[slot - 1]}
+                result.append("deck")
+            else:
+                assert frame[1] == wire.CMD_RELAY_INFO and value == {}
+                result.append("info")
+    assert result == [wire.LOBBY_EVENT_PLAYER_READY, wire.LOBBY_EVENT_LOBBY_ENTERED_BY_OTHER,
+                      "deck", "deck", "info", "info", wire.LOBBY_EVENT_LOBBY_INITIALIZED]
 
 
 async def test(root, folder):
@@ -50,7 +128,31 @@ async def test(root, folder):
         raise AssertionError("autonomous database was accepted")
 
     database = folder / "lan.sqlite"
-    service = Gateway(database, TOKENS, wire)
+    trace = []
+    early_move = asyncio.Event()
+    first_initialized = asyncio.Event()
+    exercise_start_race = False
+
+    def track(*event):
+        trace.append(event)
+        if exercise_start_race and event[1:] == (1, "player_initialized", ""):
+            first_initialized.set()
+        if exercise_start_race and event[1:] == (1, "frame", "type=00 command=00 seq=2"):
+            early_move.set()
+
+    class DelayedSecondClient(WebSocketServerProtocol):
+        slot = 0
+
+        async def send(self, message):
+            if isinstance(message, bytes) and message[:2] == bytes((255, wire.CMD_SETUP_PLAYERS)):
+                self.slot = struct.unpack_from("<i", message, 8)[0]
+            if (exercise_start_race and self.slot == 2 and isinstance(message, bytes)
+                    and message[:2] == bytes((255, wire.CMD_BROADCAST_EVENT))
+                    and struct.unpack_from("<h", message, 8)[0] == wire.LOBBY_EVENT_LOBBY_INITIALIZED):
+                await asyncio.wait_for(early_move.wait(), 2)
+            await super().send(message)
+
+    service = Gateway(database, TOKENS, wire, track)
     aliases = set()
     uuids = set()
     try:
@@ -62,7 +164,8 @@ async def test(root, folder):
             raise AssertionError("wildcard accepted")
         async with AsyncExitStack() as stack:
             gateway = await stack.enter_async_context(
-                serve(service.handler, "127.0.0.1", 0, ssl=server_context(cert, folder / "fake.key"), close_timeout=1)
+                serve(service.handler, "127.0.0.1", 0, ssl=server_context(cert, folder / "fake.key"),
+                      close_timeout=1, create_protocol=DelayedSecondClient)
             )
             address = f"wss://127.0.0.1:{gateway.sockets[0].getsockname()[1]}"
             try:
@@ -154,6 +257,7 @@ async def test(root, folder):
                 uuids.add(match)
                 aliases.add(alias)
 
+                exercise_start_race = departed == 1 and not os.environ.get("REBORN_TEST_BASELINE")
                 async with AsyncExitStack() as game:
                     sockets = {}
                     for participant in (guest, owner):
@@ -169,10 +273,24 @@ async def test(root, folder):
                             "Deck": json.dumps({"player": player}), "PlayerInfo": "{}",
                         })
                         await sockets[player].send(wire.build_red_bundle(wire.CMD_PLAYER_INITIALIZED, payload))
-                    for socket in sockets.values():
-                        assert await asyncio.wait_for(collect_start(socket, wire), 3) == {
-                            1: {"player": owner}, 2: {"player": guest},
-                        }
+                        if exercise_start_race and slot == 1:
+                            await asyncio.wait_for(first_initialized.wait(), 2)
+                    await start_frames(sockets[owner], wire, owner, guest)
+                    if exercise_start_race:
+                        # P1 has already received LobbyInitialized. Make it
+                        # send a gameplay frame before P2 receives that event.
+                        early_packet = bytes((0, 0, wire.TARGET_TARGET_PLAYER, 2)) + struct.pack("<I", 2)
+                        early_packet += b"\0" + "10;1;0;0;0;256".encode("utf-16-le")
+                        await sockets[owner].send(early_packet)
+                    await start_frames(sockets[guest], wire, owner, guest)
+                    if exercise_start_race:
+                        forwarded = await asyncio.wait_for(sockets[guest].recv(), 3)
+                        confirmation = await asyncio.wait_for(sockets[owner].recv(), 3)
+                        assert forwarded[8:] == early_packet[8:] and forwarded[3] == 1
+                        assert wire.get_seq(forwarded) == 9
+                        assert confirmation[:2] == bytes((255, wire.CMD_CONFIRM_RECEIVED))
+                        assert confirmation[8:] == struct.pack("<IB", 2, 0)
+                    await gameplay(sockets, wire, owner, guest)
                     if departed:
                         await sockets[owner if departed == 1 else guest].close()
                         survivor = sockets[guest if departed == 1 else owner]
@@ -181,7 +299,7 @@ async def test(root, folder):
                         assert frame[-1] == 1
                         await asyncio.wait_for(survivor.wait_closed(), 3)
                     else:
-                        message = bytes((0, wire.CMD_RELAY_CROWNS, 0, 0, 3, 0, 0, 0, 0))
+                        message = bytes((0, wire.CMD_RELAY_CROWNS, 0, 0, 14, 0, 0, 0, 0))
                         message += json.dumps({"winner": 1, "p1": 2, "p2": 1}).encode("utf-16-le")
                         await sockets[owner].send(message)
                         for socket in sockets.values():
@@ -199,6 +317,8 @@ async def test(root, folder):
                     await asyncio.sleep(.05)
                 assert (await rpc(A, "status"))["room"] is None
 
+        assert all(any(e[0] == match and e[2] == "room_end" for e in trace) for match in uuids)
+        assert not any(token in str(trace) for token in (*TOKENS.values(), "Fixture", "ignored-local-key"))
         rows = service.session.db.execute("SELECT status FROM match WHERE id IN (%s)" % ",".join("?" * len(uuids)), tuple(uuids))
         assert sorted(row[0] for row in rows) == ["aborted", "aborted", "agreed", "conflicted"]
         assert service.session.db.execute("SELECT COUNT(*) FROM receipt").fetchone()[0] == 4
@@ -218,7 +338,7 @@ async def test(root, folder):
         assert restarted.session.dispatch(A, {"op": "invite"})["room"]["game_id"] > max(aliases)
     finally:
         restarted.session.db.close()
-    print("PASS: TLS admission, busy gate, both role orders, both disconnects, rematch, durable IDs and receipts.")
+    print("PASS: native clock/telemetry, ordered lobby, game commands in both directions, cumulative ACKs, duplicate suppression, normal/error GameFinished, rematch and receipts.")
 
 
 if __name__ == "__main__":

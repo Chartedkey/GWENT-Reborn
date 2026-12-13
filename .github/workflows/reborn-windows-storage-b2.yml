@@ -1,7 +1,7 @@
-name: Windows LAN Casual UI
+name: Windows Friend Match gameplay
 on:
   push:
-    branches: [exp/lan-casual-b24]
+    branches: [exp/lan-gameplay-b25]
     paths: ['windows/**', 'tools/lan-core/**', '.github/workflows/reborn-windows-storage-b2.yml']
   workflow_dispatch:
 permissions:
@@ -41,27 +41,27 @@ jobs:
           $destination = Join-Path $env:RUNNER_TEMP 'accepted-17-Unpacked'
           Expand-Archive -LiteralPath $package -DestinationPath $destination
           $root = Join-Path $destination 'GWENT Reborn'
-          $prior = Join-Path $root 'Core/Windows/0.3.3-test.20'
-          $release = "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.20"
-          $coreZip = Join-Path $env:RUNNER_TEMP 'published-20.zip'
+          $prior = Join-Path $root 'Core/Windows/0.3.3-test.21'
+          $release = "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.21"
+          $coreZip = Join-Path $env:RUNNER_TEMP 'published-21.zip'
           curl.exe -fsSL --proto '=https' --proto-redir '=https' "$release/GWENT-Reborn-Storage-Windows-x64.zip" -o $coreZip
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $coreZip).Hash -ne '2e1db3fc364a40f3c0f7e9c6c8a8b15394f91825415425120ecedfa8ced9b30a') {
-            throw 'Published test.20 package SHA-256 mismatch.'
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $coreZip).Hash -ne '372ef12b18821fa06e76d7c40d950e85832bcd83eff9acda4ac120af03e25ff9') {
+            throw 'Published test.21 package SHA-256 mismatch.'
           }
           Expand-Archive -LiteralPath $coreZip -DestinationPath $prior
           $digest = (Get-FileHash (Join-Path $prior 'SHA256SUMS')).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText((Join-Path $root 'Core/active-version'), "0.3.3-test.20`n$digest`n")
-          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-20.json'
+          [IO.File]::WriteAllText((Join-Path $root 'Core/active-version'), "0.3.3-test.21`n$digest`n")
+          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-21.json'
           curl.exe -fsSL --proto '=https' --proto-redir '=https' "$release/REBORN-STORAGE-UPDATE.json" -o $publicManifest
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $publicManifest).Hash -ne 'e6f57b59719cb0c761b815b9a87e435d035e45bac93bd77ef4ee1c75b33a6757') {
-            throw 'Published test.20 manifest SHA-256 mismatch.'
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $publicManifest).Hash -ne '0cd34bfa62945fb07f4285db154d559271886fe4751a64512bdfcce6e1425830') {
+            throw 'Published test.21 manifest SHA-256 mismatch.'
           }
           $public = Get-Content -LiteralPath $publicManifest -Raw | ConvertFrom-Json
           if ((Get-Content -LiteralPath (Join-Path $prior 'SHA256SUMS') -Raw) -cne $public.sums) {
-            throw 'Test.20 package differs from the published manifest.'
+            throw 'Test.21 package differs from the published manifest.'
           }
           "REBORN_OLD_ROOT=$root" >> $env:GITHUB_ENV
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.21' -Destination artifacts -ReuseRuntimeFrom $prior -RefreshCasualUi
+          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.22' -Destination artifacts -ReuseRuntimeFrom $prior
           if ($LASTEXITCODE -ne 0) { throw 'LAN candidate build failed.' }
       - name: Verify portable storage and the packaged LAN service
         run: |
@@ -74,24 +74,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'HTTPS profile registration regression failed.' }
           dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Casual adapter verification failed.' }
-      - name: Check packaged Friend invitation protocol
+      - name: Check packaged gameplay, clocks, ACKs and match results
         run: |
           $core = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'Storage B2') -Recurse -Filter 'GWENT-Reborn.exe' |
-            Where-Object { $_.DirectoryName -like '*Core*0.3.3-test.21' } | Select-Object -First 1).DirectoryName
+            Where-Object { $_.DirectoryName -like '*Core*0.3.3-test.22' } | Select-Object -First 1).DirectoryName
+          $env:REBORN_TEST_LAN_CORE = "$core/tools/lan"
           & "$core/runtime/python/python.exe" -X utf8 -B ../tools/lan-core/test_lan.py "$core/runtime/ai"
           if ($LASTEXITCODE -ne 0) { throw 'Friend invitation protocol checks failed.' }
-      - name: Verify test.20 update, preserved preparation and rollback
-        run: dotnet run --project Tests/Tests.csproj -c Release -- --lan-casual-update "$env:REBORN_OLD_ROOT" "artifacts/update"
+      - name: Verify test.21 update, preserved preparation and rollback
+        run: dotnet run --project Tests/Tests.csproj -c Release -- --lan-gameplay-update "$env:REBORN_OLD_ROOT" "artifacts/update"
       - name: Verify private IPv4 stability and recovery in both roles
         run: |
           $core = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'Storage B2') -Recurse -Filter 'GWENT-Reborn.exe' |
-            Where-Object { $_.DirectoryName -like '*Core*0.3.3-test.21' } | Select-Object -First 1).DirectoryName
+            Where-Object { $_.DirectoryName -like '*Core*0.3.3-test.22' } | Select-Object -First 1).DirectoryName
           if (!$core) { throw 'Installed Windows launcher was not found.' }
           & "$core/runtime/python/python.exe" -X utf8 -B tools/TestLanLauncher.py "$core"
           if ($LASTEXITCODE -ne 0) { throw 'Private IPv4 endurance test failed.' }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Windows-LAN-candidate-test.21
+          name: GWENT-Reborn-Windows-LAN-candidate-test.22
           if-no-files-found: error
           path: |
             windows/artifacts/update/*
