@@ -54,6 +54,8 @@ async def verify(app, work):
     python = resources / "python/bin/python3"
     binary = app / "Contents/MacOS/GWENT Reborn"
     source = app.parent / "Runtime/macOS/gwent-ai"
+    # The real launch flow has already created its LAN profile directory.
+    (app.parent / "Profiles/LAN").mkdir(exist_ok=True)
     # Same launcher service used by Windows test.19, executing on the macOS runner as a protocol peer.
     peer = [python, "-B", resources / "mac/lan/launcher_service.py", "--source", source,
             "--database", work / "peer.sqlite3", "--cache", work]
