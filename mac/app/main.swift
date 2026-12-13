@@ -21,7 +21,7 @@ private func installMainMenu(_ application: NSApplication) {
                     keyEquivalent: "q")
     appItem.submenu = appMenu
     main.addItem(appItem)
-    let editItem = NSMenuItem()
+    let editItem = NSMenuItem(title: "Правка", action: nil, keyEquivalent: "")
     editItem.submenu = editMenu()
     main.addItem(editItem)
     application.mainMenu = main
@@ -1253,6 +1253,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 private func verifyClipboard() {
+    func check(_ condition: Bool, _ message: String) {
+        if !condition {
+            FileHandle.standardError.write(Data(("Clipboard check: " + message + "\n").utf8))
+            exit(1)
+        }
+    }
+
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
     installMainMenu(app)
@@ -1262,8 +1269,11 @@ private func verifyClipboard() {
     let field = InputField(frame: NSRect(x: 15, y: 45, width: 260, height: 24))
     window.contentView?.addSubview(field)
     window.makeKeyAndOrderFront(nil)
-    precondition(window.makeFirstResponder(field))
-    precondition(field.currentEditor() != nil)
+    app.activate(ignoringOtherApps: true)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+    window.makeKey()
+    check(window.makeFirstResponder(field), "cannot focus the editable field")
+    check(field.currentEditor() != nil, "AppKit did not start field editing")
     let general = NSPasteboard.general
     general.clearContents()
     general.setString("Ведьмак-42", forType: .string)
@@ -1273,26 +1283,26 @@ private func verifyClipboard() {
                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                      characters: key, charactersIgnoringModifiers: key,
                                      isARepeat: false, keyCode: keyCode)!
-        precondition(app.mainMenu!.performKeyEquivalent(with: event))
+        check(app.mainMenu!.performKeyEquivalent(with: event), "Cmd+" + key + " did not dispatch")
     }
 
     press("v", 9)
-    precondition(field.currentEditor()?.string == "Ведьмак-42")
+    check(field.currentEditor()?.string == "Ведьмак-42", "Cmd+V did not paste")
     press("a", 0)
     press("c", 8)
-    precondition(general.string(forType: .string) == "Ведьмак-42")
+    check(general.string(forType: .string) == "Ведьмак-42", "Cmd+A/C did not copy")
     press("x", 7)
-    precondition(field.currentEditor()?.string == "")
+    check(field.currentEditor()?.string == "", "Cmd+X did not cut")
     let menu = field.menu(for: NSEvent.mouseEvent(with: .rightMouseDown, location: .zero,
                           modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
-    precondition(menu?.items.compactMap(\.action).count == 4)
+    check(menu?.items.compactMap(\.action).count == 4, "missing context menu commands")
     for (title, value) in [("Вставить IP", "192.168.1.25"), ("Вставить приглашение", "ABCD1234")] {
         general.clearContents()
         general.setString(value, forType: .string)
         let button = PasteButton(title, field: field)
         button.performClick(nil)
-        precondition(field.stringValue == value)
+        check(field.stringValue == value, title + " did not paste")
     }
     print("PASS: AppKit Edit shortcuts, text-field context menu, IP and invitation paste buttons.")
 }
