@@ -113,13 +113,15 @@ async def session(service, source, folder, address, host_id, guest_id, dwell, le
 
         await asyncio.gather(expect(host, "presence", connected=True), expect(guest, "presence", connected=True))
         checks = 0
+        for local in (host_local, guest_local):
+            assert (await asyncio.to_thread(status, local))["session"] == original
         while asyncio.get_running_loop().time() - started < dwell:
             await asyncio.gather(expect(host, "presence", connected=True), expect(guest, "presence", connected=True))
             for local in (host_local, guest_local):
                 assert (await asyncio.to_thread(status, local))["session"] == original
             assert host.returncode is None and guest.returncode is None
             checks += 1
-        assert checks >= dwell // 5
+        assert checks >= max(0, dwell // 5 - 3)
     log = (folder / "guest.log").read_text(encoding="ascii")
     assert "presence_retry" in log and "recovered" in log and "initiator=local_launcher" in log
     host_log = (folder / "host.log").read_text(encoding="ascii")

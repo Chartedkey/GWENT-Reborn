@@ -20,6 +20,7 @@ internal sealed partial class LauncherForm
     private string? lanInvitation;
     private string? lanServerCard;
     private string? enteredLanAddress;
+    private LanStabilityProbe? lanProbe;
 
     private static bool IsLanAddress(string input)
     {
@@ -184,6 +185,7 @@ internal sealed partial class LauncherForm
                     case "invitation":
                         lanInvitation = value.GetProperty("code").GetString();
                         lanServerCard = value.GetProperty("card").GetString();
+                        if (lanProbe is not null) Console.WriteLine(JsonSerializer.Serialize(new { card = lanServerCard }));
                         var address = value.GetProperty("address").GetString()!;
                         lanAddress.Text = address + "  ·  " + T("Копировать IP", "Copy IP");
                         lanAddress.Click += CopyLanAddress;
@@ -199,11 +201,11 @@ internal sealed partial class LauncherForm
                             "The code lasts 3 minutes. Share the server card for the first connection.");
                         break;
                     case "trust_required":
-                        if (AskForServerCard() is { } card) SendLan(process, new { command = "trust", card });
+                        if ((lanProbe?.Card ?? AskForServerCard()) is { } card) SendLan(process, new { command = "trust", card });
                         else { StopLan(); lanStatus.Text = T("Подключение отменено.", "Connection canceled."); }
                         break;
                     case "confirm_guest":
-                        var accepted = MessageBox.Show(this, T("Разрешить подключение гостя с кодом приглашения?",
+                        var accepted = lanProbe is not null || MessageBox.Show(this, T("Разрешить подключение гостя с кодом приглашения?",
                             "Allow the guest who presented the invitation code to connect?"), Text,
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
                         SendLan(process, new { command = "decision", accept = accepted,
@@ -221,9 +223,15 @@ internal sealed partial class LauncherForm
                         RefreshPlay();
                         break;
                     case "reconnecting":
+                        if (lanProbe is not null) lanProbe.SawRetry = true;
                         lanStatus.Text = T("Восстановление связи LAN…", "Reconnecting to LAN…");
                         break;
                     case "presence":
+                        if (lanProbe is not null)
+                        {
+                            lanProbe.Connected = value.GetProperty("connected").GetBoolean();
+                            lanProbe.Presence++;
+                        }
                         lanStatus.Text = value.GetProperty("connected").GetBoolean()
                             ? T("LAN · второй игрок подключён", "LAN · second player connected")
                             : T("LAN · ожидание второго игрока", "LAN · waiting for peer");
@@ -249,6 +257,67 @@ internal sealed partial class LauncherForm
             if (process == lanProcess) lanStatus.Text = T("Связь с LAN-службой потеряна.", "Lost contact with the LAN service.");
         }
         finally { if (process == lanProcess) StopLan(); }
+    }
+
+    private sealed class LanStabilityProbe(string? card)
+    {
+        public string? Card { get; } = card;
+        public bool Connected { get; set; }
+        public bool SawRetry { get; set; }
+        public int Presence { get; set; }
+    }
+
+    internal int VerifyLanStability(string action, string address, string? card)
+    {
+        var temporary = Environment.GetEnvironmentVariable("RUNNER_TEMP");
+        if (Environment.GetEnvironmentVariable("CI") != "true" || string.IsNullOrEmpty(temporary) ||
+            !storage.Root.StartsWith(Path.TrimEndingDirectorySeparator(temporary) + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase) || !IsLanAddress(address) ||
+            action is not ("host" or "join") || action == "join" && card is null)
+            return 2;
+
+        const string invitation = "H5YX9D";
+        var probe = new LanStabilityProbe(card);
+        lanProbe = probe;
+        using var timer = new System.Windows.Forms.Timer { Interval = 200 };
+        var clock = Stopwatch.StartNew();
+        var result = 1;
+        LanConnection? bridge = null;
+        Process? service = null;
+        TimeSpan ready = default;
+        Shown += (_, _) =>
+        {
+            StartLan(action, address, invitation, invitation, true,
+                action == "host" ? 1000000000101 : 1000000000102);
+            service = lanProcess;
+            timer.Start();
+        };
+        timer.Tick += (_, _) =>
+        {
+            if (bridge is null && lanConnection is not null && probe.Connected)
+            {
+                bridge = lanConnection;
+                ready = clock.Elapsed;
+                Console.WriteLine("{\"phase\":\"ready\"}");
+            }
+            if (service != lanProcess || clock.Elapsed > TimeSpan.FromSeconds(155))
+            {
+                Console.Error.WriteLine("The packaged Windows LAN service stopped or timed out.");
+                Close();
+            }
+            else if (bridge is not null && clock.Elapsed - ready >= TimeSpan.FromSeconds(120))
+            {
+                if (ReferenceEquals(bridge, lanConnection) && probe.Connected && probe.Presence >= 35 &&
+                    (action != "join" || probe.SawRetry))
+                {
+                    Console.WriteLine("PASS: packaged WinForms LAN " + action + ", 120s on private IPv4.");
+                    result = 0;
+                }
+                Close();
+            }
+        };
+        Application.Run(this);
+        return result;
     }
 
     private string? AskForServerCard()

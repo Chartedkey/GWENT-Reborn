@@ -62,6 +62,11 @@ internal static class Program
                 LauncherForm.VerifySettings(screenshot);
                 return 0;
             }
+            if (b2 && args is ["--lan-stability-self-test", var role, var address, .. var trust])
+            {
+                using var probe = new LauncherForm(storage);
+                return probe.VerifyLanStability(role, address, trust.SingleOrDefault());
+            }
             if (!interactive && args is not (["--gui-self-test"] or ["--profile-cancel-self-test"])) return 2;
             using var form = new LauncherForm(storage, Directory.Exists(legacy), b2 && interactive);
             if (args is ["--profile-cancel-self-test"])

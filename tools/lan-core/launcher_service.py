@@ -74,7 +74,7 @@ def emit(event, **details):
 
 
 def presence_failure(error):
-    if isinstance(error, ssl.SSLError):
+    if isinstance(error, ssl.SSLCertVerificationError):
         return "tls_rejected", "peer_gateway", False
     if isinstance(error, InvalidStatusCode):
         return "http_rejected", "peer_gateway", error.status_code >= 500
