@@ -857,7 +857,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "--source", root.appendingPathComponent("Runtime/macOS/gwent-ai").path,
             "--database", root.appendingPathComponent("Profiles/LAN/Matches.sqlite3").path,
             "--cache", root.appendingPathComponent("Cache/Sessions").path,
-            "--state", root.appendingPathComponent("Settings/LAN").path]
+            "--state", root.appendingPathComponent("Settings/LAN").path,
+            "--diagnostics", root.appendingPathComponent("Logs/macOS/lan-service.log").path]
         process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         let input = Pipe()
         let output = Pipe()
@@ -1061,6 +1062,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 defaults.set(lanAddress, forKey: "lastLanAddress")
                 if (try? defaults.save()) != nil { settings = defaults }
             }
+        case "reconnecting":
+            lanStatus.stringValue = "Восстановление связи LAN…"
         case "presence":
             lanStatus.stringValue = value["connected"] as? Bool == true
                 ? "LAN · второй игрок подключён" : "LAN · ожидание второго игрока"
@@ -1126,7 +1129,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         launcher.lanDesired = true
         defer { launcher.stopLan() }
 
-        let address = "127.0.0.1"
+        let address = environment["REBORN_CI_LAN_ADDRESS"] ?? "127.0.0.1"
         let code = "FA82XK9M" // Only used by the local CI fixture.
         if role == "host" {
             launcher.startLan(host: true, address: address, code: code, replaceTrust: false, player: "1000000000101")
@@ -1188,7 +1191,24 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         wait("connection and peer presence", seconds: 15) {
             launcher.lanConnection != nil && launcher.lanStatus.stringValue == "LAN · второй игрок подключён"
         }
-        print("PASS: packaged Swift LAN \(role), AppKit presentation, TLS connection and peer presence.")
+        if environment["REBORN_CI_LAN_ADDRESS"] != nil {
+            FileHandle.standardOutput.write(Data("{\"phase\":\"ready\"}\n".utf8))
+            let process = launcher.lanProcess
+            let connected = launcher.lanConnection
+            let deadline = ProcessInfo.processInfo.systemUptime + 120
+            var recovering = false
+            while ProcessInfo.processInfo.systemUptime < deadline {
+                require(launcher.lanProcess === process && launcher.lanConnection == connected &&
+                        process?.isRunning == true, "LAN service or local bridge changed during idle session")
+                recovering = recovering || launcher.lanStatus.stringValue == "Восстановление связи LAN…"
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            }
+            require(launcher.lanStatus.stringValue == "LAN · второй игрок подключён", "peer lost after idle session")
+            if role == "join" { require(recovering, "temporary transport failure was not observed") }
+            print("PASS: packaged Swift LAN \(role), 120s on private IPv4 with the same live bridge.")
+        } else {
+            print("PASS: packaged Swift LAN \(role), AppKit presentation, TLS connection and peer presence.")
+        }
     }
 
     @objc private func copyLanAddress() { copyLanText(lanAddress) }

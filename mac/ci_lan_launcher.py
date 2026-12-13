@@ -1,7 +1,11 @@
 """Drive the signed launcher and the relay peer through both LAN roles."""
 import asyncio
 from contextlib import asynccontextmanager
+import ipaddress
 import json
+import os
+import signal
+import socket
 from pathlib import Path
 import sys
 import tempfile
@@ -49,7 +53,19 @@ async def expect(process, key, value=None, timeout=16):
     raise AssertionError(f"Child exited before reporting {key}")
 
 
+def private_ipv4():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(("192.168.253.254", 9))
+        address = probe.getsockname()[0]
+    value = ipaddress.IPv4Address(address)
+    assert any(value in ipaddress.IPv4Network(cidr)
+               for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+    return address
+
+
 async def verify(app, work):
+    address = private_ipv4()
+    os.environ["REBORN_CI_LAN_ADDRESS"] = address
     resources = app / "Contents/Resources"
     python = resources / "python/bin/python3"
     binary = app / "Contents/MacOS/GWENT Reborn"
@@ -61,20 +77,27 @@ async def verify(app, work):
             "--database", work / "peer.sqlite3", "--cache", work]
     async with child(binary, "--reborn-ci-lan", "host") as host, child(*peer) as guest:
         data = await expect(host, "card")
-        await send(guest, command="join", address="127.0.0.1", invitation=CODE, player="1000000000102")
+        await send(guest, command="join", address=address, invitation=CODE, player="1000000000102")
         await expect(guest, "event", "trust_required")
         await send(guest, command="trust", card=data["card"])
         await expect(guest, "event", "ready")
-        await expect(host, "swift")
+        await expect(host, "phase", "ready")
+        await expect(host, "swift", timeout=140)
         assert await host.wait() == 0
 
     async with child(*peer) as host:
-        await send(host, command="host", address="127.0.0.1", code=CODE, player="1000000000101")
+        await send(host, command="host", address=address, code=CODE, player="1000000000101")
         data = await expect(host, "event", "invitation")
         async with child(binary, "--reborn-ci-lan", "join", data["card"]) as guest:
             request = await expect(host, "event", "confirm_guest")
             await send(host, command="decision", request_id=request["request_id"], accept=True)
-            await expect(guest, "swift")
+            await expect(guest, "phase", "ready")
+            host.send_signal(signal.SIGSTOP)
+            try:
+                await asyncio.sleep(10)
+            finally:
+                host.send_signal(signal.SIGCONT)
+            await expect(guest, "swift", timeout=140)
             assert await guest.wait() == 0
 
     async with child(binary, "--reborn-ci-lan", "failure") as failure:
@@ -89,6 +112,7 @@ if __name__ == "__main__":
             asyncio.run(verify(app, Path(directory)))
         except Exception:
             log = app.parent / "Logs/macOS/lan-launcher.log"
-            if log.is_file():
-                print(log.read_text(encoding="utf-8"), file=sys.stderr)
+            for file in (log, log.with_name("lan-service.log")):
+                if file.is_file():
+                    print(file.read_text(encoding="utf-8"), file=sys.stderr)
             raise
