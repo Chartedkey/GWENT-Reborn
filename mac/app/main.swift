@@ -2,6 +2,65 @@ import AppKit
 import Darwin
 import UniformTypeIdentifiers
 
+private func editMenu() -> NSMenu {
+    let menu = NSMenu(title: "Правка")
+    for (title, action, key) in [
+        ("Вырезать", "cut:", "x"), ("Копировать", "copy:", "c"),
+        ("Вставить", "paste:", "v"), ("Выбрать всё", "selectAll:", "a")
+    ] {
+        menu.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
+    }
+    return menu
+}
+
+private func installMainMenu(_ application: NSApplication) {
+    let main = NSMenu()
+    let appItem = NSMenuItem()
+    let appMenu = NSMenu()
+    appMenu.addItem(withTitle: "Завершить GWENT Reborn", action: #selector(NSApplication.terminate(_:)),
+                    keyEquivalent: "q")
+    appItem.submenu = appMenu
+    main.addItem(appItem)
+    let editItem = NSMenuItem()
+    editItem.submenu = editMenu()
+    main.addItem(editItem)
+    application.mainMenu = main
+}
+
+private final class InputField: NSTextField {
+    @objc func generatePairingCode() {
+        window?.endEditing(for: self)
+        let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        stringValue = String((0..<8).compactMap { _ in alphabet.randomElement() })
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        window?.makeFirstResponder(self)
+        return editMenu()
+    }
+}
+
+private final class PasteButton: NSButton {
+    private weak var field: NSTextField?
+
+    init(_ title: String, field: NSTextField) {
+        self.field = field
+        super.init(frame: .zero)
+        self.title = title
+        bezelStyle = .rounded
+        target = self
+        action = #selector(pasteField)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Use the programmatic initializer.") }
+
+    @objc private func pasteField() {
+        guard let field, let text = NSPasteboard.general.string(forType: .string) else { return }
+        field.window?.endEditing(for: field)
+        field.stringValue = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 private func versionLabel(_ version: String) -> String { "macOS · " + version }
 
 private func releaseTag(_ bundle: Bundle) -> String {
@@ -137,7 +196,7 @@ private enum ProfileReply: Equatable {
 
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 550, height: 595),
+        contentRect: NSRect(x: 0, y: 0, width: 550, height: 624),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     private let status = NSTextField(wrappingLabelWithString: "Проверка установленного окружения…")
     private let progress = NSProgressIndicator()
@@ -172,13 +231,16 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var lanModeButton = button("Режим игры…", #selector(chooseLanMode))
     private lazy var copyLanAddressButton = button("Копировать IP", #selector(copyLanAddress))
     private lazy var copyLanCodeButton = button("Копировать приглашение", #selector(copyLanCode))
-    private let lanStatus = NSTextField(labelWithString: "Автономная игра")
+    private lazy var copyLanTrustButton = button("Копировать карточку", #selector(copyLanTrust))
+    private let lanStatus = NSTextField(wrappingLabelWithString: "Автономная игра")
     private var lanProcess: Process?
     private var lanInput: FileHandle?
     private var lanConnection: [String: String]?
     private var lanDesired = false
     private var lanAddress = ""
     private var lanCode = ""
+    private var lanCard = ""
+    private var lanEndedMessage: String?
     private var lanGuest = false
     private let tiers = ["easy", "normal", "hard", "impossible"]
 
@@ -304,8 +366,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let maintenance = NSStackView(views: [update, rollback, importLegacy])
         let actions = NSStackView(views: [choose, play, profiles, lanModeButton])
         let secondary = NSStackView(views: [openRoot, dependencies, export])
-        let network = NSStackView(views: [lanStatus, copyLanAddressButton, copyLanCodeButton])
-        let body = NSStackView(views: [heading, subtitle, options, timing, status, progress, actions, network,
+        let network = NSStackView(views: [copyLanAddressButton, copyLanCodeButton, copyLanTrustButton])
+        let body = NSStackView(views: [heading, subtitle, options, timing, status, progress, actions, lanStatus, network,
                                        secondary, maintenance, receiveTests])
         body.orientation = .vertical
         body.alignment = .leading
@@ -318,6 +380,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             body.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 24),
             body.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -24),
             status.widthAnchor.constraint(equalTo: body.widthAnchor),
+            lanStatus.widthAnchor.constraint(equalTo: body.widthAnchor),
             progress.widthAnchor.constraint(equalTo: body.widthAnchor)
         ])
         window.title = "GWENT Reborn"
@@ -346,6 +409,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         copyLanAddressButton.isHidden = lanProcess == nil || lanGuest || lanAddress.isEmpty
         copyLanAddressButton.title = lanAddress + " · Копировать IP"
         copyLanCodeButton.isHidden = lanCode.isEmpty
+        copyLanCodeButton.title = lanCode + " · Копировать код"
+        copyLanTrustButton.isHidden = lanCard.isEmpty
         profiles.isEnabled = !busy && ready
         export.isEnabled = !busy
         dependencies.isEnabled = !busy
@@ -574,7 +639,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             registered: (() -> Void)? = nil) {
         let alert = NSAlert()
         alert.messageText = "Введите игровой никнейм"
-        let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        let name = InputField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         alert.accessoryView = name
         alert.window.initialFirstResponder = name
         alert.addButton(withTitle: "Создать профиль")
@@ -666,43 +731,73 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dialog.messageText = host ? "Создать LAN-сервер" : "Подключиться к LAN-серверу"
         let interfaces = NSPopUpButton()
         interfaces.addItems(withTitles: addresses)
-        let address = NSTextField(string: settings.string(forKey: "lastLanAddress") ?? "")
+        let address = InputField(frame: .zero)
+        address.stringValue = settings.string(forKey: "lastLanAddress") ?? ""
         address.placeholderString = "IPv4 хоста"
-        let invite = NSSecureTextField(frame: .zero)
-        invite.placeholderString = "Одноразовый код приглашения"
-        let fields = NSStackView(views: host ? [interfaces] : [address, invite])
+        let invite = InputField(frame: .zero)
+        invite.placeholderString = host ? "Код из 6–12 символов или пустое поле" : "Короткий код или длинное приглашение"
+        let retry = NSButton(checkboxWithTitle: "Подтвердить сервер заново", target: nil, action: nil)
+        let generate = NSButton(title: "Сгенерировать", target: invite, action: #selector(InputField.generatePairingCode))
+        let fields = NSStackView(views: host ? [interfaces, NSStackView(views: [invite, generate])] : [
+            NSStackView(views: [address, PasteButton("Вставить IP", field: address)]),
+            NSStackView(views: [invite, PasteButton("Вставить приглашение", field: invite)]), retry
+        ])
         fields.orientation = .vertical
         fields.alignment = .leading
-        fields.frame = NSRect(x: 0, y: 0, width: 345, height: host ? 32 : 60)
-        if !host {
-            address.widthAnchor.constraint(equalToConstant: 335).isActive = true
-            invite.widthAnchor.constraint(equalToConstant: 335).isActive = true
-        }
+        fields.frame = NSRect(x: 0, y: 0, width: 410, height: host ? 64 : 105)
+        address.widthAnchor.constraint(equalToConstant: 225).isActive = true
+        invite.widthAnchor.constraint(equalToConstant: 225).isActive = true
         dialog.accessoryView = fields
+        dialog.window.initialFirstResponder = host ? invite : address
         dialog.addButton(withTitle: "Продолжить")
         dialog.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
         dialog.beginSheetModal(for: window) { response in
             guard response == .alertFirstButtonReturn else { return }
             let ip = host ? interfaces.titleOfSelectedItem ?? "" : address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let code = invite.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard self.privateIPv4(ip), host || code.utf8.count == 100 else {
-                self.lanStatus.stringValue = "Проверьте IPv4 и код приглашения."
+            let short = code.range(of: #"\A[A-Za-z0-9]{6,12}\z"#, options: .regularExpression) != nil
+            let long = code.range(of: #"\AR1-[0-9a-f]{64}-[0-9a-f]{32}\z"#, options: .regularExpression) != nil
+            guard self.privateIPv4(ip), host ? (code.isEmpty || short) : (short || long) else {
+                self.lanStatus.stringValue = "Проверьте IPv4 и код. Короткий код содержит 6–12 латинских букв или цифр."
                 return
             }
             self.stopLan()
             self.lanDesired = true
-            self.prepareLanProfile(host: host, address: ip, code: code, create: true)
+            self.prepareLanProfile(host: host, address: ip, code: code, replaceTrust: retry.state == .on, create: true)
         }
     }
 
-    private func prepareLanProfile(host: Bool, address: String, code: String, create: Bool) {
+    private func confirmServerCard() {
+        let dialog = NSAlert()
+        dialog.messageText = "Подтвердите сервер"
+        dialog.informativeText = "Вставьте карточку, полученную от хоста через доверенный канал."
+        let field = InputField(frame: .zero)
+        field.widthAnchor.constraint(equalToConstant: 290).isActive = true
+        let fields = NSStackView(views: [field, PasteButton("Вставить", field: field)])
+        fields.frame = NSRect(x: 0, y: 0, width: 385, height: 32)
+        dialog.accessoryView = fields
+        dialog.window.initialFirstResponder = field
+        dialog.addButton(withTitle: "Сверить и подключиться")
+        dialog.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+        dialog.beginSheetModal(for: window) { response in
+            let card = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if response == .alertFirstButtonReturn && !card.isEmpty {
+                try? self.sendLan(["command": "trust", "card": card])
+            } else {
+                self.stopLan()
+                self.lanStatus.stringValue = "Подключение отменено."
+            }
+        }
+    }
+
+    private func prepareLanProfile(host: Bool, address: String, code: String, replaceTrust: Bool, create: Bool) {
         readProfiles(lan: true) { catalog in
             if let uid = catalog.activeId {
                 self.finish("Окружение готово.")
-                self.startLan(host: host, address: address, code: code, player: String(uid))
+                self.startLan(host: host, address: address, code: code, replaceTrust: replaceTrust, player: String(uid))
             } else if catalog.profiles.isEmpty && create {
                 self.newProfile(first: true, lan: true) {
-                    self.prepareLanProfile(host: host, address: address, code: code, create: false)
+                    self.prepareLanProfile(host: host, address: address, code: code, replaceTrust: replaceTrust, create: false)
                 }
             } else {
                 self.finish("LAN-профиль недоступен.")
@@ -710,13 +805,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func startLan(host: Bool, address: String, code: String, player: String) {
+    private func startLan(host: Bool, address: String, code: String, replaceTrust: Bool, player: String) {
         let process = Process()
         process.executableURL = python
         process.arguments = ["-E", "-s", "-B", mac.appendingPathComponent("lan/launcher_service.py").path,
             "--source", root.appendingPathComponent("Runtime/macOS/gwent-ai").path,
             "--database", root.appendingPathComponent("Profiles/LAN/Matches.sqlite3").path,
-            "--cache", root.appendingPathComponent("Cache/Sessions").path]
+            "--cache", root.appendingPathComponent("Cache/Sessions").path,
+            "--state", root.appendingPathComponent("Settings/LAN").path]
         process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         let input = Pipe()
         let output = Pipe()
@@ -729,9 +825,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             lanInput = input.fileHandleForWriting
             lanAddress = address
             lanGuest = !host
+            lanEndedMessage = nil
             lanStatus.stringValue = "Подключение LAN…"
             refresh()
-            try sendLan(["command": host ? "host" : "join", "address": address, "invitation": code, "player": player])
+            try sendLan(["command": host ? "host" : "join", "address": address, "invitation": code,
+                         "code": host ? code : "", "replace_trust": replaceTrust, "player": player])
         } catch {
             stopLan()
             lanStatus.stringValue = "Служба LAN не запустилась."
@@ -754,7 +852,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.async {
                 guard self.lanProcess === process else { return }
                 self.stopLan()
-                self.lanStatus.stringValue = "LAN-сеанс завершён или не подтверждён."
+                self.lanStatus.stringValue = self.lanEndedMessage ?? "LAN-сеанс завершён или не подтверждён."
             }
         }
     }
@@ -771,8 +869,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
               let event = value["event"] as? String else { return }
         switch event {
         case "invitation":
-            lanCode = value["invitation"] as? String ?? ""
-            lanStatus.stringValue = "Передайте IP и код через доверенный канал."
+            lanCode = value["code"] as? String ?? ""
+            lanCard = value["card"] as? String ?? ""
+            lanStatus.stringValue = "Код действует 3 минуты. Для первого подключения передайте карточку сервера."
+        case "trust_required":
+            confirmServerCard()
+        case "expired", "attempts_exhausted":
+            lanEndedMessage = "Код аннулирован. Создайте новый LAN-сеанс."
+        case "error" where value["reason"] as? String == "certificate_mismatch":
+            lanEndedMessage = "Сертификат изменился. Получите карточку у хоста и подтвердите сервер заново."
         case "confirm_guest":
             guard let request = value["request_id"] as? String else { return }
             let dialog = NSAlert()
@@ -806,6 +911,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         lanProcess = nil
         lanConnection = nil
         lanCode = ""
+        lanCard = ""
         lanAddress = ""
         try? lanInput?.close()
         lanInput = nil
@@ -819,6 +925,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func copyLanAddress() { copyLanText(lanAddress) }
     @objc private func copyLanCode() { copyLanText(lanCode) }
+    @objc private func copyLanTrust() { copyLanText(lanCard) }
 
     private func copyLanText(_ text: String) {
         guard !text.isEmpty else { return }
@@ -1145,7 +1252,54 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 }
 
-if CommandLine.arguments.contains("--reborn-ci-work-areas") {
+private func verifyClipboard() {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    installMainMenu(app)
+    app.finishLaunching()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 110),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    let field = InputField(frame: NSRect(x: 15, y: 45, width: 260, height: 24))
+    window.contentView?.addSubview(field)
+    window.makeKeyAndOrderFront(nil)
+    precondition(window.makeFirstResponder(field))
+    precondition(field.currentEditor() != nil)
+    let general = NSPasteboard.general
+    general.clearContents()
+    general.setString("Ведьмак-42", forType: .string)
+
+    func press(_ key: String, _ keyCode: UInt16) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                     characters: key, charactersIgnoringModifiers: key,
+                                     isARepeat: false, keyCode: keyCode)!
+        precondition(app.mainMenu!.performKeyEquivalent(with: event))
+    }
+
+    press("v", 9)
+    precondition(field.currentEditor()?.string == "Ведьмак-42")
+    press("a", 0)
+    press("c", 8)
+    precondition(general.string(forType: .string) == "Ведьмак-42")
+    press("x", 7)
+    precondition(field.currentEditor()?.string == "")
+    let menu = field.menu(for: NSEvent.mouseEvent(with: .rightMouseDown, location: .zero,
+                          modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                          context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+    precondition(menu?.items.compactMap(\.action).count == 4)
+    for (title, value) in [("Вставить IP", "192.168.1.25"), ("Вставить приглашение", "ABCD1234")] {
+        general.clearContents()
+        general.setString(value, forType: .string)
+        let button = PasteButton(title, field: field)
+        button.performClick(nil)
+        precondition(field.stringValue == value)
+    }
+    print("PASS: AppKit Edit shortcuts, text-field context menu, IP and invitation paste buttons.")
+}
+
+if CommandLine.arguments.contains("--reborn-ci-clipboard") {
+    verifyClipboard()
+} else if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     print(GameOptions.currentWorkAreas())
 } else if CommandLine.arguments.contains("--reborn-ci-settings") {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1207,6 +1361,7 @@ if CommandLine.arguments.contains("--reborn-ci-work-areas") {
     print(versionLabel(String(releaseTag(.main).dropFirst(5))))
 } else {
     let owner = Launcher()
+    installMainMenu(NSApplication.shared)
     NSApplication.shared.delegate = owner
     NSApplication.shared.setActivationPolicy(.regular)
     NSApplication.shared.run()
