@@ -2,6 +2,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
+from socketserver import TCPServer
 import threading
 import asyncio
 from contextlib import suppress
@@ -122,7 +123,14 @@ def http_adapter(bridge, legacy, loop, port=0):
             except (ValueError, TimeoutError, OSError):
                 self.send_error(400)
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class LoopbackHTTPServer(ThreadingHTTPServer):
+        def server_bind(self):
+            # HTTPServer performs a blocking reverse DNS lookup by default.
+            # This listener always binds a literal local address.
+            TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address
+
+    return LoopbackHTTPServer(("127.0.0.1", port), Handler)
 
 
 async def run(args):
