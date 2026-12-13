@@ -1284,6 +1284,7 @@ private func verifyClipboard() {
                                      characters: key, charactersIgnoringModifiers: key,
                                      isARepeat: false, keyCode: keyCode)!
         check(app.mainMenu!.performKeyEquivalent(with: event), "Cmd+" + key + " did not dispatch")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
     }
 
     press("v", 9)
