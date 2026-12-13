@@ -2,12 +2,24 @@ import AppKit
 import Darwin
 import UniformTypeIdentifiers
 
+private let editCommands = [
+    ("Вырезать", "cut:", "x"), ("Копировать", "copy:", "c"),
+    ("Вставить", "paste:", "v"), ("Выбрать всё", "selectAll:", "a")
+]
+
+private func dispatchEditKey(_ event: NSEvent, in window: NSWindow?) -> NSEvent? {
+    guard event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command,
+          let key = event.charactersIgnoringModifiers?.lowercased(),
+          let command = editCommands.first(where: { $0.2 == key }),
+          let editor = window?.firstResponder as? NSText,
+          editor.tryToPerform(NSSelectorFromString(command.1), with: nil)
+    else { return event }
+    return nil
+}
+
 private func editMenu() -> NSMenu {
     let menu = NSMenu(title: "Правка")
-    for (title, action, key) in [
-        ("Вырезать", "cut:", "x"), ("Копировать", "copy:", "c"),
-        ("Вставить", "paste:", "v"), ("Выбрать всё", "selectAll:", "a")
-    ] {
+    for (title, action, key) in editCommands {
         menu.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
     }
     return menu
@@ -1283,8 +1295,7 @@ private func verifyClipboard() {
                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                      characters: key, charactersIgnoringModifiers: key,
                                      isARepeat: false, keyCode: keyCode)!
-        check(app.mainMenu!.performKeyEquivalent(with: event), "Cmd+" + key + " did not dispatch")
-        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        check(dispatchEditKey(event, in: window) == nil, "Cmd+" + key + " did not dispatch")
     }
 
     press("v", 9)
@@ -1375,5 +1386,9 @@ if CommandLine.arguments.contains("--reborn-ci-clipboard") {
     installMainMenu(NSApplication.shared)
     NSApplication.shared.delegate = owner
     NSApplication.shared.setActivationPolicy(.regular)
+    let editorKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        dispatchEditKey(event, in: event.window ?? NSApplication.shared.keyWindow)
+    }
     NSApplication.shared.run()
+    if let editorKeys { NSEvent.removeMonitor(editorKeys) }
 }
