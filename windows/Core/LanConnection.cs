@@ -34,8 +34,9 @@ public sealed class LanConnection
         if (entry is null || UnityPatch.Digest(source) != entry[..64].ToLowerInvariant())
             throw new InvalidDataException("LAN client adapter failed package SHA-256 verification.");
         var copy = new VerifiedCopy(target, entry[..64].ToLowerInvariant());
-        // Remove a leftover copy only when it matches the distributed adapter.
-        copy.Dispose();
+        // Also recognize the adapter left by an interrupted session of the
+        // previously published build. Other files retain the normal checks.
+        copy.Remove(allowPrevious: true);
         if (connection is null) return null;
         var staging = storage.PathFor($"Game/Client/Mods/.reborn-lan-{Guid.NewGuid():N}.tmp");
         try
@@ -51,10 +52,16 @@ public sealed class LanConnection
 
     private sealed class VerifiedCopy(string path, string digest) : IDisposable
     {
-        public void Dispose()
+        public void Dispose() => Remove(allowPrevious: false);
+
+        internal void Remove(bool allowPrevious)
         {
             if (!File.Exists(path)) return;
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || UnityPatch.Digest(path) != digest)
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("A linked RebornLan.dll is present in Mods. It was left untouched.");
+            var actual = UnityPatch.Digest(path);
+            const string previous = "aa13b5fe72d6302a6d9c5734c09783b1c30ce782b372161b42e0fdfe633cd04e";
+            if (actual != digest && (!allowPrevious || actual != previous))
                 throw new InvalidDataException("A different RebornLan.dll is present in Mods. It was left untouched.");
             File.Delete(path);
         }

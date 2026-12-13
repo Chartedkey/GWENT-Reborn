@@ -646,9 +646,12 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         info.Environment.Remove("REBORN_LAN_HTTP");
         info.Environment.Remove("REBORN_LAN_LOCAL_TOKEN");
         info.Environment.Remove("REBORN_LAN_BOOTSTRAP");
+        info.Environment.Remove("REBORN_LAN_CLIENT_LOG");
         if (lan is not null)
         {
             lan.Configure(info);
+            if (storage is { } lanStorage)
+                info.Environment["REBORN_LAN_CLIENT_LOG"] = lanStorage.PathFor("Logs/Windows/lan-client.log");
             info.Environment["REBORN_LAN_BOOTSTRAP"] = ClientStore.SafePath(
                 Path.GetDirectoryName(profileModule!)!, "lan/backend.py");
         }

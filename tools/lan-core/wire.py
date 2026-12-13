@@ -31,6 +31,25 @@ PLAYER_NETWORK_STATISTICS = 0x07
 STATISTICS_SIZE = 8 + struct.calcsize("<5d")
 
 
+def diagnostic_action(frame):
+    if frame[:2] != b"\0\0":
+        return 0
+    # Native GwentCommand starts with a channel byte and a decimal ActionID
+    # followed by a UTF-16LE semicolon. Never read or log its parameters.
+    value = 0
+    for offset in range(9, min(len(frame) - 1, 18), 2):
+        char = frame[offset]
+        if frame[offset + 1] != 0:
+            return 0
+        if char == 59:
+            return value if (100 <= value <= 112 or value == 115 or 400 <= value <= 409
+                             or 900 <= value <= 902) else 0
+        if not 48 <= char <= 57:
+            return 0
+        value = value * 10 + char - 48
+    return 0
+
+
 async def run_room(session, room, wire, trace=lambda *_: None):
     sockets = [room.sockets[player] for player in room.players]
     counters = [1, 1]
@@ -80,7 +99,10 @@ async def run_room(session, room, wire, trace=lambda *_: None):
                 raise Refused("bad_frame")
             kind, command, target, dest = message[:4]
             received = wire.get_seq(message)
-            if traced < 32:
+            action = diagnostic_action(message)
+            if action:
+                record("action_in", slot, f"action={action} seq={received} target={target} targetPlayer={dest}")
+            elif traced < 32:
                 record("frame", slot, f"type={kind:02x} command={command:02x} seq={received}")
                 traced += 1
             if wire.is_ping(message):
@@ -155,9 +177,16 @@ async def run_room(session, room, wire, trace=lambda *_: None):
                     rewritten = bytearray(message)
                     struct.pack_into("<I", rewritten, 4, seq)
                     rewritten[3] = slot
+                    if action:
+                        record("action_forward", slot, f"action={action} seq={received} out={seq} to=P{other} stamp={slot}")
                     return bytes(rewritten)
                 await send(other, forward)
+            elif action:
+                drop = "duplicate" if replay else "terminal" if room.finished else "self_target"
+                record("action_drop", slot, f"action={action} seq={received} reason={drop}")
             await send(slot, lambda seq: wire.build_confirm_received(highest, seq))
+            if action:
+                record("action_ack", slot, f"action={action} seq={received} cumulative={highest}")
 
     workers = []
     wait_ready = asyncio.create_task(ready.wait())

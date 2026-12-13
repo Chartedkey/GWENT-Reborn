@@ -11,6 +11,7 @@ using HarmonyLib;
 using MelonLoader;
 using Newtonsoft.Json.Linq;
 using RedTools;
+using RedNetwork;
 using UnityEngine;
 
 [assembly: MelonInfo(typeof(RebornLan.Client), "Reborn LAN Core", "0.4.0", "GWENT Reborn")]
@@ -63,6 +64,7 @@ namespace RebornLan
                 harmony.UnpatchSelf();
                 MelonLogger.Error("LAN core unavailable: " + error.GetType().Name);
             }
+            if (installed) MatchTrace.Install();
         }
 
         private static void Patch(HarmonyLib.Harmony harmony, Type type, string method, string prefix, string postfix)
@@ -82,6 +84,7 @@ namespace RebornLan
         public override void OnUpdate()
         {
             if (!installed) return;
+            MatchTrace.Sample();
             bool menu = AtMenu();
             if (menu != lastMenu)
             {
@@ -164,12 +167,17 @@ namespace RebornLan
                 || endpoint.Host != "127.0.0.1" || endpoint.Scheme != "ws") return;
             string[] parts = endpoint.AbsolutePath.Split('/');
             if (parts.Length != 4 || parts[2] != "game") return;
-            try { matchId = new Guid(parts[3]).ToString(); }
+            try
+            {
+                matchId = new Guid(parts[3]).ToString();
+                MatchTrace.Start(matchId);
+            }
             catch (FormatException) { }
         }
 
         private static void ResetAuthority()
         {
+            MatchTrace.Stop();
             matchId = null;
             if (!ReferenceEquals(mask, null)) mask.SetValue(null, false);
         }
@@ -180,6 +188,7 @@ namespace RebornLan
             if (id == null) return;
             var winner = __instance.Winner;
             var reason = __instance.EndGameReason;
+            MatchTrace.Outcome(winner, reason);
             if (reason != EEndGameReason.PlayerForfeit && reason != EEndGameReason.Normal) return;
             var players = __instance.GameController.PlayerManager;
             var p1 = players.GetPlayer(EPlayerId.P1);
@@ -208,6 +217,236 @@ namespace RebornLan
             using (var response = request.GetResponse())
             using (var reader = new StreamReader(response.GetResponseStream()))
                 return JObject.Parse(reader.ReadToEnd());
+        }
+    }
+
+    // Observes the native dispatcher and engine without changing their decisions.
+    internal static class MatchTrace
+    {
+        private static readonly object Gate = new object();
+        private static string match;
+        private static string logFile;
+        private static GameController controller;
+        private static float nextSample;
+        private const long MaxBytes = 512 * 1024;
+
+        internal static void Install()
+        {
+            var harmony = new HarmonyLib.Harmony("com.chartedkey.gwent-reborn.lan-diagnostics");
+            try
+            {
+                logFile = Environment.GetEnvironmentVariable("REBORN_LAN_CLIENT_LOG");
+                Add(harmony, typeof(RedLobbyManager), "ProcessBundle", "Bundle", "BundleResult", null);
+                Add(harmony, typeof(ANetworkConnector), "ExecuteCommand", "Execute", null, "Executed");
+                Add(harmony, typeof(ActionManager), "ApplyAction", null, "Applied", null);
+                Add(harmony, typeof(RequestPlayCardAction), "ForceResolve", "BeforeResolve", "AfterResolve", null);
+                Add(harmony, typeof(OnlineNetworkConnector), "GameFinishedHandler", "Finished", null, null);
+            }
+            catch (Exception error)
+            {
+                harmony.UnpatchSelf();
+                MelonLogger.Warning("LAN match diagnostics unavailable: " + error.GetType().Name);
+            }
+        }
+
+        private static void Add(HarmonyLib.Harmony harmony, Type type, string method, string prefix, string postfix, string finalizer)
+        {
+            var target = AccessTools.DeclaredMethod(type, method);
+            if (ReferenceEquals(target, null)) throw new MissingMethodException(type.FullName, method);
+            harmony.Patch(target, Hook(prefix), Hook(postfix), null, Hook(finalizer), null);
+        }
+
+        private static HarmonyMethod Hook(string name)
+        {
+            if (name == null) return null;
+            var method = new HarmonyMethod(AccessTools.DeclaredMethod(typeof(MatchTrace), name));
+            method.priority = Priority.Last;
+            return method;
+        }
+
+        internal static void Start(string id)
+        {
+            match = id;
+            nextSample = 0;
+            Write("lobby_enter");
+        }
+
+        internal static void Stop()
+        {
+            Write("lobby_exit");
+            match = null;
+            controller = null;
+        }
+
+        internal static void Outcome(EPlayerId winner, EEndGameReason reason)
+        {
+            Write("outcome winner=" + (int)winner + " reason=" + (int)reason);
+        }
+
+        private static void Write(string detail)
+        {
+            var id = match;
+            if (id == null) return;
+            try
+            {
+                lock (Gate)
+                {
+                    if (string.IsNullOrEmpty(logFile)) return;
+                    var file = new FileInfo(logFile);
+                    if (file.Exists && (file.Attributes & FileAttributes.ReparsePoint) != 0) return;
+                    if (file.Exists && file.Length >= MaxBytes)
+                    {
+                        var previous = logFile + ".1";
+                        if (File.Exists(previous)) File.Delete(previous);
+                        File.Move(logFile, previous);
+                    }
+                    File.AppendAllText(logFile, DateTime.UtcNow.ToString("o") + " match=" + id + " " + detail + "\n");
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private static bool Significant(int action)
+        {
+            return action != 0 && ((action >= 100 && action <= 112) || action == 115 ||
+                (action >= 400 && action <= 409) || (action >= 900 && action <= 902));
+        }
+
+        private static int ActionId(string raw)
+        {
+            int value = 0;
+            if (raw != null)
+                for (int i = 0; i < raw.Length && i < 5; i++)
+                {
+                    char c = raw[i];
+                    if (c == ';') return i == 0 ? 0 : value;
+                    if (c < '0' || c > '9') return 0;
+                    value = 10 * value + c - '0';
+                }
+            return 0;
+        }
+
+        private static int BundleAction(RedBundle bundle)
+        {
+            if (bundle.TypeID != 0 || bundle.CommandID != 0) return 0;
+            var data = bundle.Payload;
+            if (data == null || data.Length < 3) return 0;
+            // Decode only the first numeric UTF-16LE field; no card, target or
+            // other payload parameter is retained or written to the log.
+            int value = 0;
+            for (int i = 1; i + 1 < data.Length && i <= 9; i += 2)
+            {
+                if (data[i + 1] != 0) return 0;
+                int c = data[i];
+                if (c == 59) return i == 1 ? 0 : value;
+                if (c < 48 || c > 57) return 0;
+                value = 10 * value + c - 48;
+            }
+            return 0;
+        }
+
+        private static void Bundle(RedBundle __0, out bool __state)
+        {
+            __state = false;
+            if (match == null) return;
+            try
+            {
+                var action = BundleAction(__0);
+                if (!Significant(action)) return;
+                __state = true;
+                Write("bundle_in seq=" + __0.BundleID + " sender=" +
+                    (__0.Sender == null ? -1 : __0.Sender.PlayerID) + " target=" + (int)__0.Target +
+                    " targetPlayer=" + __0.TargetPlayerID + " action=" + action);
+            }
+            catch (Exception) { }
+        }
+
+        private static void BundleResult(RedBundle __0, bool __state, bool __result)
+        {
+            if (__state) Write("bundle_dispatch seq=" + __0.BundleID + " accepted=" + __result);
+        }
+
+        private static void Execute(ANetworkConnector __instance, string __0, EPlayerId __1, out int __state)
+        {
+            __state = 0;
+            if (match == null || !(__instance is OnlineNetworkConnector)) return;
+            try
+            {
+                controller = __instance.GameInstance.GameController;
+                var action = ActionId(__0);
+                if (!Significant(action)) return;
+                __state = action;
+                Write("execute_begin action=" + action + " sender=" + (int)__1 + " local=" +
+                    (int)__instance.PlayerId + " authority=" + __instance.HasAuthority +
+                    " paused=" + controller.IsLogicPaused);
+            }
+            catch (Exception) { }
+        }
+
+        private static Exception Executed(Exception __exception, int __state)
+        {
+            if (__state != 0)
+                Write("execute_end action=" + __state + " result=" +
+                    (__exception == null ? "accepted" : __exception.GetType().Name));
+            return __exception;
+        }
+
+        private static void Applied(AAction __0)
+        {
+            if (match == null || controller == null || __0 == null || !Significant((int)__0.ActionID)) return;
+            try
+            {
+                var player = __0 as APlayerAction;
+                Write("applied action=" + (int)__0.ActionID + " player=" +
+                    (player == null ? 0 : (int)player.PlayerId));
+            }
+            catch (Exception) { }
+        }
+
+        private static void BeforeResolve(RequestPlayCardAction __instance) { Request("force_before", __instance); }
+        private static void AfterResolve(RequestPlayCardAction __instance) { Request("force_after", __instance); }
+
+        private static void Request(string stage, RequestPlayCardAction action)
+        {
+            if (match == null || controller == null) return;
+            try
+            {
+                Write(stage + " request=" + action.Id + " player=" + (int)action.PlayerId +
+                    " targetPlayer=" + (int)action.TargetPlayer + " fulfilled=" + action.IsFulfilled() +
+                    " expired=" + action.Expired + " passed=" + action.PlayerPassed);
+            }
+            catch (Exception) { }
+        }
+
+        internal static void Sample()
+        {
+            if (match == null || Time.realtimeSinceStartup < nextSample) return;
+            nextSample = Time.realtimeSinceStartup + 2f;
+            try
+            {
+                if (controller == null)
+                {
+                    var app = ASingleton<GwentApp>.Instance;
+                    if (app != null && app.Battle != null)
+                        controller = app.Battle.Game.GameController;
+                }
+                var game = controller;
+                if (game == null) return;
+                Write("state authority=" + game.HasAuthority + " state=" + game.StateMachine.GetCurrentStateID() +
+                    " paused=" + game.IsLogicPaused + " currentPlayer=" + (int)game.PlayerManager.CurrentPlayerId +
+                    " pauses=" + game.PauseRequests.Count);
+                foreach (var request in game.RequestManager.Requests)
+                {
+                    var play = request as RequestPlayCardAction;
+                    if (play != null) Request("play_request", play);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private static void Finished(LobbyEventArgs __1)
+        {
+            if (match != null && __1 != null) Write("game_finished status=" + (int)__1.Status);
         }
     }
 }

@@ -52,6 +52,10 @@ async def gameplay(sockets, wire, owner, guest):
     samples = json.loads(native.read_bytes()) if native else None
     stats_payload = bytes.fromhex(samples["stats"]) if samples else struct.pack("<5d", 1, 2, 3, 0.1, 0.01)
     for player in (owner, guest):
+        for ping_id in range(40):
+            ping = b"\xff\x15\0\xff" + struct.pack("<I", ping_id)
+            await sockets[player].send(ping)
+            assert await read(player) == wire.make_pong(ping)
         await sockets[player].send(wire.build_red_bundle(wire.CMD_PLAYER_TIME_REQ, struct.pack("<d", 1.0), 2))
         clock = await read(player)
         assert clock[:2] == bytes((255, wire.CMD_CURRENT_TIME_RES))
@@ -60,7 +64,7 @@ async def gameplay(sockets, wire, owner, guest):
         assert last[player] == wire.get_seq(clock) + 1
 
     p1_action = bytes.fromhex(samples["game"]) if samples else b"\0" + "10;1;0;0;0;256".encode("utf-16-le")
-    p2_action = b"\0" + "8;2;0".encode("utf-16-le")
+    p2_action = b"\0" + "404;2;PRIVATE_FIXTURE".encode("utf-16-le")
     for number, (player, peer, payload) in enumerate(((owner, guest, p1_action), (guest, owner, p2_action),
                                                       (owner, guest, p1_action)), 4):
         number = 2 * number
@@ -318,7 +322,9 @@ async def test(root, folder):
                 assert (await rpc(A, "status"))["room"] is None
 
         assert all(any(e[0] == match and e[2] == "room_end" for e in trace) for match in uuids)
-        assert not any(token in str(trace) for token in (*TOKENS.values(), "Fixture", "ignored-local-key"))
+        assert all(any(e[0] == match and e[1] == 2 and e[2] == "action_forward" and "action=404" in e[3]
+                       for e in trace) for match in uuids)
+        assert not any(token in str(trace) for token in (*TOKENS.values(), "Fixture", "PRIVATE_FIXTURE", "ignored-local-key"))
         rows = service.session.db.execute("SELECT status FROM match WHERE id IN (%s)" % ",".join("?" * len(uuids)), tuple(uuids))
         assert sorted(row[0] for row in rows) == ["aborted", "aborted", "agreed", "conflicted"]
         assert service.session.db.execute("SELECT COUNT(*) FROM receipt").fetchone()[0] == 4

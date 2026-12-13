@@ -3,6 +3,12 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--lan-diagnostics-update", var installedTest22, var diagnosticsCandidate])
+{
+    await MelonIntegrityTests.VerifyUpdate(installedTest22, diagnosticsCandidate, "0.3.3-test.22", "0.3.3-test.23");
+    return;
+}
+
 if (args is ["--lan-gameplay-update", var installedTest21, var gameplayCandidate])
 {
     await MelonIntegrityTests.VerifyUpdate(installedTest21, gameplayCandidate, "0.3.3-test.21", "0.3.3-test.22");

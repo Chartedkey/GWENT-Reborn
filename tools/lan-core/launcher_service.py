@@ -37,7 +37,7 @@ def diagnostic(path, role, stage, category, initiator):
     append_diagnostic(path, f"{role} {stage} {category} initiator={initiator}")
 
 
-def append_diagnostic(path, message):
+def append_diagnostic(path, message, *, max_bytes=65536, rotate=False):
     if path is None:
         return
     line = f"{datetime.now(timezone.utc).isoformat()} {message}\n"
@@ -46,8 +46,10 @@ def append_diagnostic(path, message):
         flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
         if path.is_symlink():
             return
+        if rotate and path.is_file() and path.stat().st_size >= max_bytes:
+            path.replace(path.with_suffix(path.suffix + ".1"))
         with os.fdopen(os.open(path, flags, 0o600), "a", encoding="ascii") as output:
-            if output.tell() < 65536:
+            if output.tell() < max_bytes:
                 output.write(line)
     except OSError:
         pass
@@ -153,7 +155,8 @@ def game_trace(path, role):
         # The match is a canonical UUID. Details contain only fixed labels,
         # numeric header fields and a socket code, never a payload or path.
         player = f"P{slot}" if slot else "local"
-        append_diagnostic(log, f"match={match} role={role} player={player} stage={event} {detail}".rstrip())
+        append_diagnostic(log, f"match={match} role={role} player={player} stage={event} {detail}".rstrip(),
+                          max_bytes=512 * 1024, rotate=True)
 
     return trace
 
