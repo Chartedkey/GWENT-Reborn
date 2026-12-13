@@ -1114,6 +1114,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installMainMenu(app)
         app.finishLaunching()
         let launcher = Launcher()
+        // The native probe bypasses the normal profile dialog and launch lock.
+        // Never allow it to use a player installation.
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["CI"] == "true", let temporary = environment["RUNNER_TEMP"],
+              launcher.root.path.hasPrefix(URL(fileURLWithPath: temporary).resolvingSymlinksInPath().path + "/")
+        else { exit(2) }
         launcher.ready = true
         launcher.settings = try! LauncherSettings(launcher.root.appendingPathComponent("Settings/Launcher.json"))
         launcher.layout()
