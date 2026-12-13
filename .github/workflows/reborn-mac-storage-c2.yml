@@ -37,7 +37,7 @@ jobs:
             cp "$BASE_RESOURCES/mac/session-assets/$file" "$assets/"
           done
           python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lan_sha256"])'             "$BASE_RESOURCES/mac/session-assets/manifest.json" > "$assets/RebornLan.sha256"
-          shared=ee3c7c9da653bf4124a052a2431aab9b86f67705
+          shared=e250d35b6e33626d4f668394337e844fdab80f6a
           git fetch --depth=1 origin "$shared"
           for file in bridge.py launcher_service.py; do
             git show "$shared:tools/lan-core/$file" > "$assets/lan/$file"
