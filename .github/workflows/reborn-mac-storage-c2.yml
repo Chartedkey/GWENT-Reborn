@@ -1,7 +1,7 @@
-name: macOS LAN Casual UI
+name: macOS Friend Match gameplay
 on:
   push:
-    branches: [exp/lan-casual-mac-b24]
+    branches: [exp/lan-gameplay-mac-b25]
     paths: ['mac/**', 'tools/*dependency_archive.py', 'tools/*storage_maintenance.py', 'dependencies/**', '.github/workflows/reborn-mac-storage-c2.yml']
   workflow_dispatch:
 permissions:
@@ -14,23 +14,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Fetch and verify the accepted macOS test.15 package
+      - name: Fetch and verify the accepted macOS test.16 package
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           mkdir -p "$RUNNER_TEMP/profile-base/install"
           zip="$RUNNER_TEMP/accepted.zip"
           curl -fsSL --proto '=https' --proto-redir '=https' \
-            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.15/GWENT-Reborn-macOS-Storage-arm64.zip -o "$zip"
-          printf '%s  %s\n' 7227f5832378d251dee49a15d80a1a22663019a601c2d3e97f7285942f3aa145 "$zip" | shasum -a 256 -c
+            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.16/GWENT-Reborn-macOS-Storage-arm64.zip -o "$zip"
+          printf '%s  %s\n' bf346701d0123bce3ef27322d955a1da72c9c701ed85a04d62fdc2c0d2fc8a04 "$zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$zip" "$RUNNER_TEMP/profile-base/install"
           app="$RUNNER_TEMP/profile-base/install/GWENT Reborn/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
           echo "BASE_RESOURCES=$app/Contents/Resources" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          dotnet-version: '10.0.404'
-      - name: Build signed macOS test.16 with unchanged runtime
+      - name: Build signed macOS test.17 with unchanged runtime
         run: |
           set -euo pipefail
           assets="$RUNNER_TEMP/lan-session-assets"
@@ -40,38 +37,32 @@ jobs:
             cp "$BASE_RESOURCES/mac/session-assets/$file" "$assets/"
           done
           python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lan_sha256"])'             "$BASE_RESOURCES/mac/session-assets/manifest.json" > "$assets/RebornLan.sha256"
-          shared=1858e2e1dac22ef740da9ba86795848358b89b6d
+          shared=818a571033a870ded03bfff7b4e124fc55fb665e
           git fetch --depth=1 origin "$shared"
-          patch="$RUNNER_TEMP/casual-patch"
+          patch="$RUNNER_TEMP/gameplay-probe"
           mkdir "$patch"
-          git archive "$shared" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs tools/lan-core tools/lan-b0 | tar -xf - -C "$patch"
-          cecil="$patch/cecil.zip"
-          curl -fsSL --proto '=https' --proto-redir '=https' \
-            https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/mono.cecil.0.11.6.nupkg -o "$cecil"
-          printf '%s  %s\n' d2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5 "$cecil" | shasum -a 256 -c
-          unzip -q "$cecil" lib/netstandard2.0/Mono.Cecil.dll -d "$patch"
-          previous=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ai_sha256"])' "$BASE_RESOURCES/mac/session-assets/manifest.json")
-          dotnet run --project "$patch/windows/tools/PatchAI/PatchAI.csproj" -c Release \
-            "-p:CecilPath=$patch/lib/netstandard2.0/Mono.Cecil.dll" -- --casual-ui "$previous" "$assets/GwentAI.dll"
-          mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/lan-16" "0.1.8-test.16" "$assets"
+          git archive "$shared" tools/lan-core tools/lan-b0 | tar -xf - -C "$patch"
+          for file in wire.py gateway.py bridge.py pairing.py launcher_service.py; do
+            cp "$patch/tools/lan-core/$file" "$assets/lan/"
+          done
+          mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/lan-17" "0.1.8-test.17" "$assets"
       - name: Verify the extracted app and macOS storage boundaries
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/Проверка с пробелами"
           mkdir "$root"
-          /usr/bin/ditto -x -k "$RUNNER_TEMP/lan-16/GWENT-Reborn-macOS-Storage-arm64.zip" "$root"
+          /usr/bin/ditto -x -k "$RUNNER_TEMP/lan-17/GWENT-Reborn-macOS-Storage-arm64.zip" "$root"
           test "$(find "$root" -mindepth 1 -maxdepth 1 -print | wc -l | tr -d ' ')" = 1
           game="$root/GWENT Reborn"
           app="$game/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
           resources="$app/Contents/Resources"
           cmp mac/profile_registration.py "$resources/mac/profile_registration.py"
-          for file in RebornWindow.exe RebornLan.dll; do
+          for file in RebornWindow.exe RebornLan.dll GwentAI.dll; do
             cmp "$BASE_RESOURCES/mac/session-assets/$file" "$resources/mac/session-assets/$file"
           done
           cmp "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$resources/mac/support/runtime.tar.xz"
-          diff -r "$BASE_RESOURCES/mac/lan" "$resources/mac/lan"
-          dotnet run --project "$RUNNER_TEMP/casual-patch/windows/tools/TestCasual/TestCasual.csproj" -c Release -- "$resources/mac/session-assets/GwentAI.dll"
+          diff -r -x wire.py -x gateway.py -x bridge.py -x pairing.py -x launcher_service.py "$BASE_RESOURCES/mac/lan" "$resources/mac/lan"
           "$app/Contents/MacOS/GWENT Reborn" --reborn-ci-clipboard
           "$resources/python/bin/python3" -E -s -B "$resources/mac/lan/launcher_service.py" --help
           legacy="$HOME/Library/Application Support/GWENT-Reborn/Mac-0A-2"
@@ -88,7 +79,7 @@ jobs:
           test "$(find "$legacy" -type f | wc -l | tr -d ' ')" = 1
           /usr/bin/codesign --verify --deep --strict "$app"
           cd "$game"
-          find . -maxdepth 3 -print | LC_ALL=C sort > "$RUNNER_TEMP/lan-16/Storage-C2-directory-tree.txt"
+          find . -maxdepth 3 -print | LC_ALL=C sort > "$RUNNER_TEMP/lan-17/Storage-C2-directory-tree.txt"
           "$resources/python/bin/python3" -B -m unittest discover -s "$GITHUB_WORKSPACE/tools" -p test_storage_maintenance.py -v
           "$resources/python/bin/python3" -B "$resources/mac/storage_maintenance.py" --platform macos --root "$game" backup "$root/backup.zip"
           "$resources/python/bin/python3" -B "$resources/mac/storage_maintenance.py" --platform macos --root "$game" restore "$root/backup.zip"
@@ -107,7 +98,7 @@ jobs:
           print("PASS: verified old signed app quarantined and restored on Apple Silicon")
           PY_TEST
           "$resources/python/bin/python3" -B "$resources/mac/dependency_archive.py" --help
-          (cd "$RUNNER_TEMP/lan-16"; shasum -a 256 -c SHA256SUMS)
+          (cd "$RUNNER_TEMP/lan-17"; shasum -a 256 -c SHA256SUMS)
       - name: Verify both roles for 120 seconds on private IPv4 in the signed Swift launcher
         run: |
           set -euo pipefail
@@ -121,10 +112,11 @@ jobs:
           printf '%s  %s\n' d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11 "$RUNNER_TEMP/lan-source.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/scripts/selfsigned.py' 'gwent-ai/server/deploy/relay.py' -d "$source"
           "$python" -B mac/ci_lan_launcher.py "$app"
-          PYTHONPATH="$app/Contents/Resources/mac/lan" "$python" -B "$RUNNER_TEMP/casual-patch/tools/lan-core/test_lan.py" "$source/gwent-ai"
+          export REBORN_TEST_LAN_CORE="$app/Contents/Resources/mac/lan"
+          PYTHONPATH="$REBORN_TEST_LAN_CORE" "$python" -B "$RUNNER_TEMP/gameplay-probe/tools/lan-core/test_lan.py" "$source/gwent-ai"
       - name: Verify complete update, component reuse, rollback and recovery
         run: |
-          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/lan-16" mac-v0.1.8-test.15 mac-v0.1.8-test.16
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/lan-17" mac-v0.1.8-test.16 mac-v0.1.8-test.17
       - name: Run the pinned Wine and TLS smoke checks
         run: |
           set -euo pipefail
@@ -143,14 +135,14 @@ jobs:
           export REBORN_CI_PROFILE_MODULE="$RUNNER_TEMP/Проверка с пробелами/GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/local_profiles.py"
           export REBORN_CI_WHEEL="$RUNNER_TEMP/wheelhouse/$wheel"
           export REBORN_CI_LAN_SERVICE="${REBORN_CI_PROFILE_MODULE%/*}/lan/launcher_service.py"
-          export REBORN_CI_LAN_TEST="$RUNNER_TEMP/casual-patch/tools/lan-core/test_launcher_service.py"
+          export REBORN_CI_LAN_TEST="$RUNNER_TEMP/gameplay-probe/tools/lan-core/test_launcher_service.py"
           "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_runtime.py "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$uv/uv"
       - name: Upload checked LAN candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: GWENT-Reborn-macOS-LAN-candidate-test.16
+          name: GWENT-Reborn-macOS-LAN-candidate-test.17
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/lan-16/GWENT-Reborn-macOS-Storage-*.zip
-            ${{ runner.temp }}/lan-16/GWENT-Reborn-macOS-Storage-update.json
-            ${{ runner.temp }}/lan-16/SHA256SUMS
+            ${{ runner.temp }}/lan-17/GWENT-Reborn-macOS-Storage-*.zip
+            ${{ runner.temp }}/lan-17/GWENT-Reborn-macOS-Storage-update.json
+            ${{ runner.temp }}/lan-17/SHA256SUMS
