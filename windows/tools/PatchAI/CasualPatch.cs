@@ -154,6 +154,9 @@ internal static class CasualPatch
 
         MethodReference MapMethod(MethodReference called)
         {
+            if (called.Name is "op_Equality" or "op_Inequality" &&
+                called.DeclaringType.FullName is "System.Type" or "System.Reflection.MethodInfo")
+                throw new InvalidDataException($"Original Unity Mono does not provide {called.FullName}.");
             var copy = new MethodReference(called.Name, MapType(called.ReturnType), MapType(called.DeclaringType))
             {
                 HasThis = called.HasThis,

@@ -58,7 +58,7 @@ jobs:
           }
           $public = Get-Content -LiteralPath $publicManifest -Raw | ConvertFrom-Json
           if ((Get-Content -LiteralPath (Join-Path $prior 'SHA256SUMS') -Raw) -cne $public.sums) {
-            throw 'Test.18 package differs from the published manifest.'
+            throw 'Test.20 package differs from the published manifest.'
           }
           "REBORN_OLD_ROOT=$root" >> $env:GITHUB_ENV
           ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.21' -Destination artifacts -ReuseRuntimeFrom $prior -RefreshCasualUi

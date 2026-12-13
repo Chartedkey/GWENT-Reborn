@@ -231,7 +231,7 @@ internal static class LocalCasual
             if (s_Vertical != null)
                 DestroyComponent(s_Vertical);
             SetProperty(s_ButtonSlotSize, "preferredHeight", s_OriginalSlotHeight);
-            if (s_OriginalLayoutType != null)
+            if (s_OriginalLayoutType is not null)
             {
                 var horizontal = AddComponent(s_LayoutOwner, s_OriginalLayoutType);
                 for (int i = 0; i < s_OriginalLayoutProperties.Length; i++)
@@ -342,7 +342,7 @@ internal static class LocalCasual
                 if (assembly.GetName().Name != "RebornLan")
                     continue;
                 var lan = assembly.GetType("RebornLan.Client", false);
-                var method = lan == null ? null : lan.GetMethod(name, BindingFlags.Public | BindingFlags.Static);
+                var method = lan is null ? null : lan.GetMethod(name, BindingFlags.Public | BindingFlags.Static);
                 return ReferenceEquals(method, null) ? null : method.Invoke(null, new object[0]);
             }
             return null;
