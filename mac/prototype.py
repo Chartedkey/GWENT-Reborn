@@ -265,6 +265,7 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
                     len(token) != 64 or set(token) - set("0123456789abcdef")):
                 raise ValueError("Активное LAN-подключение не подтверждено.")
             env.update(REBORN_LAN_HTTP=port, REBORN_LAN_LOCAL_TOKEN=token)
+            client_log = str(logs / "lan-client.log")
 
         def transform(source):
             if base_transform:
@@ -275,6 +276,9 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
                                           f'Path({str(lan_data)!r}) / "Data_definitions", target_is_directory=True')
             if not check and create_profile is None:
                 helper = str(Path(__file__).with_name("lan") / "backend.py")
+                source = overlay.replace_once(source, "        session.game_environment(args, env)",
+                    f"        session.game_environment(args, env)\n"
+                    f"        env['REBORN_LAN_CLIENT_LOG'] = wine_path(Path({client_log!r}))")
                 source = overlay.replace_once(source, '            start(name, command, env)',
                     f'''            if name == "server":
                 command = [sys.executable, "-B", {helper!r}, command[1]]

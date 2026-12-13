@@ -147,12 +147,15 @@ def lan_adapter(root, boundary, enabled):
     if sha(data) != digest:
         raise ValueError("LAN adapter failed SHA-256 verification.")
 
-    def remove_verified_copy():
-        if target.is_symlink() or (target.exists() and sha(target.read_bytes()) != digest):
+    def remove_verified_copy(allow_previous=False):
+        accepted = {digest}
+        if allow_previous:
+            accepted.add("aa13b5fe72d6302a6d9c5734c09783b1c30ce782b372161b42e0fdfe633cd04e")
+        if target.is_symlink() or (target.exists() and sha(target.read_bytes()) not in accepted):
             raise ValueError("A different RebornLan.dll is present. It was left untouched.")
         target.unlink(missing_ok=True)
 
-    remove_verified_copy()
+    remove_verified_copy(allow_previous=True)
     try:
         if enabled:
             replace_bytes(target, data)
