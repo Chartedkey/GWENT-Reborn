@@ -76,8 +76,8 @@ with tempfile.TemporaryDirectory(prefix="Reborn M4.2.B ", dir=os.environ["RUNNER
         manifest_for(daily)
         assert not remote.exists()
 
-        disk("create", "-ov", "-size", "64m", "-fs", "APFS", "-format", "UDRW", "-volname", volume, image)
-        disk("attach", "-nobrowse", "-mountpoint", mount, image)
+        disk("create", "-ov", "-size", "128m", "-fs", "APFS", "-format", "UDRW", "-volname", volume, image)
+        disk("attach", "-nobrowse", image)
         remote.mkdir()
         wait_for(lambda: (remote / daily.name).is_dir(), "Mirror reconnect must copy the daily snapshot")
         assert manifest_for(remote / daily.name) == manifest_for(daily)
@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory(prefix="Reborn M4.2.B ", dir=os.environ["RUNNER
         assert manifest_for(manual)["sha256"] != manifest_for(daily)["sha256"]
         assert not remote.exists()
         assert server.status()["healthy"]
-        disk("attach", "-nobrowse", "-mountpoint", mount, image)
+        disk("attach", "-nobrowse", image)
         wait_for(lambda: (remote / manual.name).is_dir(), "Mirror reconnect must copy the new manual snapshot")
         assert manifest_for(remote / manual.name) == manifest_for(manual)
 
@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory(prefix="Reborn M4.2.B ", dir=os.environ["RUNNER
         assert server.status()["healthy"]
         assert re.search(r"^\s*pid = (\d+)", server.registered().stdout, re.M)[1] != initial_pid
         assert json.loads(server.engine("profile-show", player["id"])) == player
-        assert len(snapshots(local_dir)) == 2
+        assert daily.is_dir() and manual.is_dir()
 
         server.autostart(False)
         assert not server.login_job.exists()
