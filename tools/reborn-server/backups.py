@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from dependency_archive import ordinary
 from storage_maintenance import atomic_json, sha, sqlite_snapshot, sync_directory
@@ -57,9 +58,12 @@ def staged_bundle(parent, name, fill):
     return dest
 
 
-def snapshot(db, parent, today):
+def snapshot(db, parent, today, *, manual=False):
     parent.mkdir(mode=0o700, exist_ok=True)
     name = f"reborn-{today.isoformat()}"
+    if manual:
+        now = datetime.now(timezone.utc).strftime("%H%M%SZ")
+        name += f"-manual-{now}-{uuid4().hex}"
     dest = ordinary(parent / name)
     if dest.exists():
         saved = manifest_for(dest)

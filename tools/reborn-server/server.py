@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import fcntl
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -19,7 +20,7 @@ import threading
 # Share the portable Storage E helpers without importing the game runtime.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dependency_archive import ordinary
-from backups import BackupCycle, restore
+from backups import BackupCycle, restore, snapshot
 from store import DATABASE, SCHEMA_VERSION, connection, create_profile, get_profile, initialize, profile_history, record_receipt
 
 
@@ -177,7 +178,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("init", "serve", "backup"):
+    for name in ("init", "serve", "backup", "backup-now"):
         commands.add_parser(name)
     commands.add_parser("restore").add_argument("snapshot", type=Path)
     create = commands.add_parser("profile-create")
@@ -206,6 +207,12 @@ def main():
                 logging.info("Verified SQLite snapshot restored")
             elif args.action == "serve":
                 serve(config)
+            elif args.action == "backup-now":
+                with connection(config.database, read_only=True):
+                    path = snapshot(config.database, ordinary(config.state / "snapshots"),
+                                    datetime.now(timezone.utc).date(), manual=True)
+                logging.info("Manual SQLite snapshot verified")
+                print(path)
             elif args.action == "backup":
                 with connection(config.database, read_only=True):
                     cycle = BackupCycle(config)
