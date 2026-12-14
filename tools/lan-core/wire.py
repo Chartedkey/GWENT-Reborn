@@ -7,6 +7,8 @@ import struct
 import time
 import types
 
+from websockets.exceptions import ConnectionClosed
+
 from core import Refused
 
 RELAY_HASH = "2ea8c4da9beed859642d6ed1ac485b0f65939e940603ff871158a4680cc7825c"
@@ -29,6 +31,11 @@ def load_wire(path):
 # doubles to Target.Server after the first clock calibration.
 PLAYER_NETWORK_STATISTICS = 0x07
 STATISTICS_SIZE = 8 + struct.calcsize("<5d")
+# EActionID.EndGame in the original 0.9.24.3.432 client.
+END_GAME_ACTION = 100
+FINAL_ACTION_TIMEOUT = 15
+FINAL_ACTION_IDLE = .15
+RESULT_CLOSE_TIMEOUT = 15
 
 
 def diagnostic_action(frame):
@@ -56,7 +63,10 @@ async def run_room(session, room, wire, trace=lambda *_: None):
     outgoing = [asyncio.Lock(), asyncio.Lock()]
     initialized = {}
     ready = asyncio.Event()
-    terminal = asyncio.Event()
+    report_received = asyncio.Event()
+    end_game_forwarded = asyncio.Event()
+    authority_traffic = asyncio.Event()
+    last_authority_send = 0.0
     notified = set()
     stage = "setup"
     reason = "gateway_stopped"
@@ -91,6 +101,7 @@ async def run_room(session, room, wire, trace=lambda *_: None):
         ready.set()
 
     async def pipe(slot, socket):
+        nonlocal stage, last_authority_send
         other = 3 - slot
         highest = 0
         traced = 0
@@ -152,27 +163,24 @@ async def run_room(session, room, wire, trace=lambda *_: None):
             await ready.wait()
             replay = received != 0 and received <= highest
             highest = max(highest, received)
+            forwarded_end = False
             if command == wire.CMD_RELAY_CROWNS:
                 if slot != 1:
                     raise Refused("not_authority")
-                if not replay and not room.finished:
+                if not replay and not report_received.is_set():
                     try:
                         outcome = json.loads(message[9:].decode("utf-16-le"))
-                        if not isinstance(outcome, dict) or outcome.get("winner") not in (1, 2, 3):
+                        if (not isinstance(outcome, dict) or type(outcome.get("winner")) is not int
+                                or outcome["winner"] not in (1, 2, 3)):
                             raise ValueError()
                     except ValueError:
                         raise Refused("bad_crown_report") from None
-                    session.finish_room(room)
                     await send(slot, lambda seq: wire.build_confirm_received(highest, seq))
                     record("outcome_report", slot)
-                    # Allow the original outcome screen to subscribe.
-                    await asyncio.sleep(.5)
-                    for participant in (1, 2):
-                        await send(participant, lambda seq: wire.build_game_finished(str(room.alias), seq))
-                        notified.add(participant)
-                    terminal.set()
+                    stage = "finalizing"
+                    report_received.set()
                     continue
-            elif not replay and not room.finished and not (target == wire.TARGET_TARGET_PLAYER and dest == slot):
+            elif not replay and not (target == wire.TARGET_TARGET_PLAYER and dest == slot):
                 def forward(seq):
                     rewritten = bytearray(message)
                     struct.pack_into("<I", rewritten, 4, seq)
@@ -181,12 +189,49 @@ async def run_room(session, room, wire, trace=lambda *_: None):
                         record("action_forward", slot, f"action={action} seq={received} out={seq} to=P{other} stamp={slot}")
                     return bytes(rewritten)
                 await send(other, forward)
+                if slot == 1:
+                    last_authority_send = time.monotonic()
+                    authority_traffic.set()
+                    forwarded_end = action == END_GAME_ACTION
             elif action:
-                drop = "duplicate" if replay else "terminal" if room.finished else "self_target"
+                drop = "duplicate" if replay else "self_target"
                 record("action_drop", slot, f"action={action} seq={received} reason={drop}")
             await send(slot, lambda seq: wire.build_confirm_received(highest, seq))
             if action:
                 record("action_ack", slot, f"action={action} seq={received} cumulative={highest}")
+            if forwarded_end:
+                end_game_forwarded.set()
+
+    async def finalize():
+        nonlocal stage
+        await report_received.wait()
+        try:
+            async with asyncio.timeout(FINAL_ACTION_TIMEOUT):
+                await end_game_forwarded.wait()
+                # EndGame may be followed by status and timer bundles. Drain
+                # the authority's burst on the same live relay before notifying.
+                while (remaining := last_authority_send + FINAL_ACTION_IDLE - time.monotonic()) > 0:
+                    authority_traffic.clear()
+                    try:
+                        await asyncio.wait_for(authority_traffic.wait(), remaining)
+                    except TimeoutError:
+                        pass
+                # This uses the same ordered P2 stream as EndGame. WebSocket
+                # delivery and native dispatch therefore preserve their order.
+                session.finish_room(room)
+                stage = "finished"
+                for slot in (2, 1):
+                    await send(slot, lambda seq: wire.build_game_finished(str(room.alias), seq))
+                    notified.add(slot)
+                    record("game_finished", slot, "status=0")
+        except TimeoutError:
+            return "finalization_timeout"
+        except ConnectionClosed:
+            return "peer_closed"
+        # Let native lobby exit close the channel first. The timeout only
+        # reclaims rooms when neither client closes its connection.
+        await asyncio.sleep(RESULT_CLOSE_TIMEOUT)
+        return "result_sent"
 
     workers = []
     wait_ready = asyncio.create_task(ready.wait())
@@ -200,13 +245,9 @@ async def run_room(session, room, wire, trace=lambda *_: None):
             workers.append(asyncio.create_task(pipe(slot, socket)))
         done, _ = await asyncio.wait([wait_ready, *workers], timeout=15, return_when=asyncio.FIRST_COMPLETED)
         if wait_ready in done and not any(worker in done for worker in workers):
-            async def linger():
-                await terminal.wait()
-                await asyncio.sleep(4)
-
-            wait_result = asyncio.create_task(linger())
+            wait_result = asyncio.create_task(finalize())
             done, _ = await asyncio.wait([*workers, wait_result], return_when=asyncio.FIRST_COMPLETED)
-        reason = "result_sent" if terminal.is_set() else "initialization_timeout"
+        reason = wait_result.result() if wait_result in done else "initialization_timeout"
         for slot, worker in enumerate(workers, 1):
             if worker not in done:
                 continue

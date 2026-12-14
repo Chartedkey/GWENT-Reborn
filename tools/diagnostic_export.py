@@ -30,9 +30,9 @@ send_begin bundle_in bundle_dispatch execute_begin execute_end applied state pla
 force_after outcome start listener ready presence_retry recovered end setup_failed
 """.split())
 ENUMS = {
-    "stage": {"setup", "initializing", "playing", "join"},
+    "stage": {"setup", "initializing", "playing", "join", "finalizing", "finished"},
     "side": {"client", "gateway"}, "to": {"P1", "P2"},
-    "reason": set("""duplicate terminal self_target result_sent initialization_timeout peer_closed
+    "reason": set("""duplicate terminal self_target result_sent initialization_timeout finalization_timeout peer_closed
         peer_closed_or_join_timeout gateway_stopped bad_frame bad_clock_frame invalid_response
         missing_native_deck_or_player_info bad_player_metadata bad_network_statistics unexpected_frame
         server_only_frame match_not_ready not_authority bad_crown_report

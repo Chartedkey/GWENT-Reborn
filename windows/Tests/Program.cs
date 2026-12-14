@@ -3,9 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
-if (args is ["--diagnostic-export-update", var installedTest23, var exportCandidate])
+if (args is ["--friend-finalization-update", var installedTest24, var finalizationCandidate])
 {
-    await MelonIntegrityTests.VerifyUpdate(installedTest23, exportCandidate, "0.3.3-test.23", "0.3.3-test.24");
+    await MelonIntegrityTests.VerifyUpdate(installedTest24, finalizationCandidate, "0.3.3-test.24", "0.3.3-test.25");
     return;
 }
 

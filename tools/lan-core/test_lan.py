@@ -94,6 +94,60 @@ async def gameplay(sockets, wire, owner, guest):
     await ack(owner, wire.build_red_bundle(7, stats_payload, 3), 13)
 
 
+async def finalization(sockets, wire, owner, guest, alias, report_first):
+    p1, p2 = sockets[owner], sockets[guest]
+    number = 14
+
+    async def accept(message):
+        nonlocal number
+        await p1.send(message[:4] + struct.pack("<I", number) + message[8:])
+        frame = await asyncio.wait_for(p1.recv(), 3)
+        assert frame[1] == wire.CMD_CONFIRM_RECEIVED, frame[:2]
+        assert frame[8:] == struct.pack("<IB", number, 0)
+        number += 1
+
+    async def action(action_id):
+        frame = bytes((0, 0, 3, 0)) + bytes(4)
+        frame += b"\0" + f"{action_id};1;PRIVATE_FIXTURE".encode("utf-16-le")
+        await accept(frame)
+        forwarded = await asyncio.wait_for(p2.recv(), 3)
+        assert forwarded[:4] == frame[:3] + b"\1"
+        assert forwarded[8:] == frame[8:]
+        return wire.get_seq(forwarded)
+
+    report = bytes((0, wire.CMD_RELAY_CROWNS, 0, 0)) + bytes(5)
+    report += json.dumps({"winner": 1, "p1": 2, "p2": 1}).encode("utf-16-le")
+    if report_first:
+        # P2's original concession precedes P1's CrownsReport; its highest
+        # received sequence is 11 after the shared gameplay fixture above.
+        concede = bytes((0, 0, 4, 0)) + struct.pack("<I", 14)
+        concede += b"\0" + "107;2;PRIVATE_FIXTURE".encode("utf-16-le")
+        await p2.send(concede)
+        forwarded = await asyncio.wait_for(p1.recv(), 3)
+        assert forwarded[:4] == concede[:3] + b"\2" and forwarded[8:] == concede[8:]
+        confirmation = await asyncio.wait_for(p2.recv(), 3)
+        assert confirmation[1] == wire.CMD_CONFIRM_RECEIVED
+        assert confirmation[8:] == struct.pack("<IB", 14, 0)
+        await accept(report)
+        await accept(report)  # Distinct sequence, same result.
+        try:
+            # The old relay emits a premature GameFinished after 0.5 seconds.
+            await asyncio.wait_for(p2.recv(), .6)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("Normal GameFinished arrived before EndGame.")
+    for action_id in (109, 103, 100, 109, 111, 111):
+        last_seq = await action(action_id)
+    if not report_first:
+        await accept(report)
+    p2_finish = await asyncio.wait_for(p2.recv(), 3)
+    assert p2_finish[:2] == bytes((255, wire.CMD_GAME_FINISHED))
+    assert wire.get_seq(p2_finish) == last_seq + 1 and p2_finish[-1] == 0
+    assert await asyncio.wait_for(receive_finish(p1, wire), 3) == alias
+    assert await action(110) == last_seq + 2  # Final notification doesn't block the channel.
+
+
 async def start_frames(socket, wire, owner, guest):
     result = []
     for number in range(2, 9):
@@ -296,6 +350,12 @@ async def test(root, folder):
                         assert confirmation[8:] == struct.pack("<IB", 2, 0)
                     await gameplay(sockets, wire, owner, guest)
                     if departed:
+                        if departed == 1:
+                            report = bytes((0, wire.CMD_RELAY_CROWNS, 0, 0, 14, 0, 0, 0, 0))
+                            report += '{"winner": 1}'.encode("utf-16-le")
+                            await sockets[owner].send(report)
+                            response = await asyncio.wait_for(sockets[owner].recv(), 3)
+                            assert response[1] == wire.CMD_CONFIRM_RECEIVED
                         await sockets[owner if departed == 1 else guest].close()
                         survivor = sockets[guest if departed == 1 else owner]
                         frame = await asyncio.wait_for(survivor.recv(), 3)
@@ -303,15 +363,12 @@ async def test(root, folder):
                         assert frame[-1] == 1
                         await asyncio.wait_for(survivor.wait_closed(), 3)
                     else:
-                        message = bytes((0, wire.CMD_RELAY_CROWNS, 0, 0, 14, 0, 0, 0, 0))
-                        message += json.dumps({"winner": 1, "p1": 2, "p2": 1}).encode("utf-16-le")
-                        await sockets[owner].send(message)
-                        for socket in sockets.values():
-                            assert await asyncio.wait_for(receive_finish(socket, wire), 3) == alias
-                        assert (await rpc(owner, "receipt", match_id=match, outcome=NORMAL))["status"] == "pending"
-                        assert (await rpc(owner, "receipt", match_id=match, outcome=NORMAL))["status"] == "pending"
+                        await finalization(sockets, wire, owner, guest, alias, report_first=owner == B)
+                        result = dict(NORMAL, reason="conceded") if owner == B else NORMAL
+                        assert (await rpc(owner, "receipt", match_id=match, outcome=result))["status"] == "pending"
+                        assert (await rpc(owner, "receipt", match_id=match, outcome=result))["status"] == "pending"
                         if owner == B:
-                            assert (await rpc(guest, "receipt", match_id=match, outcome=NORMAL))["status"] == "agreed"
+                            assert (await rpc(guest, "receipt", match_id=match, outcome=result))["status"] == "agreed"
                         else:
                             other = dict(NORMAL, winner="p2")
                             assert (await rpc(guest, "receipt", match_id=match, outcome=other))["status"] == "conflicted"
@@ -344,7 +401,7 @@ async def test(root, folder):
         assert restarted.session.dispatch(A, {"op": "invite"})["room"]["game_id"] > max(aliases)
     finally:
         restarted.session.db.close()
-    print("PASS: native clock/telemetry, ordered lobby, game commands in both directions, cumulative ACKs, duplicate suppression, normal/error GameFinished, rematch and receipts.")
+    print("PASS: native clock/telemetry, ordered lobby, game commands in both directions, cumulative ACKs, duplicate suppression, ordered EndGame and normal/error GameFinished, rematch and receipts.")
 
 
 if __name__ == "__main__":
