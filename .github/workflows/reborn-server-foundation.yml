@@ -8,6 +8,12 @@ on:
       - tools/dependency_archive.py
       - .github/workflows/reborn-server-foundation.yml
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: Apple Silicon runner pool
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
 permissions:
   contents: read
 jobs:
@@ -15,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [ubuntu-24.04, "${{ inputs.mac_runner || 'macos-26' }}"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
