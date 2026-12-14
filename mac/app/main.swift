@@ -276,6 +276,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lanProcess: Process?
     private var lanInput: FileHandle?
     private var lanConnection: [String: String]?
+    private var lanPlayer: String?
     private var lanDesired = false
     private var lanAddress = ""
     private var lanCode = ""
@@ -457,7 +458,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         copyLanCodeButton.isHidden = lanCode.isEmpty
         copyLanCodeButton.title = lanCode + " · Копировать код"
         copyLanTrustButton.isHidden = lanCard.isEmpty
-        profiles.isEnabled = !busy && ready
+        profiles.isEnabled = !busy && ready && lanProcess == nil
         export.isEnabled = !exportingLogs
         dependencies.isEnabled = !busy
         update.isEnabled = !busy
@@ -521,7 +522,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         env["REBORN_MAC_SUPPORT"] = mac.appendingPathComponent("support").path
-        for key in ["REBORN_LAN_HTTP", "REBORN_LAN_LOCAL_TOKEN"] { env.removeValue(forKey: key) }
+        for key in ["REBORN_LAN_HTTP", "REBORN_LAN_LOCAL_TOKEN", "REBORN_LAN_PROFILE_ID"] { env.removeValue(forKey: key) }
         process.environment = env.merging(environment) { _, value in value }
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -621,6 +622,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true, environment: lan) { code, output in
             if code != 0 && output.contains("REBORN_VOICE_C1") {
                 self.finish(self.errorText(output, fallback: "Проверьте настройку и частный пакет Voice C.1."))
+            } else if code != 0 && output.contains("REBORN_PROFILE_MODE") {
+                self.stopLan()
+                self.lanDesired = false
+                self.lanStatus.stringValue = "Автономная игра"
+                self.finish(self.errorText(output, fallback: "Проверьте выбранный профиль и переподключитесь к LAN."))
             } else if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
                 self.graphics.selectItem(at: 0)
                 self.rememberOptions()
@@ -633,8 +639,99 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private struct UnifiedInventory: Decodable {
+        struct Profile: Decodable {
+            let source: String
+            let id: Int64
+            let username: String
+            var title: String { "\(source.uppercased()) · \(username) · \(id)" }
+        }
+
+        let migrated: Bool
+        let profiles: [Profile]
+    }
+
+    private func ensureUnifiedProfiles(interactive: Bool, completed: @escaping (Bool) -> Void) {
+        start("Проверка локальных профилей…")
+        let command = ["--root", root.path, "profile-unify"]
+        invoke("prototype.py", command + ["inventory"], showProgress: true) { code, output in
+            guard code == 0, let data = output.data(using: .utf8),
+                  let inventory = try? JSONDecoder().decode(UnifiedInventory.self, from: data) else {
+                self.finish(self.errorText(output, fallback: "Не удалось загрузить список профилей."))
+                completed(false)
+                return
+            }
+            guard !inventory.migrated && inventory.profiles.contains(where: { $0.source == "lan" }) else {
+                self.finish(interactive ? "Перенос профилей не требуется." : "Окружение готово.")
+                completed(true)
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Выберите основной профиль Offline и LAN"
+            alert.informativeText = "Сохраняются его ID, коллекция, ресурсы и прогресс. Перед переносом создаются резервные копии обеих баз. Для отката старый лаунчер сможет использовать общий профиль в автономном режиме."
+            let primary = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 400, height: 28), pullsDown: false)
+            primary.addItems(withTitles: ["Выберите профиль…"] + inventory.profiles.map { $0.title })
+            alert.accessoryView = primary
+            alert.addButton(withTitle: "Продолжить")
+            alert.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+            alert.beginSheetModal(for: self.window) { response in
+                guard response == .alertFirstButtonReturn && primary.indexOfSelectedItem > 0 else {
+                    self.finish("Перенос профилей отменён.")
+                    completed(false)
+                    return
+                }
+                let selected = inventory.profiles[primary.indexOfSelectedItem - 1]
+                let others = inventory.profiles.filter { $0.source != selected.source }
+                self.confirmUnifiedProfiles(command, selected: selected, others: others, completed: completed)
+            }
+        }
+    }
+
+    private func confirmUnifiedProfiles(_ command: [String], selected: UnifiedInventory.Profile,
+                                        others: [UnifiedInventory.Profile], completed: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Основной профиль: \(selected.title)"
+        alert.informativeText = "При желании выберите профиль, из которого нужно перенести совместимые колоды или историю."
+        let secondary = NSPopUpButton()
+        secondary.addItems(withTitles: ["Без дополнительного переноса"] + others.map { $0.title })
+        let decks = NSButton(checkboxWithTitle: "Перенести доступные колоды", target: nil, action: nil)
+        let history = NSButton(checkboxWithTitle: "Перенести историю матчей", target: nil, action: nil)
+        let fields = NSStackView(views: [secondary, decks, history])
+        fields.orientation = .vertical
+        fields.alignment = .leading
+        fields.frame = NSRect(x: 0, y: 0, width: 400, height: 100)
+        alert.accessoryView = fields
+        alert.addButton(withTitle: "Создать копии и перенести")
+        alert.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else {
+                self.finish("Перенос профилей отменён.")
+                completed(false)
+                return
+            }
+            var arguments = command + ["migrate", selected.source, String(selected.id)]
+            if secondary.indexOfSelectedItem > 0 && (decks.state == .on || history.state == .on) {
+                let profile = others[secondary.indexOfSelectedItem - 1]
+                arguments += ["--secondary", profile.source, "--old-id", String(profile.id)]
+                if decks.state == .on { arguments.append("--decks") }
+                if history.state == .on { arguments.append("--history") }
+            }
+            self.start("Создание резервных копий и перенос профилей…")
+            self.invoke("prototype.py", arguments, showProgress: true) { code, output in
+                if code == 0, let data = output.data(using: .utf8),
+                   let report = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                   let decks = report["deck_import"] as? [String: [String]] {
+                    self.finish("Профили перенесены. Пропущено колод: \(decks["skipped"]?.count ?? 0). Копии сохранены в Backups.")
+                } else {
+                    self.finish(self.errorText(output, fallback: "Не удалось перенести профили."))
+                }
+                completed(code == 0)
+            }
+        }
+    }
+
     @objc private func manageProfiles() {
-        guard ready && !busy else { return }
+        guard ready && !busy && lanProcess == nil else { return }
         readProfiles { self.showProfiles($0) }
     }
 
@@ -664,7 +761,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let select = alert.addButton(withTitle: "Выбрать")
         select.isEnabled = !catalog.profiles.isEmpty
         alert.addButton(withTitle: "Новый профиль…")
-        alert.addButton(withTitle: "Отмена")
+        alert.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+        if !startGame { alert.addButton(withTitle: "Перенос Offline / LAN…") }
         alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn && picker.indexOfSelectedItem >= 0 {
                 let profile = catalog.profiles[picker.indexOfSelectedItem]
@@ -678,6 +776,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             } else if response == .alertSecondButtonReturn {
                 self.newProfile(startGame: startGame)
+            } else if !startGame && response.rawValue == NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1 {
+                self.ensureUnifiedProfiles(interactive: true) { _ in }
             } else {
                 self.finish("Окружение готово.")
             }
@@ -845,13 +945,25 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func prepareLanProfile(host: Bool, address: String, code: String, replaceTrust: Bool, create: Bool) {
+        ensureUnifiedProfiles(interactive: false) { allowed in
+            guard allowed else {
+                self.lanDesired = false
+                self.lanStatus.stringValue = "Автономная игра"
+                self.refresh()
+                return
+            }
+            self.readLanProfile(host: host, address: address, code: code, replaceTrust: replaceTrust, create: create)
+        }
+    }
+
+    private func readLanProfile(host: Bool, address: String, code: String, replaceTrust: Bool, create: Bool) {
         readProfiles(lan: true) { catalog in
             if let uid = catalog.activeId {
                 self.finish("Окружение готово.")
                 self.startLan(host: host, address: address, code: code, replaceTrust: replaceTrust, player: String(uid))
             } else if catalog.profiles.isEmpty && create {
                 self.newProfile(first: true, lan: true) {
-                    self.prepareLanProfile(host: host, address: address, code: code, replaceTrust: replaceTrust, create: false)
+                    self.readLanProfile(host: host, address: address, code: code, replaceTrust: replaceTrust, create: false)
                 }
             } else {
                 self.finish("LAN-профиль недоступен.")
@@ -884,6 +996,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         lanProcess = process
+        lanPlayer = player
         lanInput = input.fileHandleForWriting
         lanAddress = address
         lanGuest = !host
@@ -1064,7 +1177,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             lanDeadline?.cancel()
             lanDeadline = nil
             recordLan("ready")
-            lanConnection = ["REBORN_LAN_HTTP": String(port), "REBORN_LAN_LOCAL_TOKEN": token]
+            lanConnection = ["REBORN_LAN_HTTP": String(port), "REBORN_LAN_LOCAL_TOKEN": token,
+                             "REBORN_LAN_PROFILE_ID": lanPlayer ?? ""]
             lanCode = ""
             if lanGuest {
                 var defaults = settings!
@@ -1091,6 +1205,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         lanSheet = nil
         lanConnection = nil
+        lanPlayer = nil
         lanCode = ""
         lanCard = ""
         lanAddress = ""

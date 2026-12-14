@@ -25,10 +25,12 @@ import graphics
 import launch_options
 try:
     import local_profiles
+    import unified_profiles
     import voice_pilot
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import local_profiles
+    import unified_profiles
     import voice_pilot
 import overlay
 import portable
@@ -216,8 +218,8 @@ def require_ready(root, ready, boundary=None):
         raise ValueError("Prepared component hashes or paths changed. Inspect the private workspace.")
 
 
-def configure_profiles(text, storage=None, lan=False):
-    base = "Profiles/LAN" if lan else "Profiles"
+def configure_profiles(text, storage=None):
+    base = "Profiles"
     profile_root = f"Path({str(storage.path(base))!r})" if storage else "RUNTIME"
     history = f"Path({str(storage.path(base + '/History'))!r})" if storage else 'ROOT / "data" / "human-games"'
     text = overlay.replace_once(text, "            profile = session_profile(RUNTIME, args.username)", f'''
@@ -241,12 +243,12 @@ def configure_profiles(text, storage=None, lan=False):
         session.finish(args)'''.lstrip("\n"))
 
 
-def reports(root, storage=None, lan=False):
+def reports(root, storage=None):
     runtime = root / "gwent-ai" / ".runtime"
-    uid = local_profiles.cached(storage.path("Profiles/LAN" if lan else "Profiles") if storage else runtime).get("id")
+    uid = local_profiles.cached(storage.path("Profiles") if storage else runtime).get("id")
     if type(uid) is not int or uid <= 0:
         return set()
-    directory = (storage.path(f"{'Profiles/LAN' if lan else 'Profiles'}/History/ByProfile/{uid}") if storage else
+    directory = (storage.path(f"Profiles/History/ByProfile/{uid}") if storage else
                  root / "gwent-ai" / "data" / "human-games" / "profiles" / str(uid))
     return set(directory.glob("*.json"))
 
@@ -271,7 +273,7 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
     elif create_profile is not None:
         env["REBORN_CREATE_PROFILE"] = create_profile
         def transform(source):
-            source = configure_profiles(source, storage, lan)
+            source = configure_profiles(source, storage)
             return overlay.replace_once(
                 source, '            start(name, command, env)',
                 f'''            if name == "server":
@@ -285,10 +287,9 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
         if display in ("windowed", "maximized"):
             command.append("--windowed")
         def transform(source):
-            return launch_options.configure_game(configure_profiles(source, storage, lan), display)
+            return launch_options.configure_game(configure_profiles(source, storage), display)
     if lan:
         base_transform = transform
-        lan_data = storage.path("Profiles/LAN/ServerData")
         if not check and create_profile is None:
             port = os.environ.get("REBORN_LAN_HTTP", "")
             token = os.environ.get("REBORN_LAN_LOCAL_TOKEN", "")
@@ -301,10 +302,6 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
         def transform(source):
             if base_transform:
                 source = base_transform(source)
-            source = overlay.replace_once(source, 'GWENT_DATA_DIR=str(SERVER_DATA),',
-                                          f'GWENT_DATA_DIR={str(lan_data)!r},')
-            source = overlay.replace_once(source, 'SERVER_DATA / "Data_definitions", target_is_directory=True',
-                                          f'Path({str(lan_data)!r}) / "Data_definitions", target_is_directory=True')
             if not check and create_profile is None:
                 helper = str(Path(__file__).with_name("lan") / "backend.py")
                 source = overlay.replace_once(source, "        session.game_environment(args, env)",
@@ -329,7 +326,7 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
         print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
         log.write(f"Renderer: {renderer.upper()}\n")
         if create_profile is not None:
-            data = (storage.path("Profiles/LAN/ServerData" if lan else "Profiles/ServerData")
+            data = (storage.path("Profiles/ServerData")
                     if storage else ai / ".runtime/server-data")
             print("Checking the local server card definitions.", file=log, flush=True)
             try:
@@ -567,6 +564,7 @@ def main():
     diagnostics.add_argument("--version")
     profile_tools = commands.add_parser("profiles")
     profile_tools.add_argument("--select", type=int)
+    commands.add_parser("profile-unify").add_argument("operation", nargs=argparse.REMAINDER)
     new_profile = commands.add_parser("profile-create")
     new_profile.add_argument("--first", action="store_true")
     new_profile.add_argument("username")
@@ -615,6 +613,13 @@ def main():
             else:
                 storage.diagnostic(args.output, args.version)
             return
+        if args.action == "profile-unify":
+            if not storage:
+                raise ValueError("This operation requires portable storage.")
+            from app.migration import authority
+            with storage.exclusive(), authority(storage):
+                unified_profiles.main(["--root", str(storage.root), *args.operation])
+            return
         if args.action == "discover":
             candidate = storage.path(f"Original/Archives/{portable.ARCHIVE_NAME}") if storage else None
             if candidate is None or not candidate.is_file():
@@ -631,10 +636,17 @@ def main():
         boundary = storage.root if storage else None
         from app.migration import authority
         with (storage.exclusive() if storage else exclusive(root)), authority(storage):
+            if storage:
+                unified_profiles.recover(storage.root)
+                if lan:
+                    try:
+                        unified_profiles.require_lan(storage.root)
+                    except ValueError as exc:
+                        raise ValueError(f"REBORN_PROFILE_MODE {exc}") from exc
             if storage and ready.exists():
                 storage.bind()
                 storage.rebind_python()
-            runtime = storage.path("Profiles/LAN" if lan else "Profiles") if storage else root / "gwent-ai" / ".runtime"
+            runtime = storage.path("Profiles") if storage else root / "gwent-ai" / ".runtime"
             if args.action == "profiles":
                 if args.select is not None:
                     local_profiles.select(runtime, args.select)
@@ -662,9 +674,11 @@ def main():
                         raise ValueError("Сначала создайте локальный профиль в лаунчере.")
                     if catalog["active_id"] is None:
                         raise ValueError("Сначала выберите локальный профиль в лаунчере.")
+                    if lan and os.environ.get("REBORN_LAN_PROFILE_ID") != str(catalog["active_id"]):
+                        raise ValueError("REBORN_PROFILE_MODE Активный профиль изменился. Подключитесь к LAN заново.")
                 session(root, True, 1, "check", renderer=renderer, storage=storage, lan=lan)
                 if args.action == "play":
-                    before = reports(root, storage, lan)
+                    before = reports(root, storage)
                     with launch_options.lan_adapter(root, boundary, lan), launch_options.patched_ai(root, transactions, boundary), (
                         card_text.localized(root, transactions) if args.ru else contextlib.nullcontext()
                     ), voice_session(storage, "disabled" if lan else args.voice_pilot):
@@ -672,7 +686,7 @@ def main():
                                 args.speed, args.pace, args.display, args.width, args.height, args.work_areas,
                                 args.desktop_width, args.window_client_width, storage=storage, lan=lan,
                                 voice_mode="disabled" if lan else args.voice_pilot)
-                    added = len(reports(root, storage, lan) - before)
+                    added = len(reports(root, storage) - before)
                     print(f"New match reports: {added}. Local history is grouped by profile ID.")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         parser.exit(1, f"Mac 0A-2: {exc}\n")

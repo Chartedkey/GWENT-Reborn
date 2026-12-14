@@ -237,6 +237,8 @@ def collect(root, tree, platform):
 
 
 def backup(root, output, platform):
+    from unified_profiles import recover as recover_profiles
+    recover_profiles(root)
     ordinary(output.parent)
     if output.exists() or output == root or (root in output.parents and
             (not output.is_relative_to(root / "Backups") or
@@ -411,6 +413,8 @@ def recover(root, platform):
 
 
 def restore(root, source, platform, after_file=lambda: None):
+    from unified_profiles import database, freeze, migration_id, recover as recover_profiles, users as profile_users
+    recover_profiles(root)
     recover(root, platform)
     transaction = path_at(root, TX)
     transaction.mkdir(parents=True)
@@ -419,6 +423,15 @@ def restore(root, source, platform, after_file=lambda: None):
     previous = root / "Backups" / f"Before-restore-{uuid.uuid4().hex}.zip"
     try:
         unpack(source, stage, platform)
+        current_migration = migration_id(path_at(root, DB))
+        incoming_migration = migration_id(path_at(stage, DB))
+        if current_migration is not None and current_migration != incoming_migration:
+            raise ValueError("This backup predates profile unification or belongs to a different migration")
+        if incoming_migration and not current_migration:
+            legacy = database(root, "lan")
+            if profile_users(legacy):
+                raise ValueError("A unified backup cannot replace an installation with separate LAN profiles")
+            freeze(legacy, True)
         client_config = "Game/Client/UserData/MelonPreferences.cfg"
         if (stage / client_config).is_file() and not path_at(root, "Game/Client").is_dir():
             raise ValueError("Prepare the target game before restoring client settings")
