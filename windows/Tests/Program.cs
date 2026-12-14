@@ -3,12 +3,12 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
-if (args is ["--verify-unified-routing", var root, var package])
+if (args is ["--verify-unified-routing", var fixtureRoot, var package])
 {
-    var store = new PortableStorage(root);
+    var store = new PortableStorage(fixtureRoot);
     store.Initialize();
-    var offline = new OfflineRuntime(root, store);
-    var lan = new OfflineRuntime(root, store, lanProfile: true);
+    var offline = new OfflineRuntime(fixtureRoot, store);
+    var lan = new OfflineRuntime(fixtureRoot, store, lanProfile: true);
     var ready = store.PathFor("Integrity/Prepared/Windows.json");
     var session = store.PathFor("Runtime/Windows/ai/.runtime/windows.json");
     foreach (var path in new[] { ready, session })
