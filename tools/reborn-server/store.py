@@ -1,11 +1,14 @@
 """Profile identity and receipt storage for the isolated M4 server."""
 from contextlib import closing, contextmanager
 import json
+import os
 from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 from dependency_archive import ordinary
+from storage_maintenance import sync_directory
 
 APPLICATION_ID = 0x52424D34  # RBM4
 SCHEMA_VERSION = 1
@@ -49,6 +52,17 @@ def initialize(path):
     if path.exists():
         with connection(path, read_only=True):
             return
+    for suffix in ("-wal", "-shm", "-journal"):
+        if ordinary(Path(str(path) + suffix)).exists():
+            raise ValueError("Database sidecars without their working database")
+    with TemporaryDirectory(prefix=".init-", dir=path.parent) as stage:
+        staged = Path(stage) / DATABASE
+        create_schema(staged)
+        os.link(staged, path)
+        sync_directory(path.parent)
+
+
+def create_schema(path):
     with connection(path, initialize=True) as db:
         db.executescript(f"""
             BEGIN IMMEDIATE;

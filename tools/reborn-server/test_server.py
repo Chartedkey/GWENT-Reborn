@@ -175,6 +175,15 @@ class Foundation(unittest.TestCase):
         self.assertEqual(list(mirror.iterdir()), [])
         self.assertEqual(len(list((self.state / "snapshots").iterdir())), 1)
 
+    def test_initialization_interruption_leaves_no_active_database(self):
+        target = self.root / "interrupted.sqlite3"
+        with patch("store.os.link", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            initialize(target)
+        self.assertFalse(target.exists())
+        initialize(target)
+        with connection(target, read_only=True) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM profile").fetchone()[0], 0)
+
     def test_unknown_database_and_schema_are_rejected(self):
         foreign = self.root / "foreign.sqlite3"
         with sqlite3.connect(foreign) as db:
