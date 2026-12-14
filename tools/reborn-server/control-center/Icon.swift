@@ -5,7 +5,7 @@ for (name, pixels) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2
                        ("128x128", 128), ("128x128@2x", 256), ("256x256", 256),
                        ("256x256@2x", 512), ("512x512", 512), ("512x512@2x", 1024)] {
     let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
-                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     let context = NSGraphicsContext(bitmapImageRep: bitmap)!
     NSGraphicsContext.saveGraphicsState()

@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: ${{ inputs.mac_runner || 'macos-26' }}
+    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
