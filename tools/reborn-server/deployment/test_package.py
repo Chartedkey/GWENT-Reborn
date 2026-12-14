@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix="Reborn M4.2.B ", dir=os.environ["RUNNER
         manifest_for(daily)
         assert not remote.exists()
 
-        disk("create", "-ov", "-size", "32m", "-fs", "HFS+J", "-format", "UDRW", "-volname", volume, image)
+        disk("create", "-ov", "-size", "32m", "-fs", "HFS+J", "-volname", volume, image)
         disk("attach", "-nobrowse", image)
         remote.mkdir()
         wait_for(lambda: (remote / daily.name).is_dir(), "Mirror reconnect must copy the daily snapshot")
