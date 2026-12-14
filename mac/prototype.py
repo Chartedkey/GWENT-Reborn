@@ -593,6 +593,8 @@ def main():
         parser.error("Use run.command on macOS as a regular user.")
     try:
         storage = portable.Storage(args.root) if args.portable else None
+        if args.action == "play" and args.voice_pilot != "disabled" and not storage:
+            raise ValueError("REBORN_VOICE_C1 Пилоту требуется переносимая установка.")
         lan = args.lan_profile
         if lan and (not storage or args.action not in ("profiles", "profile-create", "play")):
             raise ValueError("LAN profile requires a portable game session.")

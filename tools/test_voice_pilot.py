@@ -19,7 +19,7 @@ class VoicePilotTests(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
-        self.root = Path(work.name)
+        self.root = Path(work.name).resolve()
         self.module = self.root / "program.dll"
         self.module.write_bytes(b"fixture dll")
         self.pack = self.root / "private.zip"
