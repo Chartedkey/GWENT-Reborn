@@ -138,6 +138,7 @@ private struct GameOptions {
     static let workerModes = [1, 2, 4, 6, 0]
     static let speeds = ["stock", "lightning", "fast", "balanced", "deliberate", "maximum"]
     static let paces = ["original", "fast"]
+    static let voices = ["disabled", "en-wem", "ru-pcm"]
     static func index(_ key: String, in choices: [String], defaults: LauncherSettings) -> Int {
         choices.firstIndex(of: defaults.string(forKey: key) ?? "") ?? 0
     }
@@ -615,9 +616,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let args = (lan.isEmpty ? [] : ["--lan-profile"]) + ["--root", root.path, "play", "--workers", String(count), "--difficulty", tiers[tier],
                     "--renderer", renderer, "--speed", GameOptions.speeds[speed.indexOfSelectedItem],
                     "--pace", GameOptions.paces[pace.indexOfSelectedItem],
-                    "--display", "game"]
+                    "--display", "game", "--voice-pilot",
+                    GameOptions.voices[GameOptions.index("voicePilot", in: GameOptions.voices, defaults: settings)]]
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true, environment: lan) { code, output in
-            if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
+            if code != 0 && output.contains("REBORN_VOICE_C1") {
+                self.finish(self.errorText(output, fallback: "Проверьте настройку и частный пакет Voice C.1."))
+            } else if code != 0 && renderer == "dxmt" && !output.contains("REBORN_ROSETTA") {
                 self.graphics.selectItem(at: 0)
                 self.rememberOptions()
                 self.finish(self.errorText(output, fallback: "Сбой DXMT. Для следующего запуска выбран DXVK."))
@@ -1376,6 +1380,18 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for (title, action) in actions {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
+        let voice = NSMenu(title: "Пилот озвучки")
+        for (index, label) in ["Disabled · Оригинальная", "EN WEM", "RU PCM"].enumerated() {
+            let item = voice.addItem(withTitle: label, action: #selector(saveVoiceMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            item.state = index == GameOptions.index("voicePilot", in: GameOptions.voices, defaults: settings) ? .on : .off
+        }
+        voice.addItem(.separator())
+        voice.addItem(withTitle: "Импортировать частный ZIP…", action: #selector(importVoice), keyEquivalent: "").target = self
+        let voiceItem = NSMenuItem(title: voice.title, action: nil, keyEquivalent: "")
+        voiceItem.submenu = voice
+        menu.addItem(voiceItem)
         menu.addItem(.separator())
         let maintenance: [(String, Selector)] = [
             ("Создать резервную копию…", #selector(createBackup)),
@@ -1387,6 +1403,34 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: dependencies.bounds.height), in: dependencies)
+    }
+
+    @objc private func saveVoiceMode(_ item: NSMenuItem) {
+        guard !busy, GameOptions.voices.indices.contains(item.tag) else { return }
+        var updated = settings!
+        updated.set(GameOptions.voices[item.tag], forKey: "voicePilot")
+        do {
+            try updated.save()
+            settings = updated
+            status.stringValue = "Режим озвучки применяется в следующем автономном сеансе."
+        } catch { status.stringValue = "Не удалось сохранить режим Voice C.1. " + error.localizedDescription }
+    }
+
+    @objc private func importVoice() {
+        guard !busy else { return }
+        let picker = NSOpenPanel()
+        picker.title = "Выберите частный ZIP Voice C.1"
+        picker.allowedContentTypes = [.zip]
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = picker.url, !self.busy else { return }
+            self.start("Проверка частного пакета Voice C.1…")
+            self.invoke("prototype.py", ["--root", self.root.path, "voice-import", url.path], showProgress: true) { code, output in
+                self.finish(code == 0 ? "Частный пакет Voice C.1 проверен и сохранён." :
+                    self.errorText(output, fallback: "Не удалось импортировать частный пакет Voice C.1."))
+            }
+        }
     }
 
     @objc private func checkDependencies() { dependencyAction("check") }

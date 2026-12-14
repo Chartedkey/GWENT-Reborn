@@ -63,6 +63,33 @@ NATIVE_PREFIX = re.compile(r"^(lan-(?:client|game|service|launcher)|worker-[0-9]
                            r"gateway|prepare|launcher|session|runtime|game|unity-graphics|nginx|latest)(?:[-_.].*)?$")
 
 
+VOICE_LINE = re.compile(r"(?:\[[A-Za-z0-9 ._-]{1,60}\] *)*\[Voice C\.1\] ([a-z_]+)(?: (.*))?")
+VOICE_KEYS = {"CIRI_CIRILLA_01040512", "CIRI_CIRILLA_01040548", "CIRI_Q111_00536478", "CIRI_Q310_00579530"}
+VOICE_EVENTS = {"installed", "unavailable", "cache_ready", "cache_unavailable", "decision", "post", "finished"}
+VOICE_VALUES = {
+    "key": VOICE_KEYS, "source": {"native_en", "en_cache", "ru_pcm", "en_cache_fallback"},
+    "result": {"accepted", "rejected", "exception", "not_available"},
+    "codec": {"1", "4"}, "mode": {"en-wem", "ru-pcm"}, "en_wem": {"0", "1"}, "ru_pcm": {"0", "1"},
+}
+
+
+def voice_event(line, source):
+    if source not in {"melonloader", "latest", "game", "runtime"}:
+        return None
+    match = VOICE_LINE.fullmatch(re.sub(r"\x1b\[[0-9;]{0,20}m", "", line))
+    if not match or match[1] not in VOICE_EVENTS:
+        return None
+    output = [f"source=voice_c1 event={match[1]}"]
+    for field in (match[2] or "").split():
+        key, _, value = field.partition("=")
+        if value in VOICE_VALUES.get(key, ()) or (
+            key in {"request", "playing_id", "event"}
+            and re.fullmatch(r"[0-9]{1,10}", value) and int(value) <= 4294967295
+        ):
+            output.append(f"{'wwise_event' if key == 'event' else 'voice_source' if key == 'source' else key}={value}")
+    return " ".join(output)
+
+
 def safe_stat(path):
     item = path.lstat()
     if stat.S_ISLNK(item.st_mode) or getattr(item, "st_file_attributes", 0) & 0x400:
@@ -180,7 +207,8 @@ def safe_snapshot(path, inspected, source):
             continue
         header = STAMP.match(line)
         prefix = header[1] + " " if header else ""
-        value = structured(line[header.end():] if header else line, source)
+        content = line[header.end():] if header else line
+        value = voice_event(content, source) or structured(content, source)
         if value is not None:
             result.append(prefix + value)
             continue

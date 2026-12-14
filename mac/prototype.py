@@ -25,9 +25,11 @@ import graphics
 import launch_options
 try:
     import local_profiles
+    import voice_pilot
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import local_profiles
+    import voice_pilot
 import overlay
 import portable
 import profile_registration
@@ -136,6 +138,33 @@ def fetch(url, expected, target, env):
         pending.unlink(missing_ok=True)
 
 
+@contextlib.contextmanager
+def voice_session(storage, mode):
+    if not storage:
+        yield
+        return
+    assets = Path(__file__).with_name("session-assets")
+    module = assets / voice_pilot.DLL
+    if mode == "disabled" and not voice_pilot.needs_cleanup(storage.root):
+        yield
+        return
+    try:
+        # Keep assets tied to the signed application, including when cleaning
+        # up a previous interrupted session.
+        verify(module, json.loads((assets / "manifest.json").read_text())["voice_sha256"])
+        voice_pilot.attach(storage.root, module, mode)
+    except (OSError, ValueError, KeyError) as exc:
+        raise ValueError(f"REBORN_VOICE_C1 {exc}") from exc
+    try:
+        yield
+    finally:
+        if mode != "disabled":
+            try:
+                voice_pilot.cleanup(storage.root, module)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"REBORN_VOICE_C1 {exc}") from exc
+
+
 def launch_env(difficulty="hard"):
     env = {key: value for key, value in os.environ.items()
            if key in ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "TERM") or key.startswith("LC_")}
@@ -224,7 +253,7 @@ def reports(root, storage=None, lan=False):
 
 def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
             speed="stock", pace="original", display="windowed", width=1280, height=720, work_areas="",
-            desktop_width=0, client_width=0, create_profile=None, storage=None, lan=False):
+            desktop_width=0, client_width=0, create_profile=None, storage=None, lan=False, voice_mode="disabled"):
     ai = root / "gwent-ai"
     log_root = storage.path("Logs/macOS/Sessions") if storage else ai / ".runtime/reborn-logs"
     log_root.mkdir(mode=0o700, exist_ok=True)
@@ -232,6 +261,8 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
     label = f"{datetime.now().astimezone():%Y%m%d-%H%M%S}-{os.getpid()}"
     logs = Path(tempfile.mkdtemp(prefix=label + "-", suffix="-" + stage, dir=log_root))
     env = storage_env(storage, difficulty) | {"REBORN_MAC_RUN_LOGS": str(logs)}
+    if voice_mode != "disabled":
+        env["REBORN_VOICE_C11_MODE"] = voice_mode
     fetch_asset = (lambda url, sha, path, env: storage.fetch(fetch, url, sha, path, env)) if storage else fetch
     command = ["/bin/bash", str(ai / "scripts/run-local.sh")]
     transform = None
@@ -545,6 +576,8 @@ def main():
     play.add_argument("--window-client-width", type=launch_options.manual_width, default=0,
                       help=argparse.SUPPRESS)
     play.add_argument("--renderer", choices=("dxvk", "dxmt"), default="dxvk")
+    play.add_argument("--voice-pilot", choices=voice_pilot.MODES, default="disabled")
+    commands.add_parser("voice-import").add_argument("archive", type=Path)
     play.add_argument("--ru", action="store_true", help="use original Russian card texts for this session")
     args = parser.parse_args()
     if platform.system() != "Darwin" or os.geteuid() == 0:
@@ -554,7 +587,7 @@ def main():
         lan = args.lan_profile
         if lan and (not storage or args.action not in ("profiles", "profile-create", "play")):
             raise ValueError("LAN profile requires a portable game session.")
-        if args.action in ("init", "import-dependencies", "export"):
+        if args.action in ("init", "import-dependencies", "export", "voice-import"):
             if not storage:
                 raise ValueError("This operation requires a Storage C.1 installation.")
             if args.action == "init":
@@ -564,6 +597,10 @@ def main():
             elif args.action == "import-dependencies":
                 with storage.exclusive():
                     print(f"Проверено и сохранено архивов: {storage.import_dependencies(args.source)}")
+            elif args.action == "voice-import":
+                with storage.exclusive():
+                    voice_pilot.import_pack(storage.root, args.archive.absolute())
+                    print("Частный пакет Voice C.1 проверен и сохранён.")
             else:
                 storage.diagnostic(args.output, args.version)
             return
@@ -599,6 +636,10 @@ def main():
                 card_text.recover(root, transactions)
                 require_ready(root, ready, boundary)
                 renderer = args.renderer if args.action == "play" else "dxvk"
+                # Neither profile registration nor the smoke check should load
+                # a pilot left by an interrupted launcher.
+                with voice_session(storage, "disabled"):
+                    pass
                 if args.action == "profile-create":
                     if args.first and local_profiles.users(runtime):
                         raise ValueError("Локальный профиль уже существует. Нажмите «Играть» снова.")
@@ -615,10 +656,11 @@ def main():
                     before = reports(root, storage, lan)
                     with launch_options.lan_adapter(root, boundary, lan), launch_options.patched_ai(root, transactions, boundary), (
                         card_text.localized(root, transactions) if args.ru else contextlib.nullcontext()
-                    ):
+                    ), voice_session(storage, "disabled" if lan else args.voice_pilot):
                         session(root, False, args.workers, "practice", args.difficulty, renderer,
                                 args.speed, args.pace, args.display, args.width, args.height, args.work_areas,
-                                args.desktop_width, args.window_client_width, storage=storage, lan=lan)
+                                args.desktop_width, args.window_client_width, storage=storage, lan=lan,
+                                voice_mode="disabled" if lan else args.voice_pilot)
                     added = len(reports(root, storage, lan) - before)
                     print(f"New match reports: {added}. Local history is grouped by profile ID.")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, zipfile.BadZipFile) as exc:

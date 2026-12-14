@@ -18,7 +18,7 @@ for file in portable.py dependency-registry.json prototype.py overlay.py profile
   cp "$root/mac/$file" "$resources/mac/"
 done
 cp "$root/mac/app/updates.py" "$root/mac/app/portable_updates.py" "$root/mac/app/migration.py" "$resources/mac/app/"
-cp "$root/tools/dependency_archive.py" "$root/tools/storage_maintenance.py" "$root/tools/diagnostic_export.py" "$resources/mac/"
+cp "$root/tools/dependency_archive.py" "$root/tools/storage_maintenance.py" "$root/tools/diagnostic_export.py" "$root/tools/voice_pilot.py" "$resources/mac/"
 cp "$root/dependencies/registry.json" "$resources/mac/preservation-registry.json"
 python3 -B - "$root/tools/local_profiles.py" "$resources/mac/local_profiles.py" <<'PY_PROFILES'
 from pathlib import Path
@@ -33,7 +33,7 @@ for old, new in (('runtime / "server-data"', 'runtime / "ServerData"'),
 target.write_text(text)
 PY_PROFILES
 mkdir -p "$resources/mac/session-assets"
-cp "$session_assets/GwentAI.dll" "$session_assets/RebornWindow.exe" "$resources/mac/session-assets/"
+cp "$session_assets/GwentAI.dll" "$session_assets/RebornWindow.exe" "$session_assets/RebornVoice.dll" "$resources/mac/session-assets/"
 if [[ -f "$session_assets/RebornLan.dll" ]]; then
   (
     cd "$session_assets"
@@ -48,6 +48,7 @@ root = pathlib.Path(sys.argv[1])
 manifest = {
     "ai_sha256": hashlib.sha256((root / "GwentAI.dll").read_bytes()).hexdigest(),
     "window_sha256": hashlib.sha256((root / "RebornWindow.exe").read_bytes()).hexdigest(),
+    "voice_sha256": hashlib.sha256((root / "RebornVoice.dll").read_bytes()).hexdigest(),
 }
 lan = root / "RebornLan.dll"
 if lan.is_file():
