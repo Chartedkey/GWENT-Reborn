@@ -33,7 +33,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   /usr/bin/ditto "$work/runtime/python" "$kit/python"
   "$kit/python/bin/python3" -I -B -c 'import platform, sqlite3; assert platform.machine() == "arm64"; print(platform.python_version(), sqlite3.sqlite_version)'
 else
-  file -b "$work/runtime/python/bin/python3.12" | grep -Eq '^Mach-O 64-bit executable arm64'
+  file -b "$work/runtime/python/bin/python3.12" | grep -Eq '^Mach-O 64-bit arm64 executable'
   cp -a "$work/runtime/python" "$kit/python"
 fi
 

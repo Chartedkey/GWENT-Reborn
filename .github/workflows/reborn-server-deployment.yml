@@ -55,7 +55,7 @@ jobs:
           test -x "$kit/Управление.command"
           /bin/bash -n "$kit/Install.command"
           /bin/bash -n "$kit/Управление.command"
-          file -b "$kit/python/bin/python3.12" | grep -Eq '^Mach-O 64-bit executable arm64'
+          file -b "$kit/python/bin/python3.12" | grep -Eq '^Mach-O 64-bit arm64 executable'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ runner.os == 'macOS' && 'Reborn-Server-macOS-ARM64' || 'Reborn-Server-macOS-ARM64-packaging-check' }}
