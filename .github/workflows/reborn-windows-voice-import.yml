@@ -1,0 +1,190 @@
+name: Windows Voice import hotfix
+on:
+  push:
+    branches: [fix/windows-voice-import-test27]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: windows-voice-import-test27
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  OLD_TAG: v0.3.3-test.26
+  NEW_TAG: v0.3.3-test.27
+  OLD_CORE_SHA: 9e9f07e59ebf4e8359487a351e781a479d84e6d2fe60d27fdc8dde3fe90964e1
+  OLD_MANIFEST_SHA: 92da0928563386d2063b2a47a9d7f2b6f9cb5a564514640afd876808cdb5a7ac
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Build and verify Windows launcher
+        working-directory: windows
+        run: |
+          dotnet run --project Tests/Tests.csproj -c Release
+          if ($LASTEXITCODE) { throw 'Windows tests failed.' }
+          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.27 -p:DebugType=None
+          if ($LASTEXITCODE) { throw 'Launcher build failed.' }
+      - name: Repackage the verified test.26 release
+        run: |
+          $base = "https://github.com/$env:GH_REPO/releases/download/$env:OLD_TAG"
+          $archive = Join-Path $env:RUNNER_TEMP baseline.zip
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "$base/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne $env:OLD_CORE_SHA) { throw 'Baseline package hash mismatch.' }
+          $core = Join-Path $env:RUNNER_TEMP 'test.27 core'
+          Expand-Archive -LiteralPath $archive -DestinationPath $core
+          python windows/tools/TestVoiceImport/package.py "$core" windows/Launcher/bin/Release/net10.0-windows/GWENT-Reborn.dll assets
+          if ($LASTEXITCODE) { throw 'Packaging failed.' }
+          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.27'
+          if ($verification.ExitCode) { throw 'Candidate startup integrity check failed.' }
+          "HOTFIX_CORE=$core" >> $env:GITHUB_ENV
+      - name: Exercise the packaged WinForms menu and native file picker
+        timeout-minutes: 10
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'Voice test fixtures'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $invalid = Join-Path $fixture invalid.zip
+          Set-Content -LiteralPath $invalid -Value 'Not a ZIP'
+          $probe = 'windows/tools/TestVoiceImport/TestVoiceImport.csproj'
+          dotnet run --project $probe -c Release -- "$env:HOTFIX_CORE" "$invalid"
+          if ($LASTEXITCODE) { throw 'Stock-package GUI checks failed.' }
+          # The successful import uses synthetic data. The already-built release assets are never modified.
+          $valid = Join-Path $fixture valid.zip
+          python windows/tools/TestVoiceImport/fixture.py "$env:HOTFIX_CORE" "$valid"
+          if ($LASTEXITCODE) { throw 'Unable to create the isolated GUI fixture.' }
+          dotnet run --project $probe -c Release -- "$env:HOTFIX_CORE" "$invalid" "$valid"
+          if ($LASTEXITCODE) { throw 'Valid-fixture GUI checks failed.' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: assets
+        with:
+          name: windows-voice-import-test27
+          path: assets/*
+          if-no-files-found: error
+          compression-level: 0
+    outputs:
+      id: ${{ steps.assets.outputs.artifact-id }}
+      digest: ${{ steps.assets.outputs.artifact-digest }}
+  publish:
+    needs: verify
+    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/fix/windows-voice-import-test27'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify the tested assets and stage an immutable prerelease
+        env:
+          ARTIFACT_ID: ${{ needs.verify.outputs.id }}
+          ARTIFACT_SHA: ${{ needs.verify.outputs.digest }}
+          POLICY_TOKEN: ${{ secrets.REBORN_RELEASE_POLICY_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > assets.zip
+          printf '%s  assets.zip\n' "$ARTIFACT_SHA" | sha256sum -c
+          unzip -q assets.zip -d assets
+          (cd assets; tr -d '\r' < UPDATE-SHA256SUMS | sha256sum -c)
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/$OLD_TAG/REBORN-STORAGE-UPDATE.json" -o prior.json
+          printf '%s  prior.json\n' "$OLD_MANIFEST_SHA" | sha256sum -c
+          python3 - <<'PY'
+          from hashlib import sha256
+          import json, os
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          root = Path("assets")
+          prior = json.loads(Path("prior.json").read_bytes())
+          update = json.loads((root / "REBORN-STORAGE-UPDATE.json").read_bytes())
+          assert (update["schema"], "v" + update["version"]) == (prior["schema"], os.environ["NEW_TAG"])
+          full = "GWENT-Reborn-Storage-Windows-x64.zip"
+          assert prior["components"].keys() == update["components"].keys()
+          assert {path.name for path in root.iterdir()} == set(update["components"]) | {
+              full, "UPDATE-SHA256SUMS", "REBORN-STORAGE-UPDATE.json"
+          }
+          def hashes(manifest):
+              return {name: digest for digest, name in (line.split("  ", 1) for line in manifest["sums"].splitlines())}
+
+          before, after = hashes(prior), hashes(update)
+          assert before.keys() == after.keys()
+          assert {name for name in after if before[name] != after[name]} == {"GWENT-Reborn.dll", "REBORN-VERSION"}
+          assert {name for name, files in update["components"].items() if files != prior["components"][name]} == {
+              "component-launcher.zip"
+          }
+          checked = set()
+          with ZipFile(root / full) as package:
+              assert sorted(package.namelist()) == sorted(set(after) | {"SHA256SUMS"})
+              assert package.read("SHA256SUMS") == update["sums"].encode("ascii")
+              for name, files in update["components"].items():
+                  with ZipFile(root / name) as component:
+                      assert sorted(component.namelist()) == sorted(file["path"] for file in files)
+                      for file in files:
+                          path = file["path"]
+                          assert path not in checked
+                          checked.add(path)
+                          assert sha256(component.read(path)).hexdigest() == sha256(package.read(path)).hexdigest() == after[path] == file["sha256"]
+          assert checked == set(after)
+          PY
+          test -n "$POLICY_TOKEN"
+          GH_TOKEN="$POLICY_TOKEN" gh api --silent "repos/$GH_REPO/immutable-releases"
+          if gh release view "$NEW_TAG" --json isDraft >/dev/null 2>&1 || gh api --silent "repos/$GH_REPO/git/ref/tags/$NEW_TAG"; then
+            echo "Release or tag already exists: $NEW_TAG" >&2
+            exit 1
+          fi
+          gh release create "$NEW_TAG" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+            --title "GWENT Reborn $NEW_TAG · Voice import hotfix" \
+            --notes "Исправлено открытие диалога импорта Voice C.1 в Windows. Частный ZIP не входит в релиз. CI https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
+          id=$(gh release view "$NEW_TAG" --json apiUrl --jq '.apiUrl | split("/")[-1]')
+          gh release upload "$NEW_TAG" assets/*
+          gh api "repos/$GH_REPO/releases/$id/assets" > uploaded.json
+          test "$(jq length uploaded.json)" = "$(find assets -maxdepth 1 -type f | wc -l)"
+          for file in assets/*; do
+            checksum="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            jq -e --arg name "${file##*/}" --arg sum "$checksum" \
+              'any(.[]; .name == $name and .state == "uploaded" and .digest == $sum)' uploaded.json >/dev/null
+          done
+          gh release edit "$NEW_TAG" --draft=false --prerelease --latest=false
+          gh api "repos/$GH_REPO/releases/tags/$NEW_TAG" |
+            jq -e --arg tag "$NEW_TAG" '.immutable and (.draft|not) and .prerelease and .tag_name == $tag'
+          test "$(gh api "repos/$GH_REPO/commits/$NEW_TAG" --jq .sha)" = "$GITHUB_SHA"
+  delivery:
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Verify public component delivery, rollback and reupdate using the test.26 updater
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Windows voice delivery'
+          $core = Join-Path $root 'Core/Windows/0.3.3-test.26'
+          $archive = Join-Path $env:RUNNER_TEMP baseline.zip
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/$env:OLD_TAG/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne $env:OLD_CORE_SHA) { throw 'Baseline package hash mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $core
+          $digest = (Get-FileHash "$core/SHA256SUMS").Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $root 'Core/active-version'), "0.3.3-test.26`n$digest`n")
+          $probe = Join-Path $env:RUNNER_TEMP 'Voice delivery probe'
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          Copy-Item windows/tools/TestVoiceImport/VerifyDelivery.cs.txt "$probe/Program.cs"
+          @"
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net10.0</TargetFramework>
+              <OutputType>Exe</OutputType>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+            <ItemGroup><Reference Include="Core"><HintPath>$core/Core.dll</HintPath></Reference></ItemGroup>
+          </Project>
+          "@ | Set-Content "$probe/Probe.csproj"
+          dotnet run --project "$probe/Probe.csproj" -c Release -- "$root"
+          if ($LASTEXITCODE) { throw 'The public test.26-to-test.27 update check failed.' }

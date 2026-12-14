@@ -295,7 +295,7 @@ internal sealed partial class LauncherForm : Form
 
         }
         AddButton("История матчей", "Match history", ShowHistory);
-        AddButton("Локализация карт", "Card localization", ShowLocalization);
+        AddLocalizationMenu();
         AddButton("Экспорт аудита локализации", "Export localization audit", ExportLocalization);
         table.Controls.Add(new Label { Text = T("Колоды ИИ", "AI deck selection"), AutoSize = true });
         deck.Items.Clear();
@@ -348,14 +348,18 @@ internal sealed partial class LauncherForm : Form
         };
     }
 
-    private void ShowLocalization()
+    private void AddLocalizationMenu()
     {
         var menu = new ContextMenuStrip();
+        var button = AddButton("Локализация карт", "Card localization", () => { });
+        button.ContextMenuStrip = menu;
+        button.Click += (_, _) => menu.Show(button, 0, button.Height);
+        button.Disposed += (_, _) => menu.Dispose();
         menu.Items.Add(T("Русский для карт", "Russian cards"), null, (_, _) => SaveText(new()));
         menu.Items.Add(T("Английский для карт", "English cards"), null, (_, _) => SaveText(CardTextOptions.English));
-        AddToggle(T("Русские названия", "Russian names"), CardText.Names, value => CardText with { Names = value });
-        AddToggle(T("Русские способности", "Russian abilities"), CardText.Descriptions, value => CardText with { Descriptions = value });
-        AddToggle(T("Русские категории и термины", "Russian categories and terms"), CardText.Terms, value => CardText with { Terms = value });
+        AddToggle(T("Русские названия", "Russian names"), () => CardText.Names, value => CardText with { Names = value });
+        AddToggle(T("Русские способности", "Russian abilities"), () => CardText.Descriptions, value => CardText with { Descriptions = value });
+        AddToggle(T("Русские категории и термины", "Russian categories and terms"), () => CardText.Terms, value => CardText with { Terms = value });
         if (storageB2)
         {
             var voice = new ToolStripMenuItem(T("Пилот озвучки…", "Voice pilot…"));
@@ -363,7 +367,8 @@ internal sealed partial class LauncherForm : Form
                 (VoicePilotMode.Disabled, T("Disabled · Оригинальная", "Disabled · Original")),
                 (VoicePilotMode.EnWem, "EN WEM"), (VoicePilotMode.RuPcm, "RU PCM") })
             {
-                var option = new ToolStripMenuItem(choice.Item2) { Checked = preferences.VoicePilot == choice.Item1 };
+                var option = new ToolStripMenuItem(choice.Item2);
+                menu.Opening += (_, _) => option.Checked = preferences.VoicePilot == choice.Item1;
                 option.Click += (_, _) =>
                 {
                     preferences = preferences with { VoicePilot = choice.Item1 };
@@ -373,17 +378,9 @@ internal sealed partial class LauncherForm : Form
                 };
                 voice.DropDownItems.Add(option);
             }
+            // Let the drop-down finish processing the click before starting a modal message loop.
             voice.DropDownItems.Add(T("Импортировать частный ZIP…", "Import private ZIP…"), null, (_, _) =>
-            {
-                using var picker = new OpenFileDialog { Filter = "Voice C.1 ZIP (*.zip)|*.zip" };
-                if (picker.ShowDialog(this) != DialogResult.OK) return;
-                Perform(() =>
-                {
-                    offline.ImportVoicePilotAsync(AppContext.BaseDirectory, picker.FileName, CancellationToken.None)
-                        .GetAwaiter().GetResult();
-                    return T("Частный пакет Voice C.1 проверен и сохранён.", "Private Voice C.1 package verified and saved.");
-                });
-            });
+                BeginInvoke(new Action(ImportVoicePilot)));
             menu.Items.Add(voice);
         }
         menu.Items.Add(T("Сверить оригинальный пакет", "Verify original language data"), null, (_, _) => Perform(() =>
@@ -391,12 +388,10 @@ internal sealed partial class LauncherForm : Form
             var count = offline.VerifyCardLocalization();
             return T($"Проверено текстовых ключей: {count}.", $"Verified localization keys: {count}.");
         }));
-        menu.Closed += (_, _) => menu.Dispose();
-        menu.Show(Cursor.Position);
-
-        void AddToggle(string title, bool enabled, Func<bool, CardTextOptions> update)
+        void AddToggle(string title, Func<bool> enabled, Func<bool, CardTextOptions> update)
         {
-            var item = new ToolStripMenuItem(title) { Checked = enabled, CheckOnClick = true };
+            var item = new ToolStripMenuItem(title) { CheckOnClick = true };
+            menu.Opening += (_, _) => item.Checked = enabled();
             item.Click += (_, _) => SaveText(update(item.Checked));
             menu.Items.Add(item);
         }
@@ -408,6 +403,20 @@ internal sealed partial class LauncherForm : Form
             status.Text = T("Язык карточек изменится при следующем запуске игры.",
                 "Card language applies at the next game launch.");
         }
+    }
+
+    private void ImportVoicePilot()
+    {
+        if (IsDisposed || Disposing || busy) return;
+        using var picker = new OpenFileDialog { Filter = "Voice C.1 ZIP (*.zip)|*.zip" };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        var archive = picker.FileName;
+        Perform(() =>
+        {
+            offline.ImportVoicePilotAsync(AppContext.BaseDirectory, archive, CancellationToken.None)
+                .GetAwaiter().GetResult();
+            return T("Частный пакет Voice C.1 проверен и сохранён.", "Private Voice C.1 package verified and saved.");
+        });
     }
 
     private void ExportLocalization()
