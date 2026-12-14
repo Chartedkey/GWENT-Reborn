@@ -177,7 +177,9 @@ class Foundation(unittest.TestCase):
             port = sock.getsockname()[1]
         url = f"http://127.0.0.1:{port}/healthz"
         config = self.root / "config.json"
-        config.write_text(json.dumps({"state_dir": str(self.state), "port": port, "backup_retry_seconds": 1}))
+        mirror = self.root / "test-mirror"
+        config.write_text(json.dumps({"state_dir": str(self.state), "port": port, "backup_retry_seconds": 1,
+                                      "backup_dir": str(mirror)}))
         command = [sys.executable, "-B", str(ENTRY), "--config", str(config)]
 
         def invoke(*args):
@@ -209,6 +211,22 @@ class Foundation(unittest.TestCase):
                     reply = invoke("profile-create", self.installation, "921", "Тест CLI")
                     self.assertEqual(reply.returncode, 0, reply.stderr)
                     created = json.loads(reply.stdout)
+                    # Allow the live backup worker to retry after restoration
+                    # of the destination, without restarting the server.
+                    for _ in range(100):
+                        if list((self.state / "snapshots").glob("reborn-*")):
+                            break
+                        time.sleep(0.1)
+                    else:
+                        self.fail("Server did not make its local snapshot")
+                    self.assertFalse(mirror.exists())
+                    mirror.mkdir()
+                    for _ in range(100):
+                        if list(mirror.glob("reborn-*")):
+                            break
+                        time.sleep(0.1)
+                    else:
+                        self.fail("Server did not retry its mirror")
                 else:
                     reply = invoke("profile-show", created["id"])
                     self.assertEqual(reply.returncode, 0, reply.stderr)
@@ -221,7 +239,9 @@ class Foundation(unittest.TestCase):
                 _, logs = process.communicate(timeout=10)
             self.assertEqual(process.returncode, 0, logs)
             self.assertIn("Reborn Server stopped", logs)
-        self.assertEqual(len(list((self.state / "snapshots").glob("reborn-*"))), 1)
+        local, = (self.state / "snapshots").glob("reborn-*")
+        remote, = mirror.glob("reborn-*")
+        self.assertEqual(manifest_for(local), manifest_for(remote))
         with self.assertRaises(URLError):
             HTTP.open(url, timeout=1)
 
