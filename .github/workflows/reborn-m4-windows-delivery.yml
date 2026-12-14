@@ -1,0 +1,59 @@
+name: Verify published M4.1.B Windows delivery
+on:
+  push:
+    branches: [ops/m4-unified-release]
+    paths: [.github/workflows/reborn-m4-windows-delivery.yml]
+permissions:
+  contents: read
+jobs:
+  windows-delivery:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Wait for the independent Windows publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ready = $false
+          for ($attempt = 0; $attempt -lt 24; $attempt++) {
+            $published = gh api "repos/$env:GH_REPO/releases/tags/v0.3.3-test.28" --jq '.immutable and .prerelease and (.draft|not)' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $published -eq 'true') { $ready = $true; break }
+            Start-Sleep -Seconds 15
+          }
+          if (!$ready) { throw 'Windows publication did not complete in time.' }
+          $commit = gh api "repos/$env:GH_REPO/commits/v0.3.3-test.28" --jq '.sha'
+          if ($LASTEXITCODE -or $commit -ne 'b62e0d97a1082ccd9a7648e5337c7061f96621b5') { throw 'Unexpected release commit.' }
+      - name: Exercise Windows public discovery, update, rollback and reupdate
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Windows Unified Delivery'
+          $core = Join-Path $root 'Core/Windows/0.3.3-test.27'
+          $archive = Join-Path $env:RUNNER_TEMP baseline.zip
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' 'https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.27/GWENT-Reborn-Storage-Windows-x64.zip' -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '04eed7aa47d7ed678046d9b8d519682601b059bfb9147409e6b61b7df4b4edb8') { throw 'Baseline package hash mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $core
+          $digest = (Get-FileHash "$core/SHA256SUMS").Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $root 'Core/active-version'), "0.3.3-test.27`n$digest`n")
+          $probe = Join-Path $env:RUNNER_TEMP 'Unified delivery probe'
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          Copy-Item tools/release/check-m4-windows.cs.txt "$probe/Program.cs"
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.executescript('CREATE TABLE fixture (id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (257);'); c.close()" "$probe/fixture.db"
+          if ($LASTEXITCODE) { throw 'SQLite fixture creation failed.' }
+          @"
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net10.0</TargetFramework>
+              <OutputType>Exe</OutputType>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+            <ItemGroup><Reference Include="Core"><HintPath>$core/Core.dll</HintPath></Reference></ItemGroup>
+          </Project>
+          "@ | Set-Content "$probe/Probe.csproj"
+          dotnet run --project "$probe/Probe.csproj" -c Release -- "$root" "$probe/fixture.db"
+          if ($LASTEXITCODE) { throw 'Public Windows delivery verification failed.' }
