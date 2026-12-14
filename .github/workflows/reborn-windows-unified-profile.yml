@@ -56,6 +56,12 @@ jobs:
           $env:REBORN_UNIFIED_TOOLS = "$core/tools"
           & "$core/runtime/python/python.exe" -X utf8 -B tools/test_unified_profiles.py -v
           if ($LASTEXITCODE) { throw 'Unified profile regression.' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'Синтетические профили'
+          New-Item -ItemType Directory -Force $fixture | Out-Null
+          & "$core/runtime/python/python.exe" -X utf8 -B tools/test_unified_profiles.py --seed-launcher "$fixture"
+          if ($LASTEXITCODE) { throw 'Profile fixture creation failed.' }
+          dotnet run --project windows/Tests/Tests.csproj -c Release -- --verify-unified-routing "$fixture" "$core"
+          if ($LASTEXITCODE) { throw 'Packaged profile routing failed.' }
           & "$core/runtime/python/python.exe" -X utf8 -B -m unittest discover -s tools -p test_storage_maintenance.py -v
           if ($LASTEXITCODE) { throw 'Storage E regression.' }
           & "$core/runtime/python/python.exe" -X utf8 -B windows/tools/TestRegistrationServer.py "$core"

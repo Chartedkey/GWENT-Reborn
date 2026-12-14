@@ -3,6 +3,44 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--verify-unified-routing", var root, var package])
+{
+    var store = new PortableStorage(root);
+    store.Initialize();
+    var offline = new OfflineRuntime(root, store);
+    var lan = new OfflineRuntime(root, store, lanProfile: true);
+    var ready = store.PathFor("Integrity/Prepared/Windows.json");
+    var session = store.PathFor("Runtime/Windows/ai/.runtime/windows.json");
+    foreach (var path in new[] { ready, session })
+    {
+        if (File.Exists(path)) throw new IOException("Expected an isolated fixture.");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "{}");
+    }
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+    var token = deadline.Token;
+    if ((await offline.ProfilesAsync(package, null, token)).ActiveId != 101)
+        throw new InvalidDataException("Offline fixture did not select its original profile.");
+    try
+    {
+        await lan.ProfilesAsync(package, null, token);
+        throw new Exception("Connection bypassed consent for the legacy LAN store.");
+    }
+    catch (InvalidDataException error) when (error.Message.Contains("before connecting"))
+    {
+        // The user can keep playing Offline until consenting to migration.
+    }
+    await offline.UnifiedProfilesAsync(package, ["migrate", "lan", "202", "--secondary", "offline",
+        "--old-id", "101", "--decks"], token);
+    var offlineCatalog = await offline.ProfilesAsync(package, null, token);
+    var lanCatalog = await lan.ProfilesAsync(package, null, token);
+    if (offlineCatalog.ActiveId != 202 || lanCatalog.ActiveId != 202 ||
+        !offlineCatalog.Profiles.SequenceEqual(lanCatalog.Profiles))
+        throw new InvalidDataException("Offline and LAN use different canonical profiles.");
+    Console.WriteLine("PASS: packaged profile catalog confirms voluntary migration and one Offline/LAN identity.");
+    return;
+}
+
 if (args is ["--unified-profile-update", var accepted, var candidate])
 {
     await MelonIntegrityTests.VerifyUpdate(accepted, candidate, "0.3.3-test.27", "0.3.3-test.28");
