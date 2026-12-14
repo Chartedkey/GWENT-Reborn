@@ -1,0 +1,33 @@
+name: Verify macOS public delivery on Apple Silicon
+on:
+  push:
+    branches: [ops/m4-unified-release]
+    paths: [.github/workflows/reborn-m4-mac-delivery.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  mac-delivery:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exercise macOS public discovery, update, rollback and reupdate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          archive="$RUNNER_TEMP/baseline.zip"
+          curl -fsSL --proto '=https' --proto-redir '=https' \
+            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.21/GWENT-Reborn-macOS-Storage-arm64.zip -o "$archive"
+          printf '%s  %s\n' b79a93f30f087fdfcad0bfe94803f478c4e2c85df7e81b3b358b024f2598f903 "$archive" | shasum -a 256 -c
+          destination="$RUNNER_TEMP/Публичное обновление"
+          mkdir "$destination"
+          /usr/bin/ditto -x -k "$archive" "$destination"
+          root="$destination/GWENT Reborn"
+          app="$root/GWENT Reborn.app"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          "$app/Contents/Resources/python/bin/python3" -B tools/release/check-m4-mac.py "$root"

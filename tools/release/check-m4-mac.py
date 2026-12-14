@@ -1,8 +1,11 @@
 """Exercise the published release using the updater from macOS test.21."""
 from hashlib import sha256
 from pathlib import Path
+import os
 import sqlite3
 import sys
+from urllib.error import HTTPError
+from urllib.request import BaseHandler
 
 root = Path(sys.argv[1]).resolve()
 resources = root / "GWENT Reborn.app/Contents/Resources/mac"
@@ -35,8 +38,28 @@ for name, value in samples.items():
 paths = [db, lan, old_lan, *map(storage.path, samples)]
 before = {path: sha256(path.read_bytes()).digest() for path in paths}
 
-assert update.find_release(old, allow_tests=False) is None
-release = update.find_release(old, allow_tests=True)
+class HostedApiAuth(BaseHandler):
+    def https_request(self, request):
+        if request.host == "api.github.com":
+            request.add_unredirected_header("Authorization", f"Bearer {os.environ['GH_TOKEN']}")
+        return request
+
+
+def discover(allow_tests):
+    try:
+        return update.find_release(old, allow_tests=allow_tests)
+    except HTTPError as error:
+        if error.code != 403 or "rate limit" not in str(error.reason).lower() or not os.environ.get("GH_TOKEN"):
+            raise
+        # The hosted runner can exhaust its shared anonymous quota. Authentication
+        # is scoped to the live API, with downloads and update verification unchanged.
+        print("Hosted runner reached the anonymous API limit; authenticate metadata requests.")
+        update.upstream.HTTP.add_handler(HostedApiAuth())
+        return update.find_release(old, allow_tests=allow_tests)
+
+
+assert discover(False) is None
+release = discover(True)
 assert release is not None and release[0] == new, release
 versions = update.Versions(storage)
 
@@ -55,7 +78,7 @@ with storage.exclusive():
     verify(new)
     versions.rollback()
     verify(old)
-    versions.install(update.find_release(old, allow_tests=True))
+    versions.install(discover(True))
     verify(new)
     downloads = {path.name[65:] for path in storage.path("Updates/Packages").iterdir()}
     assert downloads == {update.MANIFEST, update.COMPONENT}, downloads
