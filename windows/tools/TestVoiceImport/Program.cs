@@ -107,7 +107,9 @@ internal static class Program
                 else
                 {
                     Clipboard.SetText(Path.GetFullPath(path));
-                    SendKeys.SendWait("%n^a^v");
+                    SendKeys.SendWait("%n");
+                    SendKeys.SendWait("^a");
+                    SendKeys.SendWait("^v");
                     SendKeys.SendWait("{ENTER}");
                 }
                 if (reject)
