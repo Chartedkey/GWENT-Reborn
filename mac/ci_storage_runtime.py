@@ -41,10 +41,11 @@ def test_profile_creation(storage):
     fixture_hashes = {name: hashlib.sha256(payload).hexdigest() for name, payload in payloads.items()}
 
     def create(name, lan=False):
+        if lan:
+            prototype.unified_profiles.require_lan(storage.root)
         prototype.session(storage.work, False, 0, "profile-create", create_profile=name, storage=storage, lan=lan)
-        home = storage.path("Profiles/LAN") if lan else directory
-        uid = profiles.catalog(home)["active_id"]
-        assert uid > 0 and profiles.cached(home)["username"] == name
+        uid = profiles.catalog(directory)["active_id"]
+        assert isinstance(uid, int) and uid > 0 and profiles.cached(directory)["username"] == name
         return uid
 
     script = storage.ai / "scripts/local_session.py"
@@ -83,20 +84,17 @@ def test_profile_creation(storage):
             with sqlite3.connect(database) as db:
                 db.execute("DROP TRIGGER reject_profile")
             second = create("New Rival")
-            profile_files = ("profile.json", "profiles.json", "ServerData/gwent.db")
-            offline = {name: (directory / name).read_bytes() for name in profile_files}
             lan_id = create("Друг-Local", lan=True)
             assert lan_id not in (first, second)
-            lan_dir = storage.path("Profiles/LAN")
-            assert profiles.catalog(lan_dir)["active_id"] == lan_id
-            assert (lan_dir / "ServerData/Data_definitions/Templates.xml").read_bytes() == payloads["Templates.xml"]
-            assert offline == {name: (directory / name).read_bytes() for name in profile_files}
-            print("PASS: real registration backend creates a separate LAN profile and leaves offline files unchanged")
+            assert not profiles.users(storage.path("Profiles/LAN"))
+            assert profiles.catalog(directory)["active_id"] == lan_id
+            assert templates.read_bytes() == payloads["Templates.xml"]
+            print("PASS: real registration backend shares canonical profiles and definitions across Offline and LAN")
             assert old_files == {p.relative_to(saved): p.read_bytes() for p in saved.rglob("*") if p.is_file()}
     finally:
         script.write_bytes(fixture)
     assert first != second
-    assert {row["id"] for row in profiles.users(directory)} == {first, second}
+    assert {row["id"] for row in profiles.users(directory)} == {first, second, lan_id}
     with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
         collections = [json.loads(data) for (data,) in db.execute("SELECT data FROM users")]
     for data in collections:
