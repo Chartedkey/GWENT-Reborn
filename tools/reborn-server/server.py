@@ -133,14 +133,13 @@ class HealthHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def backup_worker(config, stop):
-    cycle = BackupCycle(config)
+def backup_worker(action, interval, stop):
     while not stop.is_set():
         try:
-            cycle.tick()
+            action()
         except (OSError, ValueError, sqlite3.Error) as error:
-            logging.error("Local backup failed (%s)", error)
-        stop.wait(config.retry_seconds)
+            logging.error("Backup task %s failed (%s)", action.__name__, error)
+        stop.wait(interval)
 
 
 def serve(config):
@@ -151,17 +150,26 @@ def serve(config):
             stop = threading.Event()
             for signum in (signal.SIGINT, signal.SIGTERM):
                 signal.signal(signum, lambda *_: stop.set())
-            worker = threading.Thread(target=backup_worker, args=(config, stop), daemon=True, name="backup")
-            worker.start()
+            cycle = BackupCycle(config)
+            actions = [cycle.snapshot_tick]
+            if config.backup is not None:
+                actions.append(cycle.mirror_tick)
+            workers = [
+                threading.Thread(target=backup_worker, args=(action, config.retry_seconds, stop),
+                                 daemon=True, name=action.__name__) for action in actions
+            ]
+            for worker in workers:
+                worker.start()
             logging.info("Reborn Server listening on 127.0.0.1:%s", server.server_port)
             try:
                 while not stop.is_set():
                     server.handle_request()
             finally:
                 stop.set()
-                worker.join(timeout=3)
-                if worker.is_alive():
-                    logging.warning("Backup I/O still blocked at shutdown; staging data is inactive")
+                for worker in workers:
+                    worker.join(timeout=2)
+                    if worker.is_alive():
+                        logging.warning("Backup task %s is blocked; staging data is inactive", worker.name)
                 logging.info("Reborn Server stopped")
 
 

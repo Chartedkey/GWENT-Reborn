@@ -8,8 +8,10 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import build_opener, ProxyHandler, Request
 from uuid import uuid4
@@ -139,6 +141,29 @@ class Foundation(unittest.TestCase):
         recovered.tick(tomorrow)
         self.assertEqual(len(list(local.iterdir())), 2)
         self.assertEqual(len(list(destination.iterdir())), 2)
+
+    def test_blocked_mirror_does_not_delay_next_local_snapshot(self):
+        destination = self.root / "mirror"
+        destination.mkdir()
+        cycle = BackupCycle(Config(self.state, backup=destination))
+        entered, release = threading.Event(), threading.Event()
+
+        def blocked(*_):
+            entered.set()
+            self.assertTrue(release.wait(5))
+
+        cycle.snapshot_tick(date(2026, 12, 14))
+        with patch("backups.mirror", side_effect=blocked), ThreadPoolExecutor() as pool:
+            worker = pool.submit(cycle.mirror_tick)
+            try:
+                self.assertTrue(entered.wait(2))
+                cycle.snapshot_tick(date(2026, 12, 15))
+                self.assertEqual(len(list((self.state / "snapshots").glob("reborn-*"))), 2)
+            finally:
+                release.set()
+            worker.result(timeout=5)
+        cycle.mirror_tick()
+        self.assertEqual(len(list(destination.glob("reborn-*"))), 2)
 
     def test_missing_mount_does_not_write_to_fallback(self):
         mount = self.root / "not-mounted"

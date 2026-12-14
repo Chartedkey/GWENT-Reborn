@@ -78,14 +78,12 @@ def snapshot(db, parent, today):
     return staged_bundle(parent, name, fill)
 
 
-def mirror(local, remote, mount=None):
+def mirror(items, remote, mount=None):
     if mount is not None and not os.path.ismount(ordinary(mount)):
         raise OSError("Backup volume is not mounted")
     if not ordinary(remote).is_dir():
         raise OSError("Backup destination is unavailable")
-    for item in sorted(local.glob("reborn-*")):
-        if not item.is_dir():
-            continue
+    for item in items:
         dest = ordinary(remote / item.name)
         if dest.exists():
             if manifest_for(dest) != manifest_for(item):
@@ -103,29 +101,41 @@ def mirror(local, remote, mount=None):
 class BackupCycle:
     def __init__(self, config):
         self.config = config
+        self.local = config.state / "snapshots"
         self.today = None
+        self.mirrored = ()
         self.mirror_pending = True
         self.mirror_available = False
 
-    def tick(self, today=None):
+    def snapshot_tick(self, today=None):
         today = today or datetime.now(timezone.utc).date()
         if not isinstance(today, date):
             raise ValueError("Expected UTC date")
-        local = self.config.state / "snapshots"
         if self.today != today:
-            snapshot(self.config.database, ordinary(local), today)
+            snapshot(self.config.database, ordinary(self.local), today)
             self.today = today
-            self.mirror_pending = True
             logging.info("Local SQLite snapshot verified for %s", today)
-        if self.config.backup is not None and self.mirror_pending:
-            try:
-                mirror(local, self.config.backup, self.config.mount)
-            except (OSError, ValueError, sqlite3.Error) as error:
-                logging.warning("Backup mirror pending (%s)", error)
-                self.mirror_available = False
-            else:
-                self.mirror_available = True
-                self.mirror_pending = False
+
+    def mirror_tick(self):
+        if self.config.backup is None:
+            return
+        items = tuple(item for item in sorted(ordinary(self.local).glob("reborn-*")) if item.is_dir())
+        if items == self.mirrored:
+            return
+        self.mirror_pending = True
+        try:
+            mirror(items, self.config.backup, self.config.mount)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            logging.warning("Backup mirror pending (%s)", error)
+            self.mirror_available = False
+        else:
+            self.mirrored = items
+            self.mirror_available = True
+            self.mirror_pending = False
+
+    def tick(self, today=None):
+        self.snapshot_tick(today)
+        self.mirror_tick()
 
 
 def restore(bundle, target):
