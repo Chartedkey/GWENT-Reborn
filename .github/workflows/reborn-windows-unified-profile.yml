@@ -6,6 +6,9 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: windows-unified-profile-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   candidate:
     runs-on: windows-2025
@@ -39,7 +42,8 @@ jobs:
           curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.27/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
           if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '04eed7aa47d7ed678046d9b8d519682601b059bfb9147409e6b61b7df4b4edb8') { throw 'Baseline package hash mismatch.' }
           $prior = "$old/Core/Windows/0.3.3-test.27"
-          $core = "$env:RUNNER_TEMP/Unified Профили/Core/Windows/0.3.3-test.28"
+          $candidateRoot = "$env:RUNNER_TEMP/Unified Профили"
+          $core = "$candidateRoot/Core/Windows/0.3.3-test.28"
           Expand-Archive -LiteralPath $archive -DestinationPath $prior
           Expand-Archive -LiteralPath $archive -DestinationPath $core
           $digest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
@@ -48,6 +52,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Packaging failed.' }
           $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.28'
           if ($verification.ExitCode) { throw 'Candidate startup integrity check failed.' }
+          Copy-Item -LiteralPath "$old/GWENT Reborn.exe" -Destination "$candidateRoot/GWENT Reborn.exe"
+          $candidateDigest = (Get-FileHash "$core/SHA256SUMS").Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.28`n$candidateDigest`n")
           "CANDIDATE_CORE=$core" >> $env:GITHUB_ENV
           "BASE_ROOT=$old" >> $env:GITHUB_ENV
       - name: Check packaged profiles, Storage E and LAN roles
