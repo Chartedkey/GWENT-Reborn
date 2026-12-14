@@ -316,6 +316,15 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
             start(name, command, env)''')
             return source
 
+    if voice_mode != "disabled":
+        base_transform = transform
+        voice_pack = str(storage.path("Game/Client/Plugins/RebornVoice.C1"))
+
+        def transform(source):
+            return overlay.replace_once(base_transform(source), "        session.game_environment(args, env)",
+                f"        session.game_environment(args, env)\n"
+                f"        env['REBORN_VOICE_C11_PACK'] = wine_path(Path({voice_pack!r}))")
+
     with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch_asset, env, transform, storage) as env:
         print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
         log.write(f"Renderer: {renderer.upper()}\n")
