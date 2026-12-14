@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -29,6 +30,9 @@ internal static class Program
             storageType.GetMethod("Initialize")!.Invoke(storage, new object?[] { null, false });
             var formType = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(package, "GWENT-Reborn.dll"))
                 .GetType("LauncherForm", throwOnError: true)!;
+            var manifest = File.ReadAllBytes(Path.Combine(package, "SHA256SUMS"));
+            var digest = Convert.ToHexStringLower(SHA256.HashData(manifest));
+            File.WriteAllText(Path.Combine(root.FullName, "Core", "active-version"), $"0.3.3-test.27\n{digest}\n");
             string settings = Path.Combine(root.FullName, "Settings", "Launcher.json");
             Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
             File.WriteAllText(settings, """{"Russian":false,"CheckOnStartup":false}""");
@@ -47,13 +51,16 @@ internal static class Program
                 {
                     if (!validFixture)
                     {
+                        Console.WriteLine("Checking native picker cancellation.");
                         await Pick(null);
                         Require(!Directory.Exists(imported), "Cancel wrote a voice package.");
+                        Console.WriteLine("Checking invalid ZIP handling.");
                         await Pick(args[1], reject: true);
                         Require(!Directory.Exists(imported), "Invalid ZIP was imported.");
                     }
                     else
                     {
+                        Console.WriteLine("Checking valid ZIP import.");
                         await Pick(args[2]);
                         await WaitFor(() => table.Enabled && Directory.Exists(imported), "Valid ZIP did not import: " + status.Text);
                         Require(Directory.GetFiles(imported).Length == 3, "Imported fixture does not contain its two files and manifest.");
@@ -84,7 +91,6 @@ internal static class Program
             void OpenMenu()
             {
                 table.ScrollControlIntoView(button);
-                Cursor.Position = button.PointToScreen(new Point(button.Width / 2, button.Height / 2));
                 button.PerformClick();
                 Require(menu.Visible && !menu.IsDisposed, "Localization menu did not reopen.");
                 voice.ShowDropDown();
