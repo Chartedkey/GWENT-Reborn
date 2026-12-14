@@ -22,6 +22,8 @@ namespace RebornVoice
         private const string PatchId = "com.chartedkey.gwent-reborn.voice-c1";
         private static MethodInfo nativeRead;
         private static MethodInfo nativePost;
+        private HarmonyLib.Harmony harmony;
+        private MethodInfo patchedMethod;
 
         private sealed class Cache
         {
@@ -44,6 +46,8 @@ namespace RebornVoice
 
         public override void OnApplicationStarted()
         {
+            string requested = Environment.GetEnvironmentVariable("REBORN_VOICE_C11_MODE");
+            if (requested != "en-wem" && requested != "ru-pcm") return;
             string directory;
             string mode;
             try
@@ -51,13 +55,13 @@ namespace RebornVoice
                 string client = Path.GetDirectoryName(Application.dataPath);
                 if (string.IsNullOrEmpty(client) || client.Length < 3 || client[1] != ':' || !Path.IsPathRooted(client))
                     return;
-                directory = Path.Combine(Path.Combine(client, "Mods"), "RebornVoice.C1");
+                directory = Path.Combine(Path.Combine(client, "Plugins"), "RebornVoice.C1");
                 if (!Directory.Exists(directory)) return;
                 RequireLocalPack(directory);
                 var marker = new FileInfo(Path.Combine(directory, "MODE"));
                 if (!ReadableLocalFile(marker, 16)) return;
                 mode = File.ReadAllText(marker.FullName).Trim();
-                if (mode != "en-wem" && mode != "ru-pcm") return;
+                if (mode != requested) return;
             }
             catch (Exception error)
             {
@@ -65,7 +69,8 @@ namespace RebornVoice
                 return;
             }
 
-            var harmony = new HarmonyLib.Harmony(PatchId);
+            if (harmony != null) return;
+            harmony = new HarmonyLib.Harmony(PatchId);
             MethodInfo original = null;
             try
             {
@@ -80,6 +85,7 @@ namespace RebornVoice
                     ReferenceEquals(nativePost, null))
                     throw new MissingMethodException("Original Wwise route does not match");
                 harmony.Patch(original, Hook("Enter"), null, Hook("Rewrite"), Hook("Exit"), null);
+                patchedMethod = original;
                 ThreadPool.QueueUserWorkItem(_ => Preload(directory, mode));
                 Write("installed mode=" + mode);
             }
@@ -90,8 +96,20 @@ namespace RebornVoice
                     if (!ReferenceEquals(original, null)) harmony.Unpatch(original, HarmonyPatchType.All, PatchId);
                 }
                 catch (Exception) { }
+                harmony = null;
+                patchedMethod = null;
                 Write("unavailable reason=" + error.GetType().Name);
             }
+        }
+
+        public override void OnApplicationQuit()
+        {
+            if (ReferenceEquals(patchedMethod, null)) return;
+            try { harmony.Unpatch(patchedMethod, HarmonyPatchType.All, PatchId); }
+            catch (Exception error) { Write("unavailable reason=" + error.GetType().Name); }
+            patchedMethod = null;
+            harmony = null;
+            OnUpdate();
         }
 
         private static HarmonyMethod Hook(string name)

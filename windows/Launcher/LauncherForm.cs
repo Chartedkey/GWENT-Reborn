@@ -7,7 +7,8 @@ internal sealed partial class LauncherForm : Form
     private record Preferences(bool Russian = true, int Difficulty = 1, int Deck = 0, bool Windowed = true,
         CardTextOptions? CardText = null, bool CheckOnStartup = true, bool AutoDownload = false,
         int Workers = SearchWorkers.Default, SearchSpeed Speed = SearchSpeed.Stock,
-        PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false, RebornUiMode RebornUI = RebornUiMode.Off, string LastLanAddress = "");
+        PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false, RebornUiMode RebornUI = RebornUiMode.Off, string LastLanAddress = "",
+        VoicePilotMode VoicePilot = VoicePilotMode.Disabled);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -355,7 +356,36 @@ internal sealed partial class LauncherForm : Form
         AddToggle(T("Русские названия", "Russian names"), CardText.Names, value => CardText with { Names = value });
         AddToggle(T("Русские способности", "Russian abilities"), CardText.Descriptions, value => CardText with { Descriptions = value });
         AddToggle(T("Русские категории и термины", "Russian categories and terms"), CardText.Terms, value => CardText with { Terms = value });
-        menu.Items.Add(new ToolStripMenuItem(T("Озвучка EN · RU проходит проверку", "EN audio · RU under test")) { Enabled = false });
+        if (storageB2)
+        {
+            var voice = new ToolStripMenuItem(T("Пилот озвучки…", "Voice pilot…"));
+            foreach (var choice in new[] {
+                (VoicePilotMode.Disabled, T("Disabled · Оригинальная", "Disabled · Original")),
+                (VoicePilotMode.EnWem, "EN WEM"), (VoicePilotMode.RuPcm, "RU PCM") })
+            {
+                var option = new ToolStripMenuItem(choice.Item2) { Checked = preferences.VoicePilot == choice.Item1 };
+                option.Click += (_, _) =>
+                {
+                    preferences = preferences with { VoicePilot = choice.Item1 };
+                    WritePreferences();
+                    status.Text = T("Режим озвучки применяется в следующем автономном сеансе.",
+                        "Voice mode applies to the next offline game session.");
+                };
+                voice.DropDownItems.Add(option);
+            }
+            voice.DropDownItems.Add(T("Импортировать частный ZIP…", "Import private ZIP…"), null, (_, _) =>
+            {
+                using var picker = new OpenFileDialog { Filter = "Voice C.1 ZIP (*.zip)|*.zip" };
+                if (picker.ShowDialog(this) != DialogResult.OK) return;
+                Perform(() =>
+                {
+                    offline.ImportVoicePilotAsync(AppContext.BaseDirectory, picker.FileName, CancellationToken.None)
+                        .GetAwaiter().GetResult();
+                    return T("Частный пакет Voice C.1 проверен и сохранён.", "Private Voice C.1 package verified and saved.");
+                });
+            });
+            menu.Items.Add(voice);
+        }
         menu.Items.Add(T("Сверить оригинальный пакет", "Verify original language data"), null, (_, _) => Perform(() =>
         {
             var count = offline.VerifyCardLocalization();
@@ -433,7 +463,7 @@ internal sealed partial class LauncherForm : Form
             }
             var results = runtime.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
                 preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed,
-                preferences.Pace, RebornUiMode.Off, preferences.Russian, connection).GetAwaiter().GetResult();
+                preferences.Pace, RebornUiMode.Off, preferences.Russian, connection, preferences.VoicePilot).GetAwaiter().GetResult();
             return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
         });
     }

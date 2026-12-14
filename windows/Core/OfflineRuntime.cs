@@ -64,9 +64,18 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             throw new InvalidDataException("Localization export failed. " + await stderr);
     }
 
+    public async Task ImportVoicePilotAsync(string package, string archive, CancellationToken token)
+    {
+        using var operation = Lock();
+        PackageIntegrity.Verify(package);
+        await VoicePilotSession.Run(package, storage ?? throw new InvalidOperationException("Voice C.1 needs portable storage."),
+            "import", token, archive);
+    }
+
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
         CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock,
-        PracticePace pace = PracticePace.Original, RebornUiMode uiMode = RebornUiMode.Off, bool uiRussian = false, LanConnection? lan = null)
+        PracticePace pace = PracticePace.Original, RebornUiMode uiMode = RebornUiMode.Off, bool uiRussian = false, LanConnection? lan = null,
+        VoicePilotMode voicePilot = VoicePilotMode.Disabled)
     {
         if (lanProfile != (lan is not null)) throw new InvalidOperationException("Select a matching play mode.");
         var arguments = SessionArguments(windowed, searchWorkers);
@@ -116,8 +125,20 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             using var ui = RebornUiSession.Attach(package, mod, lanProfile ? RebornUiMode.Off : uiMode);
             using var lanMod = LanConnection.Attach(package, storage, lan);
             var artwork = ui is null ? null : await PrepareStarterArtworkAsync(package, token);
-            await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package),
-                uiMode: ui is null ? RebornUiMode.Off : uiMode, uiRussian: uiRussian, starterArtwork: artwork, lan: lan);
+            var voiceMode = lanProfile ? "disabled" : VoicePilotSession.Name(voicePilot);
+            var voiceModule = Path.Combine(package, "tools", "RebornVoice.dll");
+            if (storage is not null && (voiceMode != "disabled" || VoicePilotSession.NeedsCleanup(storage)))
+                await VoicePilotSession.Run(package, storage, "attach", token, voiceModule, voiceMode);
+            try
+            {
+                await RunAsync(arguments, difficulty, deal, token, speed, pace, ProfileModule(package),
+                    uiMode: ui is null ? RebornUiMode.Off : uiMode, uiRussian: uiRussian, starterArtwork: artwork, lan: lan, voicePilot: voiceMode);
+            }
+            finally
+            {
+                if (storage is not null && voiceMode != "disabled")
+                    await VoicePilotSession.Run(package, storage, "cleanup", CancellationToken.None, voiceModule);
+            }
         }
         finally { localization.Recover(); }
         return ProfileMatchReports().Count(path => !previous.Contains(path));
@@ -639,10 +660,12 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
     private async Task RunAsync(string[] arguments, int difficulty, int deal, CancellationToken token,
         SearchSpeed speed = SearchSpeed.Stock, PracticePace pace = PracticePace.Original,
         string? profileModule = null, string? createProfile = null, RebornUiMode uiMode = RebornUiMode.Off,
-        bool uiRussian = false, (string Path, string Digest)? starterArtwork = null, LanConnection? lan = null)
+        bool uiRussian = false, (string Path, string Digest)? starterArtwork = null, LanConnection? lan = null, string voicePilot = "disabled")
     {
         var script = Path.Combine(Runtime, "RunRuntime.py");
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
+        info.Environment.Remove("REBORN_VOICE_C11_MODE");
+        if (voicePilot != "disabled") info.Environment["REBORN_VOICE_C11_MODE"] = voicePilot;
         info.Environment.Remove("REBORN_LAN_HTTP");
         info.Environment.Remove("REBORN_LAN_LOCAL_TOKEN");
         info.Environment.Remove("REBORN_LAN_BOOTSTRAP");

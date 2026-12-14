@@ -3,6 +3,12 @@ using System.Security.Cryptography.X509Certificates;
 using System.IO.Compression;
 using Reborn;
 
+if (args is ["--voice-pilot-update", var installedTest25, var voiceCandidate])
+{
+    await MelonIntegrityTests.VerifyUpdate(installedTest25, voiceCandidate, "0.3.3-test.25", "0.3.3-test.26");
+    return;
+}
+
 if (args is ["--friend-finalization-update", var installedTest24, var finalizationCandidate])
 {
     await MelonIntegrityTests.VerifyUpdate(installedTest24, finalizationCandidate, "0.3.3-test.24", "0.3.3-test.25");
