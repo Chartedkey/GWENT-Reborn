@@ -163,5 +163,19 @@ class ProfileMigration(unittest.TestCase):
         return interrupt
 
 
+def seed_launcher_fixture(root):
+    for source, uid in (("offline", 101), ("lan", 202)):
+        path = migration.database(root, source)
+        if path.exists():
+            raise ValueError(f"Launcher fixture would overwrite a database: {path}")
+        with migration.connect(path) as db, db:
+            migration.barrier(db, False)
+            db.execute("INSERT INTO users (id, username, created_date, data) VALUES (?,?,?,?)",
+                       (uid, "Геральт", "synthetic", json.dumps(data(uid, 22, 4000))))
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--seed-launcher":
+        seed_launcher_fixture(Path(sys.argv[2]).resolve(strict=True))
+    else:
+        unittest.main()

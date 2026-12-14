@@ -52,7 +52,18 @@ jobs:
           REBORN_UNIFIED_TOOLS="$resources/mac" "$python" -B tools/test_unified_profiles.py -v
           "$python" -B -m unittest discover -s tools -p test_storage_maintenance.py -v
           "$python" -B -m unittest discover -s mac -p 'test_*.py' -v
-          "$python" -B "$resources/mac/prototype.py" --portable --root "$game" profile-unify inventory
+          REBORN_UNIFIED_TOOLS="$resources/mac" "$python" -B tools/test_unified_profiles.py --seed-launcher "$game"
+          prototype="$resources/mac/prototype.py"
+          offline=$("$python" -B "$prototype" --portable --root "$game" profiles)
+          [[ "$offline" == *'"active_id": 101'* ]]
+          if "$python" -B "$prototype" --portable --lan-profile --root "$game" profiles; then
+            echo "Connection bypassed consent for the legacy LAN store" >&2
+            exit 1
+          fi
+          "$python" -B "$prototype" --portable --root "$game" profile-unify migrate lan 202 --secondary offline --old-id 101 --decks
+          offline=$("$python" -B "$prototype" --portable --root "$game" profiles)
+          lan=$("$python" -B "$prototype" --portable --lan-profile --root "$game" profiles)
+          [[ "$offline" == *'"active_id": 202'* && "$offline" == "$lan" ]]
           source="$game/Runtime/macOS"
           curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/gwent-ai-v0.5.0.zip -o "$RUNNER_TEMP/lan-source.zip"
           printf '%s  %s\n' d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11 "$RUNNER_TEMP/lan-source.zip" | shasum -a 256 -c
