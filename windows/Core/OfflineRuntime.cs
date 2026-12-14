@@ -10,11 +10,11 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
     private static readonly string[] Deals = ["roster", "mirror", "surprise"];
     private string Runtime => storage?.PathFor("Runtime/Windows") ?? Path.Combine(userRoot, "runtime");
     private string Client => storage?.PathFor("Game/Client") ?? Path.Combine(userRoot, "client");
-    private string Matches => storage?.PathFor(lanProfile ? "Profiles/LAN/History" : "Profiles/History") ?? Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "human-games");
+    private string Matches => storage?.PathFor("Profiles/History") ?? Path.Combine(Path.GetDirectoryName(userRoot)!, "userdata", "human-games");
     private string Ready => storage?.PathFor("Integrity/Prepared/Windows.json") ?? Path.Combine(userRoot, "prepared.json");
     private string AiState => Path.Combine(Runtime, "ai", ".runtime");
     private string SessionState => Path.Combine(AiState, "windows.json");
-    private string ProfileRoot => storage?.PathFor(lanProfile ? "Profiles/LAN" : "Profiles") ?? AiState;
+    private string ProfileRoot => storage?.PathFor("Profiles") ?? AiState;
     private CardLocalization Localization => new(
         storage?.PathFor("Backups/Transactions") ?? userRoot, CardLocalization.OriginalDigest, Client);
     private static readonly string[] ProfileFiles = ["profile.json", "profiles.json"];
@@ -80,8 +80,11 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         if (lanProfile != (lan is not null)) throw new InvalidOperationException("Select a matching play mode.");
         var arguments = SessionArguments(windowed, searchWorkers);
         using var operation = Lock();
+        await GuardProfilesAsync(package, token);
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
+        if (lan?.Player is long player && player != await ReadActiveProfileAsync(package, token))
+            throw new InvalidOperationException("The selected profile changed. Reconnect to LAN.");
         var localization = Localization;
         localization.Recover();
         CheckPreparedPackage(package);
@@ -217,11 +220,56 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         catch (JsonException) { return []; }
     }
 
+    public async Task<string> UnifiedProfilesAsync(string package, string[] arguments, CancellationToken token)
+    {
+        using var operation = Lock();
+        return await RunUnifiedProfilesAsync(package, arguments, token);
+    }
+
+    private async Task GuardProfilesAsync(string package, CancellationToken token)
+    {
+        if (storage is null) return;
+        if (lanProfile || File.Exists(storage.PathFor("Backups/Transactions/UnifiedProfiles.json")))
+            await RunUnifiedProfilesAsync(package, lanProfile ? ["lan"] : ["recover"], token);
+    }
+
+    private async Task<string> RunUnifiedProfilesAsync(string package, string[] arguments, CancellationToken token)
+    {
+        if (storage is null) throw new InvalidOperationException("Unified profiles require portable storage.");
+        PackageIntegrity.Verify(package);
+        var script = ClientStore.SafePath(package, "tools/unified_profiles.py");
+        var info = StartInfo(Path.Combine(package, "runtime"), script,
+            ["--root", storage.Root, .. arguments], 0, 0, Matches);
+        using var process = Process.Start(info) ?? throw new IOException("Unable to start profile maintenance.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        try { await process.WaitForExitAsync(token); }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
+        }
+        if (process.ExitCode != 0) throw new InvalidDataException((await stderr).Trim());
+        return await stdout;
+    }
+
     public async Task<ProfileCatalog> ProfilesAsync(string package, long? select, CancellationToken token)
     {
         using var operation = Lock();
+        await GuardProfilesAsync(package, token);
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
+        return await ReadProfileCatalogAsync(package, select, token);
+    }
+
+    private async Task<long?> ReadActiveProfileAsync(string package, CancellationToken token) =>
+        (await ReadProfileCatalogAsync(package, null, token)).ActiveId;
+
+    private async Task<ProfileCatalog> ReadProfileCatalogAsync(string package, long? select, CancellationToken token)
+    {
         var script = ProfileModule(package);
         string[] args = select is long id
             ? [ProfileRoot, "--select", id.ToString(System.Globalization.CultureInfo.InvariantCulture)] : [ProfileRoot];
@@ -248,6 +296,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
     {
         token.ThrowIfCancellationRequested();
         using var operation = Lock();
+        await GuardProfilesAsync(package, token);
         if (LaunchBlocker() is not null)
             throw new InvalidOperationException("The game environment must be prepared first.");
         Localization.Recover();
@@ -256,8 +305,6 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         if (!PreparedIntegrity.Read(Ready).Files.TryGetValue(session, out var expected) ||
             UnityPatch.Digest(storage?.SessionFile(session) ?? ClientStore.SafePath(userRoot, session)) != expected)
             throw new InvalidDataException("The prepared profile runtime script has changed.");
-        if (lanProfile && storage is { } portable)
-            Directory.CreateDirectory(portable.PathFor("Profiles/LAN/ServerData"));
         await RunAsync(SessionArguments(windowed: false), 0, 0, token,
             profileModule: ProfileModule(package), createProfile: username);
     }

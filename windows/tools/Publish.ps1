@@ -69,7 +69,7 @@ try {
   }
   Copy-Item README.md, Release-0.3.1.md, LocalizationAudit.md, security/dependencies.json, security/runtime-lock.json, security/NOTICE.md $bundle
   $tools = New-Item -ItemType Directory -Path (Join-Path $bundle 'tools')
-  Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, tools/profile_registration.py, tools/starter_deck_artwork.py, ../tools/local_profiles.py, ../tools/diagnostic_export.py, ../tools/voice_pilot.py, ../tools/voice-c1/RebornVoice.dll $tools
+  Copy-Item tools/AuditLocalization.py, tools/VerifyMigration.py, tools/profile_registration.py, tools/starter_deck_artwork.py, ../tools/local_profiles.py, ../tools/unified_profiles.py, ../tools/diagnostic_export.py, ../tools/voice_pilot.py, ../tools/voice-c1/RebornVoice.dll $tools
   Copy-Item tools/RebornUI/RebornUI.dll $tools
   $lan = New-Item -ItemType Directory -Path (Join-Path $tools 'lan')
   foreach ($file in @('backend.py','bridge.py','core.py','gateway.py','launcher_service.py','legacy.py','pairing.py','wire.py','client/RebornLan.dll')) {

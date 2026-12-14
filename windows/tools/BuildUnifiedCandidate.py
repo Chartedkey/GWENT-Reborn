@@ -1,0 +1,38 @@
+"""Repackage the accepted Windows core while preserving every runtime component."""
+from hashlib import sha256
+from pathlib import Path
+import sys
+from zipfile import ZipFile, ZIP_DEFLATED
+
+from BuildUpdate import build
+
+package, binaries, assets = map(Path, sys.argv[1:])
+version = "0.3.3-test.28"
+manifest = package / "SHA256SUMS"
+sums = dict(line.split("  ", 1)[::-1] for line in manifest.read_text("ascii").splitlines())
+runtime_before = {name: digest for name, digest in sums.items() if name.startswith("runtime/")}
+tools = Path(__file__).resolve().parents[2] / "tools"
+changes = {
+    "GWENT-Reborn.dll": (binaries / "GWENT-Reborn.dll").read_bytes(),
+    "Core.dll": (binaries / "Core.dll").read_bytes(),
+    "tools/storage_maintenance.py": (tools / "storage_maintenance.py").read_bytes(),
+    "tools/unified_profiles.py": (tools / "unified_profiles.py").read_bytes(),
+    "REBORN-VERSION": (version + "\r\n").encode("ascii"),
+}
+for name, data in changes.items():
+    path = package / name
+    if name in sums and sha256(path.read_bytes()).hexdigest() != sums[name]:
+        raise ValueError(f"Baseline checksum mismatch: {name}")
+    path.write_bytes(data)
+    sums[name] = sha256(data).hexdigest()
+
+assert {name: digest for name, digest in sums.items() if name.startswith("runtime/")} == runtime_before
+manifest.write_bytes("".join(f"{digest}  {name}\r\n" for name, digest in sorted(sums.items())).encode("ascii"))
+build(package.resolve(), assets, version)
+(assets / "REBORN-UPDATE.json").rename(assets / "REBORN-STORAGE-UPDATE.json")
+with ZipFile(assets / "GWENT-Reborn-Storage-Windows-x64.zip", "w", ZIP_DEFLATED) as archive:
+    for name in (*sums, "SHA256SUMS"):
+        archive.write(package / name, name)
+(assets / "UPDATE-SHA256SUMS").write_bytes("".join(
+    f"{sha256(file.read_bytes()).hexdigest()}  {file.name}\r\n" for file in sorted(assets.iterdir())
+).encode("ascii"))

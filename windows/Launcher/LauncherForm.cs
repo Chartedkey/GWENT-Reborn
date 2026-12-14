@@ -858,7 +858,7 @@ internal sealed partial class LauncherForm : Form
 
     private async void ManageProfiles()
     {
-        if (busy || !packageVerified || offline.LaunchBlocker() is not null) return;
+        if (busy || lanProcess is not null || !packageVerified || offline.LaunchBlocker() is not null) return;
         var catalog = await ReadProfileCatalogAsync();
         if (catalog is not null && !IsDisposed) ShowProfiles(catalog);
     }
@@ -889,7 +889,7 @@ internal sealed partial class LauncherForm : Form
     private void ShowProfiles(OfflineRuntime.ProfileCatalog catalog)
     {
         using var dialog = new Form { Text = T("Локальные профили", "Local profiles"),
-            ClientSize = new(420, 212), StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new(420, 250), StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
         var existing = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 374 };
         existing.Items.AddRange(catalog.Profiles);
@@ -910,7 +910,15 @@ internal sealed partial class LauncherForm : Form
         panel.Controls.Add(name);
         panel.Controls.Add(create);
         dialog.Controls.Add(panel);
+        var unify = new Button { Text = T("Перенос Offline / LAN…", "Migrate Offline / LAN…"),
+            AutoSize = true, DialogResult = DialogResult.Retry };
+        panel.Controls.Add(unify);
         var response = dialog.ShowDialog(this);
+        if (response == DialogResult.Retry)
+        {
+            _ = EnsureUnifiedProfilesAsync(interactive: true);
+            return;
+        }
         if (response == DialogResult.OK && existing.SelectedItem is OfflineRuntime.LocalProfile profile)
         {
             Perform(() =>

@@ -17,6 +17,7 @@ internal sealed partial class LauncherForm
     private Process? lanProcess;
     private bool lanDesired;
     private LanConnection? lanConnection;
+    private long? lanPlayer;
     private string? lanInvitation;
     private string? lanServerCard;
     private string? enteredLanAddress;
@@ -105,6 +106,13 @@ internal sealed partial class LauncherForm
             lanStatus.Text = T("Сначала подготовьте игровое окружение.", "Prepare the game environment first.");
             return;
         }
+        if (!await EnsureUnifiedProfilesAsync(interactive: false))
+        {
+            lanDesired = false;
+            lanStatus.Text = T("Автономная игра", "Offline play");
+            RefreshPlay();
+            return;
+        }
         var runtime = new OfflineRuntime(storage.Root, storage, lanProfile: true);
         var catalog = await ReadProfileCatalogAsync(runtime);
         if (catalog is null || IsDisposed) return;
@@ -159,6 +167,7 @@ internal sealed partial class LauncherForm
             info.ArgumentList.Add(arg);
         var process = Process.Start(info) ?? throw new IOException("LAN service could not start.");
         lanProcess = process;
+        lanPlayer = player;
         lanConnection = null;
         enteredLanAddress = action == "join" ? address : null;
         _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
@@ -212,7 +221,7 @@ internal sealed partial class LauncherForm
                             request_id = value.GetProperty("request_id").GetString() });
                         break;
                     case "ready":
-                        lanConnection = new LanConnection(value.GetProperty("port").GetInt32(), value.GetProperty("token").GetString()!);
+                        lanConnection = new LanConnection(value.GetProperty("port").GetInt32(), value.GetProperty("token").GetString()!, lanPlayer);
                         lanInvitation = null;
                         lanCode.Visible = false;
                         if (enteredLanAddress is { } last)

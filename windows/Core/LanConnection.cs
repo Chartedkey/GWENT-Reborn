@@ -8,12 +8,15 @@ public sealed class LanConnection
     private readonly string token;
     private readonly string port;
 
-    public LanConnection(int port, string token)
+    internal long? Player { get; }
+
+    public LanConnection(int port, string token, long? player = null)
     {
         if (port is < 1 or > 65535 || token.Length != 64 || !token.All(Uri.IsHexDigit))
             throw new InvalidDataException("Invalid local LAN adapter.");
         this.port = port.ToString(CultureInfo.InvariantCulture);
         this.token = token;
+        Player = player;
     }
 
     internal void Configure(ProcessStartInfo info)
