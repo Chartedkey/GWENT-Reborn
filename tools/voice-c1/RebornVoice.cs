@@ -12,7 +12,7 @@ using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.1", "0.1.0", "GWENT: Reborn")]
+[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.1", "0.1.1", "GWENT: Reborn")]
 [assembly: MelonGame("CDProjektRED", "Gwent")]
 
 namespace RebornVoice
@@ -52,10 +52,15 @@ namespace RebornVoice
             string mode;
             try
             {
-                string client = Path.GetDirectoryName(Application.dataPath);
-                if (string.IsNullOrEmpty(client) || client.Length < 3 || client[1] != ':' || !Path.IsPathRooted(client))
+                directory = Environment.GetEnvironmentVariable("REBORN_VOICE_C11_PACK");
+                if (string.IsNullOrEmpty(directory))
+                {
+                    string client = Path.GetDirectoryName(Application.dataPath);
+                    if (string.IsNullOrEmpty(client)) return;
+                    directory = Path.Combine(Path.Combine(client, "Plugins"), "RebornVoice.C1");
+                }
+                if (directory.Length < 3 || directory[1] != ':' || !Path.IsPathRooted(directory))
                     return;
-                directory = Path.Combine(Path.Combine(client, "Plugins"), "RebornVoice.C1");
                 if (!Directory.Exists(directory)) return;
                 RequireLocalPack(directory);
                 var marker = new FileInfo(Path.Combine(directory, "MODE"));

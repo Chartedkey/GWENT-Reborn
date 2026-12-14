@@ -665,6 +665,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
         var script = Path.Combine(Runtime, "RunRuntime.py");
         var info = StartInfo(Runtime, script, arguments, difficulty, deal, Matches, speed, pace);
         info.Environment.Remove("REBORN_VOICE_C11_MODE");
+        info.Environment.Remove("REBORN_VOICE_C11_PACK");
         if (voicePilot != "disabled") info.Environment["REBORN_VOICE_C11_MODE"] = voicePilot;
         info.Environment.Remove("REBORN_LAN_HTTP");
         info.Environment.Remove("REBORN_LAN_LOCAL_TOKEN");

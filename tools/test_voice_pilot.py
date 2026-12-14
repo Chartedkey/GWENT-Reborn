@@ -1,11 +1,15 @@
 """Portable pilot delivery and diagnostics with synthetic audio bytes."""
 from datetime import datetime, timezone
 import hashlib
+import os
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
+
+sys.path.insert(0, os.environ.get("REBORN_VOICE_TOOLS", str(Path(__file__).parent)))
 
 import diagnostic_export
 import voice_pilot

@@ -66,6 +66,7 @@ jobs:
       - name: Verify portable storage and the packaged LAN service
         run: |
           $core = ./tools/TestStorageB1.ps1 -Artifacts artifacts -Stage B2
+          $env:REBORN_VOICE_TOOLS = "$core/tools"
           & "$core/runtime/python/python.exe" -X utf8 -B ../tools/test_voice_pilot.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Packaged voice pilot integration failed.' }
           if ((Get-FileHash "$core/tools/RebornVoice.dll").Hash -ne (Get-FileHash '../tools/voice-c1/RebornVoice.dll').Hash) {
