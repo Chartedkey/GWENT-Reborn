@@ -33,8 +33,11 @@ def wait_for(check, description, timeout=90):
 
 
 def disk(*args):
-    return subprocess.run(["/usr/bin/hdiutil", *map(str, args)], check=True, timeout=70,
-                          capture_output=True, text=True)
+    result = subprocess.run(["/usr/bin/hdiutil", *map(str, args)], timeout=70,
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f"hdiutil {args[0]}: {result.stderr.strip() or result.stdout.strip()}")
+    return result
 
 
 def snapshots(directory, pattern="reborn-*"):
@@ -76,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix="Reborn M4.2.B ", dir=os.environ["RUNNER
         manifest_for(daily)
         assert not remote.exists()
 
-        disk("create", "-ov", "-size", "128m", "-fs", "APFS", "-format", "UDRW", "-volname", volume, image)
+        disk("create", "-ov", "-size", "32m", "-fs", "HFS+J", "-format", "UDRW", "-volname", volume, image)
         disk("attach", "-nobrowse", image)
         remote.mkdir()
         wait_for(lambda: (remote / daily.name).is_dir(), "Mirror reconnect must copy the daily snapshot")
