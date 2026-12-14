@@ -1,0 +1,35 @@
+name: Reborn Server Foundation
+on:
+  push:
+    branches: [exp/m4-server-foundation]
+    paths:
+      - tools/reborn-server/**
+      - tools/storage_maintenance.py
+      - tools/dependency_archive.py
+      - .github/workflows/reborn-server-foundation.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Run integration tests in a Linux network namespace with loopback only
+        if: runner.os == 'Linux'
+        run: |
+          sudo unshare --net bash -c 'set -e; ip link set lo up; ip -br link; exec /usr/bin/python3 -B tools/reborn-server/test_server.py -v'
+      - name: Run native integration tests on Apple Silicon
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          python3 -c 'import platform, sqlite3; assert platform.machine() == "arm64"; print(platform.python_version(), sqlite3.sqlite_version)'
+          python3 -B tools/reborn-server/test_server.py -v
