@@ -1,0 +1,55 @@
+using Reborn;
+
+using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+var storage = new PortableStorage(args[0]);
+storage.Initialize();
+var old = ReleaseVersion.Parse("0.3.3-test.27");
+var next = ReleaseVersion.Parse("0.3.3-test.28");
+var files = new[]
+{
+    "Original/Archives/input.fixture", "Dependencies/Archives/local.fixture",
+    "Game/Client/prepared.fixture", "Runtime/Windows/runtime.fixture",
+    "Profiles/ServerData/current.fixture", "Profiles/LAN/ServerData/current.fixture",
+    "Profiles/History/Legacy/history.fixture", "Settings/Launcher.json",
+    "Settings/LAN/Trusted/host.fixture", "Dependencies/RebornVoice.C1/private.fixture"
+};
+foreach (var file in files)
+{
+    var path = storage.PathFor(file);
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, file);
+}
+var databaseHashes = new Dictionary<string, string>();
+foreach (var name in new[] { "Profiles/ServerData/gwent.db", "Profiles/LAN/ServerData/gwent.db",
+                            "Profiles/LAN/Matches.sqlite3" })
+{
+    var path = storage.PathFor(name);
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.Copy(args[1], path);
+    databaseHashes.Add(path, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))));
+}
+if (await ReleaseUpdates.CheckAsync(old, false, timeout.Token, portable: true) is not null)
+    throw new Exception("Test release was offered without opting in.");
+var release = await ReleaseUpdates.CheckAsync(old, true, timeout.Token, portable: true);
+if (release?.Tag != "v0.3.3-test.28") throw new Exception("Update feed did not select Windows test.28.");
+var versions = new PortableVersions(storage);
+await versions.InstallAsync(release, old, timeout.Token);
+Verify(next);
+versions.Rollback(next);
+Verify(old);
+await versions.InstallAsync(release, old, timeout.Token);
+Verify(next);
+var downloads = Directory.EnumerateFiles(storage.PathFor("Updates/Packages"), "*.zip", SearchOption.AllDirectories)
+    .Select(path => Path.GetFileName(path)[65..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+if (!downloads.SetEquals(new[] { "component-launcher.zip" }))
+    throw new Exception("The update should download only the launcher component.");
+Console.WriteLine("PASS: public test.27 update, rollback, reupdate and preserved user data fixtures.");
+
+void Verify(ReleaseVersion version)
+{
+    versions.VerifyActive(storage.PathFor($"Core/Windows/{version}"), version);
+    if (files.Any(file => File.ReadAllText(storage.PathFor(file)) != file) ||
+        databaseHashes.Any(item => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            File.ReadAllBytes(item.Key))) != item.Value))
+        throw new Exception("A user or prepared data fixture changed.");
+}
