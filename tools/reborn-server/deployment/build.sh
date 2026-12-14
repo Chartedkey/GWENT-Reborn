@@ -25,12 +25,17 @@ PY
 } < "$work/runtime-pin"
 archive="$work/python.tar.gz"
 curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$url" -o "$archive"
-test "$(stat -f '%z' "$archive")" = "$size"
+test "$(wc -c < "$archive" | tr -d '[:space:]')" = "$size"
 printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 -c
 tar -xzf "$archive" -C "$work/runtime"
-test "$(/usr/bin/lipo -archs "$work/runtime/python/bin/python3.12")" = arm64
-/usr/bin/ditto "$work/runtime/python" "$kit/python"
-"$kit/python/bin/python3" -I -B -c 'import platform, sqlite3; assert platform.machine() == "arm64"; print(platform.python_version(), sqlite3.sqlite_version)'
+if [[ "$(uname -s)" == Darwin ]]; then
+  test "$(/usr/bin/lipo -archs "$work/runtime/python/bin/python3.12")" = arm64
+  /usr/bin/ditto "$work/runtime/python" "$kit/python"
+  "$kit/python/bin/python3" -I -B -c 'import platform, sqlite3; assert platform.machine() == "arm64"; print(platform.python_version(), sqlite3.sqlite_version)'
+else
+  file -b "$work/runtime/python/bin/python3.12" | grep -Eq '^Mach-O 64-bit executable arm64'
+  cp -a "$work/runtime/python" "$kit/python"
+fi
 
 for file in server.py store.py backups.py; do
   cp "$src/tools/reborn-server/$file" "$kit/tools/reborn-server/"
@@ -40,6 +45,10 @@ cp "$src/tools/reborn-server/deployment/"{manage.py,*.command} "$kit/"
 chmod 755 "$kit/"*.command
 cp "$src/docs/architecture/m4-server-deployment.md" "$kit/README.md"
 chmod 755 "$kit"
+if [[ "$(uname -s)" == Darwin ]]; then
+  /usr/bin/ditto -c -k --norsrc --keepParent "$kit" "$out/Reborn-Server-macOS-ARM64.zip"
+else
+  (cd "$work"; zip -q -r -y "$out/Reborn-Server-macOS-ARM64.zip" "Reborn Server")
+fi
 cd "$out"
-/usr/bin/ditto -c -k --norsrc --keepParent "$kit" Reborn-Server-macOS-ARM64.zip
 shasum -a 256 Reborn-Server-macOS-ARM64.zip > SHA256SUMS
