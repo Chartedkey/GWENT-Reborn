@@ -42,7 +42,7 @@ jobs:
         if: always()
         with:
           name: Control-Center-UI
-          path: ${{ runner.temp }}/panel-proof/*
+          path: ${{ runner.temp }}/panel-proof/*.png
           if-no-files-found: warn
   windows-service:
     runs-on: windows-2025

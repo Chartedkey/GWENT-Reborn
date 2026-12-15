@@ -31,6 +31,14 @@ public partial class MainWindow
                 if(!condition)throw new IOException(step+" · "+Warning.Text);
             }
             Check(running&&Count.Content.ToString()=="2"&&Stats.Text.Contains("200"),"overview");
+            Width=1024;
+            Height=740;
+            await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Capture("compact");
+            Width=1650;
+            Height=1030;
+            await Refresh(true);
+            await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Capture("overview");
             Page(true);
             await Refresh(true);

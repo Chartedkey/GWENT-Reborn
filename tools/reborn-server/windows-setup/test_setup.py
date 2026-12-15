@@ -48,7 +48,7 @@ try:
     saved = result('backup')
     run(home/'ControlCenter/ControlCenter.exe','--smoke')
     assert json.loads(run(cli,'health'))['status']=='ok'
-    assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('overview','profiles'))
+    assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','profiles'))
     print('PASS WPF smoke, screenshots, service after panel exit', flush=True)
     run(setup,'--ci')
     assert result('profile-list')==before

@@ -37,6 +37,16 @@ public partial class MainWindow : Window
             DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle,20,ref dark,sizeof(int));
         };
         Scroll.SizeChanged+=(_,_)=>{
+            bool compact=Scroll.ActualWidth<960;
+            Brand.Width=Scroll.ActualHeight<750 ? 128:162;
+            FooterArt.Visibility=Scroll.ActualHeight<760?Visibility.Collapsed:Visibility.Visible;
+            Indicator.MinWidth=compact?0:328;
+            Indicator.Margin=new Thickness(0,0,compact?8:24,0);
+            foreach(var button in new[]{Toggle,Restart,LogButton})
+            {
+                button.Padding=new Thickness(compact?8:16,10,compact?8:16,10);
+                button.FontSize=compact?16:18;
+            }
             Cards.Columns=Scroll.ActualWidth<987?2:4;
             Banners.Visibility=Scroll.ActualWidth<927?Visibility.Collapsed:Visibility.Visible;
         };

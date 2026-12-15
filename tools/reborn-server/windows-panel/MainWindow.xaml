@@ -4,6 +4,18 @@
  FontFamily="Georgia" FontSize="18" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
  <Window.Resources>
   <SolidColorBrush x:Key="Gold" Color="#EDC47F"/>
+  <Style TargetType="ScrollBar">
+   <Setter Property="Width" Value="12"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+    <Grid Background="#0C1112">
+     <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+      <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
+      <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#725A37" Margin="3" CornerRadius="3"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+      <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
+     </Track>
+    </Grid>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="#F6E8CD"/><Setter Property="Padding" Value="16,10"/>
    <Setter Property="BorderBrush" Value="#775B34"/><Setter Property="Margin" Value="4"/>
@@ -21,9 +33,9 @@
   </Style>
   <Style x:Key="Side" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
-   <Setter Property="Margin" Value="0"/><Setter Property="Padding" Value="20,13"/><Setter Property="FontSize" Value="19"/>
+   <Setter Property="Margin" Value="0"/><Setter Property="Padding" Value="13,12"/><Setter Property="FontSize" Value="18"/>
    <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
-    <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Foreground="{StaticResource Gold}" Margin="0,3,14,0"/><TextBlock Text="{Binding}"/></StackPanel>
+    <DockPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Foreground="{StaticResource Gold}" Margin="0,3,10,0"/><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DockPanel>
    </DataTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="Selected" TargetType="Button" BasedOn="{StaticResource Side}">
@@ -47,7 +59,7 @@
     <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#24251F"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#4B361B"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter></Style>
  </Window.Resources>
- <Grid>
+ <Grid Background="#090E0F">
   <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="218" MaxWidth="305"/><ColumnDefinition Width="9*"/></Grid.ColumnDefinitions>
   <Border BorderThickness="0,0,1,0" BorderBrush="#42341B" Background="#080C0D">
    <DockPanel>
@@ -56,17 +68,17 @@
      <TextBlock x:Name="VersionLabel" HorizontalAlignment="Center" Style="{StaticResource Caption}" Margin="0,5"/>
     </StackPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
-     <Image Source="Art/brand.png" Width="162" Margin="0,22,0,23"/>
+     <Image Source="Art/brand.png" x:Name="Brand" Width="162" Margin="0,18,0,20"/>
      <Button x:Name="Home" Style="{StaticResource Selected}" Tag="&#xE80F;" Content="Обзор" Click="Navigate"/>
      <Button x:Name="Profiles" Style="{StaticResource Side}" Tag="&#xE716;" Content="Профили" Click="Navigate"/>
      <StackPanel IsEnabled="False">
       <Button Style="{StaticResource Side}" Tag="&#xE7FC;" Content="Боты"/>
       <Button Style="{StaticResource Side}" Tag="&#xE787;" Content="Сезоны"/>
-      <Button Style="{StaticResource Side}" Tag="&#xE8B7;" Content="Резервные копии"/>
-      <Button Style="{StaticResource Side}" Tag="&#xE8A5;" Content="Журнал"/>
+      <Button Style="{StaticResource Side}" Tag="&#xE8F5;" Content="Резервные копии" FontSize="17"/>
+      <Button Style="{StaticResource Side}" Tag="&#xE8FD;" Content="Журнал"/>
       <Button Style="{StaticResource Side}" Tag="&#xE713;" Content="Настройки"/>
      </StackPanel>
-     <Image Source="Art/mark.png" Opacity=".20" Width="74" Margin="0,34,0,10"/>
+     <Image x:Name="FooterArt" Source="Art/mark.png" Opacity=".20" Width="74" Margin="0,34,0,10"/>
     </StackPanel></ScrollViewer>
    </DockPanel>
   </Border>
@@ -82,19 +94,21 @@
       </StackPanel>
      </DockPanel>
     </Border>
-    <TextBlock x:Name="Warning" TextWrapping="Wrap" FontFamily="Segoe UI" Foreground="#F2AC85" Margin="2,8,0,0"/>
-    <StackPanel x:Name="Overview">
+    <TextBlock MinHeight="0" x:Name="Warning" TextWrapping="Wrap" FontFamily="Segoe UI" Foreground="#F2AC85" Margin="2,8,0,0">
+     <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style>
+    </TextBlock>
+    <StackPanel x:Name="Overview" Margin="0,8,0,0">
      <WrapPanel Margin="0,8,0,8">
-      <StackPanel Orientation="Horizontal" MinWidth="328" Margin="0,0,24,0">
+      <StackPanel Orientation="Horizontal" x:Name="Indicator" MinWidth="328" Margin="0,0,24,0">
        <Ellipse x:Name="Orb" Width="26" Height="26" Stroke="#302E26" StrokeThickness="4" Fill="Gray" Margin="2,0,14,0"/>
        <StackPanel VerticalAlignment="Center"><TextBlock x:Name="State" FontSize="24" Text="Проверка службы…"/><TextBlock Text="Служба · RebornServerW1" Style="{StaticResource Caption}"/></StackPanel>
       </StackPanel>
       <Button x:Name="Toggle" IsEnabled="False" Content="Запустить" Click="Manage"/>
       <Button x:Name="Restart" IsEnabled="False" Content="Перезапустить" Click="Manage"/>
-      <Button Content="Открыть журнал" Click="ShowLog"/>
+      <Button x:Name="LogButton" Content="Открыть журнал" Click="ShowLog"/>
      </WrapPanel>
      <TextBlock x:Name="Stats" Style="{StaticResource Caption}" Margin="2,5,0,14"/>
-     <UniformGrid x:Name="Cards" Columns="4" Margin="-4,0">
+     <UniformGrid x:Name="Cards" Columns="4" Margin="0">
       <Button x:Name="Count" Uid="&#xE716;" Style="{StaticResource Stat}" Tag="Профили" Content="—" Click="Navigate"/>
       <Button x:Name="Database" Uid="&#xEDA2;" Style="{StaticResource Stat}" Tag="База данных" Content="—" ToolTip="Открыть папку данных" Click="Folder"/>
       <Button x:Name="Backup" Uid="&#xE8F5;" Style="{StaticResource Stat}" Tag="Последняя копия" Content="—" ToolTip="Открыть папку копий" Click="Folder"/>
@@ -148,7 +162,7 @@
        <StackPanel>
         <TextBlock x:Name="PlayerName" TextWrapping="Wrap" Style="{StaticResource Heading}"/>
         <TextBlock Text="Только просмотр" Style="{StaticResource Caption}"/>
-        <WrapPanel Margin="-4,14"><Button Content="Профиль" Tag="id" Click="Details"/><Button Content="История" Tag="history" Click="Details"/><Button Content="Прогрессия" IsEnabled="False" ToolTip="Пока недоступно"/></WrapPanel>
+        <WrapPanel Margin="0,14"><Button Content="Профиль" Tag="id" Click="Details"/><Button Content="История" Tag="history" Click="Details"/><Button Content="Прогрессия" IsEnabled="False" ToolTip="Пока недоступно"/></WrapPanel>
         <TextBox x:Name="Info" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" FontSize="17" MinHeight="214" Padding="0,10" VerticalScrollBarVisibility="Auto" MaxHeight="460"/>
         <TextBlock Style="{StaticResource Caption}" Text="Постоянный ID принадлежит серверу. Локальный ID уникален только в пределах установки."/>
        </StackPanel>
