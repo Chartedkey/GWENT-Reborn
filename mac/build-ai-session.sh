@@ -2,7 +2,7 @@
 # Reuse the published Windows patcher at its exact revision. Preserve the
 # full card-definition guard, because macOS provides a localized manifest.
 set -euo pipefail
-windows_sha=845cc276d50d2f1e1be50178a82b5868daebb981
+windows_sha=bc48a3176a4114f6650b7eb04cbfd6cb8c8e38c0
 output="$1"
 work="${REBORN_ADAPTER_WORK:-$(mktemp -d)}"
 if [[ -z "${REBORN_ADAPTER_WORK:-}" ]]; then trap 'rm -rf "$work"' EXIT; else mkdir "$work"; fi
@@ -42,11 +42,12 @@ cp "$work/dist/GwentAI.dll" "$output/"
 
 cp "$work/tools/lan-core/client/RebornLan.dll" "$work/tools/lan-core/client/RebornLan.sha256" "$output/"
 if [[ -n "${2:-}" ]]; then
+  cp "$work/tools/lan-core/"{launcher_service,linked}.py "$output/lan/"
   cmp "$work/tools/diagnostic_export.py" "$(dirname "$0")/../tools/diagnostic_export.py"
   exit 0
 fi
 mkdir -p "$output/lan"
-for file in backend bridge core gateway launcher_service legacy pairing wire; do
+for file in backend bridge core gateway launcher_service linked legacy pairing wire; do
   cp "$work/tools/lan-core/$file.py" "$output/lan/"
 done
 wheel=websockets-15.0.1-cp312-cp312-macosx_11_0_arm64.whl

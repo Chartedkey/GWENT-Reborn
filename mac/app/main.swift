@@ -337,6 +337,16 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.showLegacyChoice()
             } else {
                 self.checkForUpdates(silent: true)
+                if self.ready, let saved = self.settings.string(forKey: "linkedPlayer"), !saved.isEmpty {
+                    self.readProfiles { catalog in
+                        self.finish("Окружение готово.")
+                        if let id = catalog.activeId, String(id) == saved {
+                            self.startLan(host: false, address: "", code: "", replaceTrust: false, player: saved, linkedName: "")
+                        } else {
+                            self.lanStatus.stringValue = "Выбран другой профиль. Автономная игра."
+                        }
+                    }
+                }
             }
         }
     }
@@ -864,16 +874,66 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dialog.addButton(withTitle: "Автономная игра")
         dialog.addButton(withTitle: "Создать LAN-сервер")
         dialog.addButton(withTitle: "Подключиться к LAN-серверу")
+        dialog.addButton(withTitle: "Reborn Server")
         dialog.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
         dialog.beginSheetModal(for: window) { answer in
             switch answer {
             case .alertFirstButtonReturn:
+                self.saveLinkedPlayer("")
                 self.lanDesired = false
                 self.stopLan()
                 self.lanStatus.stringValue = "Автономная игра"
             case .alertSecondButtonReturn: self.lanForm(host: true)
             case .alertThirdButtonReturn: self.lanForm(host: false)
+            case NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3):
+                self.linkForm()
             default: break
+            }
+        }
+    }
+
+    private func saveLinkedPlayer(_ player: String) {
+        guard settings != nil else { return }
+        settings.set(player, forKey: "linkedPlayer")
+        do { try settings.save() }
+        catch { status.stringValue = "Не удалось запомнить режим подключения." }
+    }
+
+    private func linkForm() {
+        stopLan()
+        lanDesired = false
+        refresh()
+        ensureUnifiedProfiles(interactive: false) { allowed in
+            guard allowed else { return }
+            self.readProfiles(lan: true) { catalog in
+                self.finish("Окружение готово.")
+                guard let player = catalog.profiles.first(where: { $0.id == catalog.activeId }) else {
+                    self.lanStatus.stringValue = "Сначала выберите локальный профиль."
+                    return
+                }
+                let dialog = NSAlert()
+                dialog.messageText = "Reborn Server · " + player.username
+                dialog.informativeText = "Сервер получит никнейм и ID \(player.id). Вставьте карточку из раздела «Компьютеры» своего сервера. Для повторного входа оставьте поле пустым."
+                let field = InputField(frame: .zero)
+                field.placeholderString = "RS1 …"
+                field.widthAnchor.constraint(equalToConstant: 270).isActive = true
+                let fields = NSStackView(views: [field, PasteButton("Вставить", field: field)])
+                fields.frame = NSRect(x: 0, y: 0, width: 390, height: 32)
+                dialog.accessoryView = fields
+                dialog.window.initialFirstResponder = field
+                dialog.addButton(withTitle: "Подключить")
+                dialog.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+                dialog.beginSheetModal(for: self.window) { response in
+                    guard response == .alertFirstButtonReturn else { return }
+                    let card = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard card.isEmpty || card.range(of: #"\ARS1 [0-9.]{7,15} [a-f0-9]{64} [a-f0-9]{64}\z"#,
+                                                     options: .regularExpression) != nil else {
+                        self.lanStatus.stringValue = "Проверьте карточку Reborn Server."
+                        return
+                    }
+                    self.startLan(host: false, address: "", code: card, replaceTrust: false,
+                                  player: String(player.id), linkedName: player.username)
+                }
             }
         }
     }
@@ -918,6 +978,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.lanStatus.stringValue = "Проверьте IPv4 и код. Короткий код содержит 6–12 латинских букв или цифр."
                 return
             }
+            self.saveLinkedPlayer("")
             self.stopLan()
             self.lanDesired = true
             self.prepareLanProfile(host: host, address: ip, code: code, replaceTrust: retry.state == .on, create: true)
@@ -979,7 +1040,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func startLan(host: Bool, address: String, code: String, replaceTrust: Bool, player: String) {
+    private func startLan(host: Bool, address: String, code: String, replaceTrust: Bool, player: String, linkedName: String? = nil) {
         let process = Process()
         process.executableURL = python
         process.arguments = ["-E", "-s", "-B", "-u", mac.appendingPathComponent("lan/launcher_service.py").path,
@@ -1004,6 +1065,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         lanProcess = process
+        lanDesired = true
         lanPlayer = player
         lanInput = input.fileHandleForWriting
         lanAddress = address
@@ -1018,7 +1080,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refresh()
         watchLan(process, output: output, diagnostics: diagnostics)
         do {
-            try sendLan(["command": host ? "host" : "join", "address": address, "invitation": code,
+            try sendLan(["command": linkedName != nil ? "linked" : (host ? "host" : "join"), "nickname": linkedName ?? "",
+                         "address": address, "invitation": code,
                          "code": host ? code : "", "replace_trust": replaceTrust, "player": player])
         } catch {
             failLan("Не удалось передать запрос службе LAN. Повторите подключение.", reason: "stdin_failed")
@@ -1077,6 +1140,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let message = self.lanEndedMessage ?? (self.lanConnection == nil
                 ? "Служба LAN завершилась до подключения. См. журнал LAN."
                 : "LAN-сеанс завершён.")
+            self.lanDesired = false
             self.stopLan()
             self.lanStatus.stringValue = message
         }
@@ -1133,6 +1197,19 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let event = value["event"] as? String else { return }
         switch event {
+        case "approval":
+            armLanDeadline(195)
+            lanStatus.stringValue = "Подтвердите в «Компьютеры» · " + (value["fingerprint"] as? String ?? "")
+        case "link_failed":
+            lanEndedMessage = "Проверьте карточку, выбранный профиль и доступ к серверу."
+        case "link_state":
+            switch value["state"] as? String {
+            case "connected": lanStatus.stringValue = "Reborn Server · второй игрок подключён"
+            case "waiting": lanStatus.stringValue = "Reborn Server · ожидание второго игрока"
+            case "revoked": lanEndedMessage = "Доступ к Reborn Server отозван."
+            case "pin": lanEndedMessage = "Сертификат Reborn Server изменился."
+            default: lanStatus.stringValue = "Reborn Server · повтор подключения…"
+            }
         case "invitation":
             recordLan("invitation")
             armLanDeadline(190)
@@ -1188,7 +1265,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             lanConnection = ["REBORN_LAN_HTTP": String(port), "REBORN_LAN_LOCAL_TOKEN": token,
                              "REBORN_LAN_PROFILE_ID": lanPlayer ?? ""]
             lanCode = ""
-            if lanGuest {
+            if value["linked"] as? Bool == true {
+                saveLinkedPlayer(lanPlayer ?? "")
+            } else if lanGuest {
                 var defaults = settings!
                 defaults.set(lanAddress, forKey: "lastLanAddress")
                 if (try? defaults.save()) != nil { settings = defaults }
