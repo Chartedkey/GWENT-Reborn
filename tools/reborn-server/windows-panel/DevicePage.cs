@@ -3,8 +3,9 @@ using System.Windows.Controls;
 
 namespace Reborn.Panel;
 
-internal record DeviceRow(string id,string name,bool online)
+internal record DeviceRow(string id,string name,string player,string nickname,bool online)
 {
+    public string Caption=>$"{nickname} · {name} · ID {player}";
     public string Fingerprint=>id[..16].ToUpperInvariant();
     public string Presence=>online?"На связи":"Нет связи";
 }
@@ -36,7 +37,7 @@ public partial class MainWindow
             DeviceCount.Text=$"Доверенные компьютеры   ·   {view.devices.Length} из 2";
             NoneLinked.Visibility=view.devices.Length==0?Visibility.Visible:Visibility.Collapsed;
             PairText.Text=view.pending is {} p?
-                $"Запрос от «{p.name}»   ·   {p.Fingerprint}   ·   {view.seconds} с. Сверьте отпечаток с компьютером игрока.":
+                $"Запрос от «{p.Caption}»   ·   {p.Fingerprint}   ·   {view.seconds} с. Сверьте отпечаток с компьютером игрока.":
                 view.card!=null?$"Карточка действует ещё {view.seconds} с. Передайте её только владельцу подключаемого компьютера.":
                 view.devices.Length==2?"Чтобы подключить другой компьютер, сначала отзовите доступ у одного из устройств.":
                 "Для каждого компьютера создайте отдельную одноразовую карточку. Подтвердите запрос после сверки отпечатка.";
@@ -95,10 +96,10 @@ public partial class MainWindow
         }
         else if(sender==ApproveDevice&&network.pending is {} p)
         {
-            if(Confirm($"Разрешить повторное подключение «{p.name}»? Сверьте отпечаток {p.Fingerprint}."))await Command("devices","approve",p.id);
+            if(Confirm($"Привязать профиль и разрешить подключение «{p.Caption}»? Сверьте отпечаток {p.Fingerprint}."))await Command("devices","approve",p.id);
         }
         else if(sender==CancelCard)await Command("devices","cancel");
-        else if(sender is Button {DataContext:DeviceRow d}&&Confirm($"Отозвать доступ у «{d.name}»? Повторный вход потребует новой карточки. Текущий прямой матч не прервётся."))
+        else if(sender is Button {DataContext:DeviceRow d}&&Confirm($"Отозвать доступ у «{d.Caption}»? Повторный вход потребует новой карточки. Текущий прямой матч не прервётся."))
             await Command("devices","revoke",d.id);
     }
 }

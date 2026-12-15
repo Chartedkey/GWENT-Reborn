@@ -224,7 +224,7 @@
      <TextBlock Style="{StaticResource Caption}" Margin="2,12" Text="Сначала новые события. Показано до 60 последних строк каждого журнала, host.log и core.log. Полные журналы и их предыдущие версии доступны в папке."/>
     </StackPanel>
     <StackPanel x:Name="Computers" Visibility="Collapsed" Margin="0,18,0,0">
-     <TextBlock Style="{StaticResource Caption}" Margin="2,0,0,14" Text="Тест подключения устройств. Поддержка игровых лаунчеров пока недоступна. Профили и коллекции остаются на компьютерах игроков."/>
+     <TextBlock Style="{StaticResource Caption}" Margin="2,0,0,14" Text="Выберите «Режим игры → Reborn Server» в лаунчере. После подтверждения сервер сохранит никнейм и ID. Коллекция и колоды остаются на компьютере игрока."/>
      <StackPanel x:Name="NetworkActions" IsEnabled="False">
       <Border Style="{StaticResource Card}">
        <StackPanel>
@@ -244,7 +244,7 @@
         <DockPanel Margin="0,6">
          <Button Content="Отозвать доступ" DockPanel.Dock="Right" Click="DeviceClick"/>
          <TextBlock Text="{Binding Presence}" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Gold}" Margin="12,0"/>
-         <StackPanel><TextBlock Text="{Binding name}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Fingerprint}" Style="{StaticResource Caption}"/></StackPanel>
+         <StackPanel><TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Fingerprint}" Style="{StaticResource Caption}"/></StackPanel>
         </DockPanel>
        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
       </StackPanel></Border>

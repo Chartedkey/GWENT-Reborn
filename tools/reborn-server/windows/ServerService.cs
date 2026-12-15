@@ -90,6 +90,15 @@ internal sealed class ServerService : ServiceBase
         Environment.Exit(1);
     }
 
+    async Task Register(string installation,long player,string nickname)
+    {
+        var command=JsonSerializer.Serialize(new {version=1,action="profile-create",
+            args=new {installation_id=installation,local_id=player,nickname}});
+        await child.StandardInput.WriteLineAsync(command);
+        using var doc=JsonDocument.Parse(await child.StandardOutput.ReadLineAsync()??throw new IOException());
+        if(!doc.RootElement.GetProperty("ok").GetBoolean())throw new InvalidOperationException();
+    }
+
     async Task Serve(NamedPipeServerStream pipe)
     {
         using (pipe)
@@ -115,7 +124,7 @@ internal sealed class ServerService : ServiceBase
                     using var request = JsonDocument.Parse(line);
                     string response;
                     if (request.RootElement.GetProperty("action").GetString()=="devices")
-                        response = await devices.Local(request.RootElement.GetProperty("args"));
+                        response = await devices.Local(request.RootElement.GetProperty("args"),Register);
                     else
                     {
                         await child.StandardInput.WriteLineAsync(line);

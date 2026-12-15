@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import uuid
 from urllib.request import urlopen
 
 here = Path(__file__).resolve().parent
@@ -75,14 +76,17 @@ class Client:
         version, self.address, self.pin, ticket = admin('invite')['card'].split()
         assert version == 'RS1'
         private.append(ticket)
-        assert self.request('enroll', ticket=ticket, name=name)['id'] == self.identity
-        self.request('enroll', ticket=ticket, name=name, denied=True)
+        details=dict(ticket=ticket,name=name,player=self.player,nickname='Игрок '+name,installation=str(uuid.uuid4()))
+        assert self.request('enroll', **details)['id'] == self.identity
+        assert self.request('check')['status']=='pending'
+        self.request('enroll', **details, denied=True)
         self.request(denied=True)
         info = admin('status')
         assert info['pending']['id'] == self.identity and info['card'] is None
         run('devices', 'approve', '0'*64, fail=True)
         if approve:
             admin('approve', self.identity)
+            assert self.request('check')['status']=='linked'
         else:
             admin('cancel')
             self.request(denied=True)
@@ -199,6 +203,7 @@ def check():
     assert admin('enable',addr)['active']
     one,two = Client('1000000000010'),Client('1000000000020')
     one.enroll('Windows',False)
+    assert not json.loads(run('profile-list'))['result']
     admin('invite')
     for _ in range(5):
         one.request('enroll',ticket='0'*64,name='Test',denied=True)
@@ -255,11 +260,11 @@ def check():
     two.request(denied=True)
     assert one.request()['status']=='waiting'
     admin('disable')
-    assert json.loads(run('profile-list'))['result']==[]
+    assert {str(p['local_id']) for p in json.loads(run('profile-list'))['result']}=={one.player,two.player}
     assert json.loads(run('health'))['status']=='ok'
     logs=run('logs')+(root/'Data/devices-v1.json').read_text()
     assert not any(v in logs for v in private)
-    print('PASS offline timeout, restart, revoke, disable, no profile creation or secret logging')
+    print('PASS offline timeout, restart, revoke, disable, two preserved profiles and no secret logging')
     # Synthetic, disposable installation. Exercise boot before the chosen
     # interface is available, including access to the local admin channel.
     local = admin('status')['addresses']

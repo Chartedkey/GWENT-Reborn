@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging;
 internal sealed class DeviceLink(Action<string> log)
 {
     const int Port=18766;
-    record Device(string id,string name);
+    record Device(string id,string name,string player,string nickname,string installation);
     record Config(string address,bool enabled,Device[] devices);
     record Seen(string player,string address,long tick);
     record Offer(string invitation,long tick);
@@ -80,7 +80,7 @@ internal sealed class DeviceLink(Action<string> log)
             if(!File.Exists(file))return;
             state=JsonSerializer.Deserialize<Config>(File.ReadAllBytes(file))??throw new InvalidDataException();
             if(state.address==null||state.devices is not {Length: <=2}||
-                state.devices.Any(d=>!Hex(d.id)||!Label(d.name))||
+                state.devices.Any(d=>!Hex(d.id)||!Label(d.name)||!ValidPlayer(d.player)||!Guid.TryParseExact(d.installation,"D",out _))||
                 state.devices.Select(d=>d.id).Distinct().Count()!=state.devices.Length)
                 throw new InvalidDataException();
         }
@@ -206,7 +206,7 @@ internal sealed class DeviceLink(Action<string> log)
         if(offer!=null&&now-offer.tick>=150_000)offer=null;
     }
 
-    public async Task<string> Local(JsonElement args)
+    public async Task<string> Local(JsonElement args, Func<string,long,string,Task> register)
     {
         try
         {
@@ -225,6 +225,25 @@ internal sealed class DeviceLink(Action<string> log)
                 await Stop();
                 log("Device listener disabled");
             }
+            if(op=="approve")
+            {
+                Device selected;
+                lock(gate)
+                {
+                    Expire();
+                    if(pending==null||pending.id!=value)throw new InvalidOperationException();
+                    selected=pending;
+                }
+                // Only a local administrator can reach this serialized command.
+                // Existing (installation, local ID) is idempotent on retry.
+                await register(selected.installation,long.Parse(selected.player),selected.nickname);
+                lock(gate)
+                {
+                    Commit(state with {devices=[..state.devices,selected]});
+                    Cancel();
+                    log("Device approved "+value[..12]);
+                }
+            }
             lock(gate)
             {
                 Expire();
@@ -239,9 +258,7 @@ internal sealed class DeviceLink(Action<string> log)
                         log("Device enrollment opened");break;
                     case "cancel":
                         Cancel();log("Device enrollment cancelled");break;
-                    case "approve" when pending!=null&&pending.id==value:
-                        Commit(state with {devices=[..state.devices,pending]});
-                        Cancel();log("Device approved "+value[..12]);break;
+                    case "approve": break;
                     case "revoke" when state.devices.Any(d=>d.id==value):
                         Commit(state with {devices=state.devices.Where(d=>d.id!=value).ToArray()});
                         online.Clear();session=null;offer=null;Cancel();
@@ -252,7 +269,7 @@ internal sealed class DeviceLink(Action<string> log)
                 return JsonSerializer.Serialize(new {ok=true,result=new {
                     state.address,state.enabled,active=app!=null,awaitingAddress,damaged,port=Port,
                     addresses=Interfaces().Select(i=>i.Address.ToString()).Distinct().ToArray(),
-                    devices=state.devices.Select(d=>new {d.id,d.name,online=online.ContainsKey(d.id)}).ToArray(),
+                    devices=state.devices.Select(d=>new {d.id,d.name,d.player,d.nickname,online=online.ContainsKey(d.id)}).ToArray(),
                     card,pending,seconds=Math.Max(0,(deadline-Environment.TickCount64+999)/1000)
                 }});
             }
@@ -265,6 +282,7 @@ internal sealed class DeviceLink(Action<string> log)
     }
 
     static bool Hex(string? s)=>s is {Length:64} && s.All(char.IsAsciiHexDigitLower);
+    static bool ValidPlayer(string? value)=>value!=null&&Regex.IsMatch(value,@"\A[1-9][0-9]{0,18}\z")&&long.TryParse(value,out _);
     static bool Label(string? s)=>s!=null&&Regex.IsMatch(s,@"\A[\p{L}0-9][\p{L}0-9 ._-]{0,39}\z");
     static string Field(JsonElement body,string key)=>body.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()!:"";
 
@@ -309,18 +327,24 @@ internal sealed class DeviceLink(Action<string> log)
         {
             if(ticket==null)return null;
             var name=Field(body,"name");
-            if(!Label(name)||state.devices.Any(d=>d.id==id)||!Hex(Field(body,"ticket"))||
+            string selected=Field(body,"player"), nickname=Field(body,"nickname").Trim(), installation=Field(body,"installation");
+            if(!ValidPlayer(selected)||nickname.Length is <1 or >40||nickname.Any(char.IsControl)||
+               !Guid.TryParseExact(installation,"D",out var guid)||guid.ToString()!=installation||
+               !Label(name)||state.devices.Any(d=>d.id==id||d.player==selected||d.installation==installation)||!Hex(Field(body,"ticket"))||
                !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(ticket),Convert.FromHexString(Field(body,"ticket"))))
             {
                 if(--attempts==0){Cancel();log("Device enrollment attempts exhausted");}
                 return null;
             }
             ticket=null;
-            pending=new Device(id,name);
+            pending=new Device(id,name,selected,nickname,installation);
             log("Device pending "+id[..12]);
             return new {status="pending",id};
         }
-        if(!state.devices.Any(d=>d.id==id))return null;
+        if(path=="/v1/check"&&pending?.id==id)return new {status="pending"};
+        var device=state.devices.SingleOrDefault(d=>d.id==id);
+        if(device==null||Field(body,"player")!=device.player)return null;
+        if(path=="/v1/check")return new {status="linked"};
         if(path=="/v1/leave")
         {
             online.Remove(id);Expire();

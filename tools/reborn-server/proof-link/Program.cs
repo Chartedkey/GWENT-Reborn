@@ -9,7 +9,7 @@ internal static class Program
         while(Console.ReadLine() is string line)
         {
             using var doc=JsonDocument.Parse(line);
-            Console.WriteLine(await devices.Local(doc.RootElement));
+            Console.WriteLine(await devices.Local(doc.RootElement,(_,_,_)=>Task.CompletedTask));
         }
         await devices.Stop();
         Directory.Delete(State,true);
