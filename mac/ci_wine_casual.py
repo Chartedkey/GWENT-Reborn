@@ -59,14 +59,17 @@ def run():
         env["WINEDEBUG"] = "-all"
         env["WINEDLLOVERRIDES"] = "mscoree,mshtml,winemenubuilder=d"
 ''' + call + '''
-        if game.wait(timeout=100) != 0:
-            raise RuntimeError("Wine environment check failed")
+        code = game.wait(timeout=100)
+        if code in (11, 12, 13):
+            raise RuntimeError("Wine environment missing or incorrect, check " + str(code))
+        if code != 0:
+            raise RuntimeError("Wine child failed with status " + str(code))
 run()
 '''
     (scripts / "local_session.py").write_text(fixture)
     registry = json.loads((Path(sys.argv[1]) / "preservation-registry.json").read_bytes())
     component = next(c for c in registry["components"] if c["id"] == "mac-dxvk-wine")
-    package = root / component["file"]
+    package = Path(sys.argv[3]) / component["file"]
     prototype.fetch(component["source_url"], component["sha256"], package, prototype.launch_env())
     wine = ai / ".local/wine-macos"
     wine.mkdir(parents=True)
@@ -76,9 +79,12 @@ run()
     os.environ.update(REBORN_LAN_HTTP="48777", REBORN_LAN_LOCAL_TOKEN="a" * 64)
     for lan in (False, True):
         checks = ['@echo off', 'if not "%GWENT_AI_CASUAL%"=="1" exit /b 11']
-        for key in ("REBORN_LAN_HTTP", "REBORN_LAN_LOCAL_TOKEN"):
+        for code, key in enumerate(("REBORN_LAN_HTTP", "REBORN_LAN_LOCAL_TOKEN"), 12):
             expected = os.environ[key] if lan else ""
-            checks.append(f'if not "%{key}%"=="{expected}" exit /b 12')
+            checks.append(f'if not "%{key}%"=="{expected}" exit /b {code}')
+        marker = client / "env-verified.txt"
+        marker.unlink(missing_ok=True)
+        checks.append("echo verified>env-verified.txt")
         (client / "probe.bat").write_bytes(("\r\n".join(checks) + "\r\nexit /b 0\r\n").encode())
         lan_mod = client / "Mods/RebornLan.dll"
         assets = launch_options.RESOURCES
@@ -88,8 +94,15 @@ run()
             assert lan_mod.exists() == lan
             if lan:
                 assert lan_mod.read_bytes() == (assets / "RebornLan.dll").read_bytes()
-            prototype.session(root, False, 0, "wine-env", display="game", lan=lan)
+            try:
+                prototype.session(root, False, 0, "wine-env", display="game", lan=lan)
+            finally:
+                # The Wine prefix is private to this one test.
+                subprocess.run([wine / "bin/wineserver", "-w"], timeout=60, check=True,
+                               env=prototype.launch_env() | {"WINEPREFIX": str(ai / ".runtime/wine"),
+                                                             "HOME": str(ai / ".runtime/home")})
         assert all((root / name).read_bytes() == stock for name in launch_options.AI_PATHS)
+        assert marker.read_text().strip() == "verified"
         assert not lan_mod.exists()
         assert not any(os.environ["REBORN_LAN_LOCAL_TOKEN"] in log.read_text(errors="replace")
                        for log in (ai / ".runtime/reborn-logs").rglob("*.log"))

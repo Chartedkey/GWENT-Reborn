@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   candidate:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -79,7 +79,10 @@ jobs:
           unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/scripts/selfsigned.py' 'gwent-ai/server/deploy/relay.py' -d "$source"
           PYTHONPATH="$resources/mac/lan" REBORN_TEST_LAN_CORE="$resources/mac/lan" "$python" -B "$RUNNER_TEMP/adapter/tools/lan-core/test_lan.py" "$source/gwent-ai"
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
-          "$python" -B mac/ci_wine_casual.py "$resources/mac" "$RUNNER_TEMP/lan-source.zip"
+          echo "Wine environment control using signed test.22"
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_wine_casual.py "$BASE_RESOURCES/mac" "$RUNNER_TEMP/lan-source.zip" "$RUNNER_TEMP"
+          echo "Wine environment in signed test.23 candidate"
+          "$python" -B mac/ci_wine_casual.py "$resources/mac" "$RUNNER_TEMP/lan-source.zip" "$RUNNER_TEMP"
           "$python" -B mac/ci_lan_launcher.py "$app"
       - name: Verify signed full and component updates, rollback and recovery
         run: |
