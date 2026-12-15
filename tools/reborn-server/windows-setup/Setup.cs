@@ -220,7 +220,14 @@ class Setup
                         if(!previous.WaitForExit(20000))throw new IOException("Закройте панель.");}
                     catch(ArgumentException){}
                 }
-                if(CI){Report=Console.WriteLine;Install(false);return 0;}
+                if(CI)
+                {
+                    Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+                    Console.SetError(new StreamWriter(Console.OpenStandardError(),new UTF8Encoding(false)){AutoFlush=true});
+                    Report=Console.WriteLine;
+                    Install(false);
+                    return 0;
+                }
                 if(!update&&MessageBox.Show("Установить Reborn Server и панель управления?\n\n"+Home+
                     "\n\nПри обновлении работающая служба будет перезапущена. Данные останутся в ProgramData.",
                     "Reborn Server",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;

@@ -18,6 +18,24 @@ jobs:
           global-json-file: windows/global.json
       - name: Build setup and independent WPF panel
         run: ./tools/reborn-server/windows-setup/build.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Reborn-Server-0.2.1-Windows-x64
+          path: candidate/*
+          if-no-files-found: error
+          compression-level: 0
+  installation:
+    runs-on: windows-2025
+    needs: control-center
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: Reborn-Server-0.2.1-Windows-x64
+          path: candidate
       - name: Install, exercise WPF and verify data after replacement
         run: python -X utf8 -B tools/reborn-server/windows-setup/test_setup.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -26,12 +44,6 @@ jobs:
           name: Control-Center-UI
           path: ${{ runner.temp }}/panel-proof/*
           if-no-files-found: warn
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: Reborn-Server-0.2.1-Windows-x64
-          path: candidate/*
-          if-no-files-found: error
-          compression-level: 0
   windows-service:
     runs-on: windows-2025
     timeout-minutes: 15
