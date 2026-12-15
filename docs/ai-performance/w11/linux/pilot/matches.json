@@ -1,0 +1,174 @@
+{
+  "schema_version": 2,
+  "engine": {
+    "rules_version": "0.9.24.3.432",
+    "engine_sha256": "0f77d0b7ac9d00445a47c2921f6e003f7f0aaab081a47d2f2706a21c10d5b42f",
+    "host_sha256": "011391f0b43a3ac6a353e729fd078af6da739e0d9e6e4691d9b7ed537b577488",
+    "definitions_sha256": "8a591d74d9eeca1bae9d4b6d84cc1da019913c750c3b063d27d1cadbc6407943",
+    "gwent_ai_version": "0.5.0",
+    "ai_sha256": "9e8e353ca9cdeb3c4e89c307e5cb82643b6f8183f67ef6314cb7441118fdffe7",
+    "loader_sha256": "33d1ed82da16eee25ed543002d4241bd4701d427dff082134df2bc62098a9511",
+    "harmony_sha256": "70e7647876b6c3d874ea99b56627a95d1dce2e1dd791981a002578a2febc9bbd",
+    "prior_sha256": "c561932ba6beb7234a9f70ef2c47d545b4e5e3cb6b7c4a2e9b8f761360c59f98"
+  },
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "sides": [
+    {
+      "id": "A",
+      "deck": "open7-53714",
+      "tier": "easy",
+      "mode": "baseline",
+      "think_ms": 250
+    },
+    {
+      "id": "B",
+      "deck": "open7-53726",
+      "tier": "easy",
+      "mode": "candidate",
+      "think_ms": 250
+    }
+  ],
+  "seed": 1729,
+  "scheduled_matches": 1,
+  "swap_sides": true,
+  "worker_startup_seconds": 30,
+  "match_timeout_seconds": 300,
+  "decks": {
+    "open7-53714": {
+      "sha256": "ce195d2ef266e53dfa6cdffe9280a2a92cf9127ff902c3ea3a871d36775ff601",
+      "source_sha256": "a748d479caa483568db3b2757a8947b274ad3fdd11aa2f99ed63d688ae844863",
+      "ordered_sha256": "c98c7821c00d674e0bac2fed36345afb4469bfcc976909be8f47781d0b721818"
+    },
+    "open7-53726": {
+      "sha256": "42243cf4443a2d8bb9a9cba9c03c64fb30169a279bf21127c08172d28f176572",
+      "source_sha256": "d59816ff71fc7777ff99c26fe11b60fdd70e672c6094a2f0e26f8976064feb2d",
+      "ordered_sha256": "e818ba9d259c1168a2fec401132480cb6481d38befeb52d3b29c057ffb8a17f2"
+    }
+  },
+  "matches": [
+    {
+      "match": 1,
+      "seed": 1729,
+      "swapped": false,
+      "p1": {
+        "id": "A",
+        "deck": "open7-53714",
+        "tier": "easy",
+        "mode": "baseline",
+        "think_ms": 250
+      },
+      "p2": {
+        "id": "B",
+        "deck": "open7-53726",
+        "tier": "easy",
+        "mode": "candidate",
+        "think_ms": 250
+      },
+      "result": "B",
+      "error": null,
+      "cleanup_ok": true,
+      "winner": "P2",
+      "finishReason": "Normal",
+      "ended": 1,
+      "engineWinner": "P2",
+      "crownsP1": 1,
+      "crownsP2": 2,
+      "rounds": [
+        {
+          "id": 1,
+          "p1": 32,
+          "p2": 29,
+          "winner": "P1",
+          "turnIndex": 11
+        },
+        {
+          "id": 2,
+          "p1": 0,
+          "p2": 11,
+          "winner": "P2",
+          "turnIndex": 4
+        },
+        {
+          "id": 3,
+          "p1": 74,
+          "p2": 84,
+          "winner": "P2",
+          "turnIndex": 22
+        }
+      ],
+      "turns": 37,
+      "turnsP1": 19,
+      "turnsP2": 18,
+      "turnsEnded": 37,
+      "moves": 110,
+      "requestsP1": 52,
+      "requestsP2": 44,
+      "seconds": 12.2974261,
+      "duration_seconds": 21.804,
+      "cpu_seconds": 22.3193,
+      "cpu_cores_mean": 1.024,
+      "peak_sampled_rss_bytes": 1307492352,
+      "rss_samples": 419,
+      "sampled_pids": [
+        11814,
+        11824,
+        11854
+      ],
+      "sampling_error": null,
+      "processes_exited": true,
+      "ports_released": true,
+      "ports": [
+        45197,
+        36799
+      ],
+      "process_ids": [
+        11814,
+        11824,
+        11854
+      ],
+      "decisions": 95,
+      "simulations": 4500,
+      "fallbacks": 0,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 132,
+      "unfinished": 0,
+      "effective_settings": [
+        {
+          "seat": "P1",
+          "mode": "baseline",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        },
+        {
+          "seat": "P2",
+          "mode": "candidate",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "A_wins": 0,
+    "A_losses": 1,
+    "B_wins": 1,
+    "B_losses": 0,
+    "draws": 0,
+    "errors": 0,
+    "decisions": 95,
+    "simulations": 4500,
+    "fallbacks": 0,
+    "unfinished": 0
+  },
+  "dotnet_sdk": "10.0.404",
+  "dotnet_runtimes": [
+    "Microsoft.AspNetCore.App 10.0.15",
+    "Microsoft.NETCore.App 10.0.15"
+  ]
+}

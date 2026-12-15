@@ -1,0 +1,697 @@
+{
+  "schema_version": 2,
+  "engine": {
+    "rules_version": "0.9.24.3.432",
+    "engine_sha256": "0f77d0b7ac9d00445a47c2921f6e003f7f0aaab081a47d2f2706a21c10d5b42f",
+    "host_sha256": "011391f0b43a3ac6a353e729fd078af6da739e0d9e6e4691d9b7ed537b577488",
+    "definitions_sha256": "8a591d74d9eeca1bae9d4b6d84cc1da019913c750c3b063d27d1cadbc6407943",
+    "gwent_ai_version": "0.5.0",
+    "ai_sha256": "9e8e353ca9cdeb3c4e89c307e5cb82643b6f8183f67ef6314cb7441118fdffe7",
+    "loader_sha256": "33d1ed82da16eee25ed543002d4241bd4701d427dff082134df2bc62098a9511",
+    "harmony_sha256": "70e7647876b6c3d874ea99b56627a95d1dce2e1dd791981a002578a2febc9bbd",
+    "prior_sha256": "c561932ba6beb7234a9f70ef2c47d545b4e5e3cb6b7c4a2e9b8f761360c59f98"
+  },
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "scheduled_matches": 6,
+  "swap_sides": true,
+  "worker_startup_seconds": 30,
+  "match_timeout_seconds": 300,
+  "decks": {
+    "open7-53714": {
+      "sha256": "ce195d2ef266e53dfa6cdffe9280a2a92cf9127ff902c3ea3a871d36775ff601",
+      "source_sha256": "a748d479caa483568db3b2757a8947b274ad3fdd11aa2f99ed63d688ae844863",
+      "ordered_sha256": "c98c7821c00d674e0bac2fed36345afb4469bfcc976909be8f47781d0b721818"
+    },
+    "open7-53718": {
+      "sha256": "fcd7d78ad2ff18a33e702fb5c734e85951d4cb3e45809b640822d963ad784b2e",
+      "source_sha256": "3390859b398e167e6511ac37ec66c3c7730520e532c364daee94632547d9b902",
+      "ordered_sha256": "f3327693e93ec63c2c25180f4360dbbf1c8025950ca36569586a266fd8fafe9e"
+    },
+    "open7-53726": {
+      "sha256": "42243cf4443a2d8bb9a9cba9c03c64fb30169a279bf21127c08172d28f176572",
+      "source_sha256": "d59816ff71fc7777ff99c26fe11b60fdd70e672c6094a2f0e26f8976064feb2d",
+      "ordered_sha256": "e818ba9d259c1168a2fec401132480cb6481d38befeb52d3b29c057ffb8a17f2"
+    }
+  },
+  "matches": [
+    {
+      "match": 1,
+      "seed": 1729,
+      "swapped": false,
+      "p1": {
+        "id": "A",
+        "deck": "open7-53714",
+        "tier": "easy",
+        "mode": "baseline",
+        "think_ms": 250
+      },
+      "p2": {
+        "id": "B",
+        "deck": "open7-53726",
+        "tier": "easy",
+        "mode": "candidate",
+        "think_ms": 250
+      },
+      "result": "B",
+      "error": null,
+      "cleanup_ok": true,
+      "winner": "P2",
+      "finishReason": "Normal",
+      "ended": 1,
+      "engineWinner": "P2",
+      "crownsP1": 1,
+      "crownsP2": 2,
+      "rounds": [
+        {
+          "id": 1,
+          "p1": 47,
+          "p2": 44,
+          "winner": "P1",
+          "turnIndex": 15
+        },
+        {
+          "id": 2,
+          "p1": 0,
+          "p2": 15,
+          "winner": "P2",
+          "turnIndex": 4
+        },
+        {
+          "id": 3,
+          "p1": 53,
+          "p2": 66,
+          "winner": "P2",
+          "turnIndex": 18
+        }
+      ],
+      "turns": 37,
+      "turnsP1": 19,
+      "turnsP2": 18,
+      "turnsEnded": 37,
+      "moves": 95,
+      "requestsP1": 45,
+      "requestsP2": 40,
+      "seconds": 10.0974797,
+      "duration_seconds": 21.314,
+      "cpu_seconds": 21.7729,
+      "cpu_cores_mean": 1.022,
+      "peak_sampled_rss_bytes": 1301757952,
+      "rss_samples": 412,
+      "sampled_pids": [
+        11927,
+        11937,
+        11947
+      ],
+      "sampling_error": null,
+      "processes_exited": true,
+      "ports_released": true,
+      "ports": [
+        39445,
+        35187
+      ],
+      "process_ids": [
+        11927,
+        11937,
+        11947
+      ],
+      "decisions": 87,
+      "simulations": 3207,
+      "fallbacks": 2,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 174,
+      "unfinished": 0,
+      "effective_settings": [
+        {
+          "seat": "P1",
+          "mode": "baseline",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        },
+        {
+          "seat": "P2",
+          "mode": "candidate",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        }
+      ]
+    },
+    {
+      "match": 2,
+      "seed": 1729,
+      "swapped": true,
+      "p1": {
+        "id": "B",
+        "deck": "open7-53726",
+        "tier": "easy",
+        "mode": "candidate",
+        "think_ms": 250
+      },
+      "p2": {
+        "id": "A",
+        "deck": "open7-53714",
+        "tier": "easy",
+        "mode": "baseline",
+        "think_ms": 250
+      },
+      "result": "B",
+      "error": null,
+      "cleanup_ok": true,
+      "winner": "P1",
+      "finishReason": "Normal",
+      "ended": 1,
+      "engineWinner": "P1",
+      "crownsP1": 2,
+      "crownsP2": 1,
+      "rounds": [
+        {
+          "id": 1,
+          "p1": 71,
+          "p2": 63,
+          "winner": "P1",
+          "turnIndex": 17
+        },
+        {
+          "id": 2,
+          "p1": 0,
+          "p2": 5,
+          "winner": "P2",
+          "turnIndex": 4
+        },
+        {
+          "id": 3,
+          "p1": 47,
+          "p2": 46,
+          "winner": "P1",
+          "turnIndex": 14
+        }
+      ],
+      "turns": 35,
+      "turnsP1": 18,
+      "turnsP2": 17,
+      "turnsEnded": 35,
+      "moves": 107,
+      "requestsP1": 43,
+      "requestsP2": 52,
+      "seconds": 12.3664841,
+      "duration_seconds": 21.87,
+      "cpu_seconds": 22.3365,
+      "cpu_cores_mean": 1.021,
+      "peak_sampled_rss_bytes": 1314185216,
+      "rss_samples": 426,
+      "sampled_pids": [
+        11973,
+        11983,
+        11993
+      ],
+      "sampling_error": null,
+      "processes_exited": true,
+      "ports_released": true,
+      "ports": [
+        44063,
+        43839
+      ],
+      "process_ids": [
+        11973,
+        11983,
+        11993
+      ],
+      "decisions": 97,
+      "simulations": 3632,
+      "fallbacks": 1,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 82,
+      "unfinished": 0,
+      "effective_settings": [
+        {
+          "seat": "P1",
+          "mode": "candidate",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        },
+        {
+          "seat": "P2",
+          "mode": "baseline",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        }
+      ]
+    },
+    {
+      "match": 3,
+      "seed": 2731,
+      "swapped": false,
+      "p1": {
+        "id": "A",
+        "deck": "open7-53726",
+        "tier": "easy",
+        "mode": "baseline",
+        "think_ms": 250
+      },
+      "p2": {
+        "id": "B",
+        "deck": "open7-53718",
+        "tier": "easy",
+        "mode": "candidate",
+        "think_ms": 250
+      },
+      "result": "B",
+      "error": null,
+      "cleanup_ok": true,
+      "winner": "P2",
+      "finishReason": "Normal",
+      "ended": 1,
+      "engineWinner": "P2",
+      "crownsP1": 1,
+      "crownsP2": 2,
+      "rounds": [
+        {
+          "id": 1,
+          "p1": 69,
+          "p2": 47,
+          "winner": "P1",
+          "turnIndex": 11
+        },
+        {
+          "id": 2,
+          "p1": 73,
+          "p2": 86,
+          "winner": "P2",
+          "turnIndex": 16
+        },
+        {
+          "id": 3,
+          "p1": 20,
+          "p2": 36,
+          "winner": "P2",
+          "turnIndex": 7
+        }
+      ],
+      "turns": 34,
+      "turnsP1": 17,
+      "turnsP2": 17,
+      "turnsEnded": 34,
+      "moves": 107,
+      "requestsP1": 41,
+      "requestsP2": 55,
+      "seconds": 12.3833364,
+      "duration_seconds": 21.282,
+      "cpu_seconds": 21.5257,
+      "cpu_cores_mean": 1.011,
+      "peak_sampled_rss_bytes": 1313783808,
+      "rss_samples": 413,
+      "sampled_pids": [
+        12059,
+        12069,
+        12079
+      ],
+      "sampling_error": null,
+      "processes_exited": true,
+      "ports_released": true,
+      "ports": [
+        33519,
+        40115
+      ],
+      "process_ids": [
+        12059,
+        12069,
+        12079
+      ],
+      "decisions": 108,
+      "simulations": 4105,
+      "fallbacks": 0,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 101,
+      "unfinished": 0,
+      "effective_settings": [
+        {
+          "seat": "P1",
+          "mode": "baseline",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        },
+        {
+          "seat": "P2",
+          "mode": "candidate",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        }
+      ]
+    },
+    {
+      "match": 4,
+      "seed": 2731,
+      "swapped": true,
+      "p1": {
+        "id": "B",
+        "deck": "open7-53718",
+        "tier": "easy",
+        "mode": "candidate",
+        "think_ms": 250
+      },
+      "p2": {
+        "id": "A",
+        "deck": "open7-53726",
+        "tier": "easy",
+        "mode": "baseline",
+        "think_ms": 250
+      },
+      "result": "B",
+      "error": null,
+      "cleanup_ok": true,
+      "winner": "P1",
+      "finishReason": "Normal",
+      "ended": 1,
+      "engineWinner": "P1",
+      "crownsP1": 2,
+      "crownsP2": 1,
+      "rounds": [
+        {
+          "id": 1,
+          "p1": 63,
+          "p2": 77,
+          "winner": "P2",
+          "turnIndex": 12
+        },
+        {
+          "id": 2,
+          "p1": 13,
+          "p2": 2,
+          "winner": "P1",
+          "turnIndex": 6
+        },
+        {
+          "id": 3,
+          "p1": 98,
+          "p2": 54,
+          "winner": "P1",
+          "turnIndex": 19
+        }
+      ],
+      "turns": 37,
+      "turnsP1": 19,
+      "turnsP2": 18,
+      "turnsEnded": 37,
+      "moves": 102,
+      "requestsP1": 53,
+      "requestsP2": 39,
+      "seconds": 13.0664556,
+      "duration_seconds": 25.166,
+      "cpu_seconds": 25.6486,
+      "cpu_cores_mean": 1.019,
+      "peak_sampled_rss_bytes": 1298132992,
+      "rss_samples": 489,
+      "sampled_pids": [
+        12092,
+        12102,
+        12168
+      ],
+      "sampling_error": null,
+      "processes_exited": true,
+      "ports_released": true,
+      "ports": [
+        46487,
+        44511
+      ],
+      "process_ids": [
+        12092,
+        12102,
+        12168
+      ],
+      "decisions": 104,
+      "simulations": 3887,
+      "fallbacks": 2,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 118,
+      "unfinished": 0,
+      "effective_settings": [
+        {
+          "seat": "P1",
+          "mode": "candidate",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        },
+        {
+          "seat": "P2",
+          "mode": "baseline",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        }
+      ]
+    },
+    {
+      "match": 5,
+      "seed": 1729,
+      "swapped": false,
+      "p1": {
+        "id": "A",
+        "deck": "open7-53714",
+        "tier": "easy",
+        "mode": "baseline",
+        "think_ms": 250
+      },
+      "p2": {
+        "id": "B",
+        "deck": "open7-53726",
+        "tier": "easy",
+        "mode": "candidate",
+        "think_ms": 250
+      },
+      "result": "B",
+      "error": null,
+      "cleanup_ok": true,
+      "winner": "P2",
+      "finishReason": "Normal",
+      "ended": 1,
+      "engineWinner": "P2",
+      "crownsP1": 1,
+      "crownsP2": 2,
+      "rounds": [
+        {
+          "id": 1,
+          "p1": 47,
+          "p2": 43,
+          "winner": "P1",
+          "turnIndex": 15
+        },
+        {
+          "id": 2,
+          "p1": 0,
+          "p2": 9,
+          "winner": "P2",
+          "turnIndex": 4
+        },
+        {
+          "id": 3,
+          "p1": 68,
+          "p2": 78,
+          "winner": "P2",
+          "turnIndex": 19
+        }
+      ],
+      "turns": 38,
+      "turnsP1": 19,
+      "turnsP2": 19,
+      "turnsEnded": 38,
+      "moves": 92,
+      "requestsP1": 45,
+      "requestsP2": 37,
+      "seconds": 9.6967987,
+      "duration_seconds": 20.807,
+      "cpu_seconds": 21.1755,
+      "cpu_cores_mean": 1.018,
+      "peak_sampled_rss_bytes": 1301295104,
+      "rss_samples": 407,
+      "sampled_pids": [
+        12293,
+        12303,
+        12329
+      ],
+      "sampling_error": null,
+      "processes_exited": true,
+      "ports_released": true,
+      "ports": [
+        38091,
+        34383
+      ],
+      "process_ids": [
+        12293,
+        12303,
+        12329
+      ],
+      "decisions": 82,
+      "simulations": 3373,
+      "fallbacks": 1,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 185,
+      "unfinished": 0,
+      "effective_settings": [
+        {
+          "seat": "P1",
+          "mode": "baseline",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        },
+        {
+          "seat": "P2",
+          "mode": "candidate",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        }
+      ]
+    },
+    {
+      "match": 6,
+      "seed": 1729,
+      "swapped": true,
+      "p1": {
+        "id": "B",
+        "deck": "open7-53726",
+        "tier": "easy",
+        "mode": "candidate",
+        "think_ms": 250
+      },
+      "p2": {
+        "id": "A",
+        "deck": "open7-53714",
+        "tier": "easy",
+        "mode": "baseline",
+        "think_ms": 250
+      },
+      "result": "A",
+      "error": null,
+      "cleanup_ok": true,
+      "winner": "P2",
+      "finishReason": "Normal",
+      "ended": 1,
+      "engineWinner": "P2",
+      "crownsP1": 1,
+      "crownsP2": 2,
+      "rounds": [
+        {
+          "id": 1,
+          "p1": 65,
+          "p2": 67,
+          "winner": "P2",
+          "turnIndex": 15
+        },
+        {
+          "id": 2,
+          "p1": 21,
+          "p2": 12,
+          "winner": "P1",
+          "turnIndex": 8
+        },
+        {
+          "id": 3,
+          "p1": 24,
+          "p2": 38,
+          "winner": "P2",
+          "turnIndex": 10
+        }
+      ],
+      "turns": 33,
+      "turnsP1": 17,
+      "turnsP2": 16,
+      "turnsEnded": 33,
+      "moves": 99,
+      "requestsP1": 39,
+      "requestsP2": 49,
+      "seconds": 11.3794535,
+      "duration_seconds": 21.303,
+      "cpu_seconds": 21.6465,
+      "cpu_cores_mean": 1.016,
+      "peak_sampled_rss_bytes": 1311154176,
+      "rss_samples": 416,
+      "sampled_pids": [
+        12379,
+        12389,
+        12399
+      ],
+      "sampling_error": null,
+      "processes_exited": true,
+      "ports_released": true,
+      "ports": [
+        37657,
+        46269
+      ],
+      "process_ids": [
+        12379,
+        12389,
+        12399
+      ],
+      "decisions": 93,
+      "simulations": 4207,
+      "fallbacks": 1,
+      "budget_keeps": 0,
+      "hidden_fallbacks": 94,
+      "unfinished": 0,
+      "effective_settings": [
+        {
+          "seat": "P1",
+          "mode": "candidate",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        },
+        {
+          "seat": "P2",
+          "mode": "baseline",
+          "tier": "easy",
+          "timeBudgetMs": 38,
+          "Iterations": 200,
+          "Extend": 1.5,
+          "MulliganScale": 1.5
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "A_wins": 1,
+    "A_losses": 5,
+    "B_wins": 5,
+    "B_losses": 1,
+    "draws": 0,
+    "errors": 0,
+    "decisions": 571,
+    "simulations": 22411,
+    "fallbacks": 7,
+    "unfinished": 0
+  },
+  "dotnet_sdk": "10.0.404",
+  "dotnet_runtimes": [
+    "Microsoft.AspNetCore.App 10.0.15",
+    "Microsoft.NETCore.App 10.0.15"
+  ]
+}
