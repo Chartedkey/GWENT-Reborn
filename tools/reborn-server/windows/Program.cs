@@ -200,7 +200,7 @@ internal static class Program
                     if (service.Status == ServiceControllerStatus.Stopped) service.Start();
                     service.WaitForStatus(ServiceControllerStatus.Running, Timeout);
                     return 0;
-                case ["backup"] or ["probe"]: return await Request(args[0], new {});
+                case ["backup"] or ["probe"] or ["overview"] or ["profile-list"]: return await Request(args[0], new {});
                 case ["restore", var name]: return await Request("restore", new { name });
                 case ["profile-create", var installation, var local, var nickname]:
                     return await Request("profile-create", new { installation_id = installation,
@@ -211,7 +211,7 @@ internal static class Program
                     if (new FileInfo(file).Length > 16384) throw new IOException("Receipt exceeds 16 KiB");
                     using (var body = JsonDocument.Parse(File.ReadAllText(file)))
                         return await Request("receipt", body.RootElement);
-                default: throw new ArgumentException("install | uninstall | start | stop | restart | status | health | logs | probe | backup | restore NAME | profile-create INSTALLATION_UUID LOCAL_ID NAME | profile-show ID | history ID | receipt FILE");
+                default: throw new ArgumentException("install | uninstall | start | stop | restart | status | health | logs | probe | overview | profile-list | backup | restore NAME | profile-create INSTALLATION_UUID LOCAL_ID NAME | profile-show ID | history ID | receipt FILE");
             }
         }
         catch (Exception e)

@@ -1,0 +1,102 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+
+namespace Reborn.Panel;
+
+internal record Player(string id, string installation_id, long local_id, string nickname)
+{
+    public string Short => "UUID · " + id[..8];
+    public bool Matches(string term) => new[] { id, installation_id, nickname, local_id.ToString() }
+        .Any(s => s.Contains(term, StringComparison.OrdinalIgnoreCase));
+}
+internal record Match(string match_id, string origin_id, string status)
+{
+    public string Label => status switch
+    {
+        "agreed" => "Согласован", "pending" => "Ожидается подтверждение",
+        "conflicted" => "Расхождение", "aborted" => "Прерван", _ => "Неизвестно"
+    };
+}
+internal record OverviewData(int profiles, long database_bytes, DateTimeOffset? backup_utc, int pid, int host_pid);
+internal record Status(bool installed, string? status);
+internal record Entry(DateTime At, string Text, string Original)
+{
+    public string Time => At.ToString("dd.MM  HH:mm:ss");
+    public static Entry Parse(string line)
+    {
+        int length = line.Length > 28 && line[10]=='T' ? 28 : 23;
+        DateTime at = DateTime.MinValue;
+        if (line.Length <= length || !DateTime.TryParse(line[..length].Replace(',', '.'),
+            CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out at))
+            return new(DateTime.MinValue, line, line);
+        var text = line[(length+1)..];
+        if (text.StartsWith("INFO ")) text = text[5..];
+        return new(at, text switch
+        {
+            _ when text.StartsWith("Ready host=") => "Служба запущена",
+            _ when text.StartsWith("Ready at ") => "Локальный сервер готов",
+            _ when text.StartsWith("Local SQLite snapshot verified") => "Ежедневная копия проверена",
+            _ when text.StartsWith("Manual snapshot verified") => "Ручная копия проверена",
+            _ when text.StartsWith("Stopped Python") => "Служба остановлена",
+            _ when text.StartsWith("Completed profile-create") => "Профиль зарегистрирован",
+            _ when text.StartsWith("Completed receipt") => "Получена квитанция матча",
+            _ when text.StartsWith("Core stopped") => "Ядро остановлено",
+            _ => text
+        }, line);
+    }
+}
+
+internal static class Server
+{
+    public static readonly string Home = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"RebornServerW1");
+    public static async Task<string> Run(params string[] args)
+    {
+        var start = new ProcessStartInfo(Path.Combine(Home,"RebornServer.exe"))
+        {
+            WorkingDirectory=Home, UseShellExecute=false, CreateNoWindow=true,
+            RedirectStandardError=true, RedirectStandardOutput=true,
+            StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
+        };
+        foreach(var arg in args) start.ArgumentList.Add(arg);
+        using var p = Process.Start(start) ?? throw new IOException("CLI не запущен");
+        var output = p.StandardOutput.ReadToEndAsync();
+        var error = p.StandardError.ReadToEndAsync();
+        try { await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(args[0]=="restart"?100:55)); }
+        catch(TimeoutException) { if(!p.HasExited)p.Kill(); throw; }
+        if (p.ExitCode!=0) throw new IOException(args[0]+" · "+(await error).Trim());
+        return (await output).Trim();
+    }
+    public static async Task<T> Query<T>(params string[] args)
+    {
+        using var doc = JsonDocument.Parse(await Run(args));
+        var root = doc.RootElement;
+        return (root.TryGetProperty("result",out var result)?result:root).Deserialize<T>()
+            ?? throw new IOException("Пустой ответ службы");
+    }
+
+    static (int Pid, long Started, long Ticks, long Stamp)? previous;
+    public static string Metrics(OverviewData d)
+    {
+        try
+        {
+            using var core = Process.GetProcessById(d.pid);
+            using var host = Process.GetProcessById(d.host_pid);
+            var started = host.StartTime.ToUniversalTime();
+            var elapsed = DateTime.UtcNow-started;
+            long cpu = core.TotalProcessorTime.Ticks+host.TotalProcessorTime.Ticks;
+            long stamp = Stopwatch.GetTimestamp();
+            var ram = (core.WorkingSet64+host.WorkingSet64)/1048576.0;
+            string pct = "…";
+            if(previous is {} last && last.Pid==d.pid && last.Started==started.Ticks && cpu>=last.Ticks)
+                pct = $"{Math.Clamp(100.0*(cpu-last.Ticks)/Stopwatch.GetElapsedTime(last.Stamp,stamp).Ticks/Environment.ProcessorCount,0,100):N1} %";
+            previous=(d.pid,started.Ticks,cpu,stamp);
+            return $"Работает {(int)elapsed.TotalHours} ч {elapsed.Minutes} мин     CPU · {pct}     RAM · {ram:N0} МБ";
+        }
+        catch(Exception e) when(e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {return "Показатели процессов недоступны";}
+    }
+}

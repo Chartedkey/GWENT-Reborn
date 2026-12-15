@@ -89,6 +89,7 @@ def prepare(config):
 
 
 def prune(parent):
+    latest = None
     for manual, limit in ((False, KEEP_DAILY), (True, KEEP_MANUAL)):
         verified = []
         for item in parent.iterdir():
@@ -101,12 +102,15 @@ def prune(parent):
             except (ValueError, OSError, sqlite3.Error):
                 logging.warning("Skipped invalid snapshot %s", item.name)
                 continue
+            stamp = ordinary(item / "manifest.json").stat().st_mtime
+            latest = max(latest or stamp, stamp)
             verified.append(item)
         for item in sorted(verified, key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)[limit:]:
             ordinary(item / DATABASE).unlink()
             ordinary(item / "manifest.json").unlink()
             item.rmdir()
             logging.info("Expired verified snapshot %s", item.name)
+    return datetime.fromtimestamp(latest, timezone.utc).isoformat() if latest is not None else None
 
 
 class Core:
@@ -114,13 +118,14 @@ class Core:
         self.config = config
         self.cycle = BackupCycle(config)
         self.backup_lock = threading.Lock()
+        self.last_verified = None
 
     def daily(self):
         with self.backup_lock:
             previous = self.cycle.today
             self.cycle.snapshot_tick()
             if self.cycle.today != previous:
-                prune(self.cycle.local)
+                self.last_verified = prune(self.cycle.local)
 
     def maintenance(self, action, args):
         with self.backup_lock:
@@ -128,7 +133,7 @@ class Core:
             if action == "backup":
                 bundle = snapshot(self.config.database, parent, datetime.now(timezone.utc).date(), manual=True)
                 logging.info("Manual snapshot verified %s", bundle.name)
-                prune(parent)
+                self.last_verified = prune(parent)
                 return {"name": bundle.name, "sha256": manifest_for(bundle)["sha256"]}
             name = args.get("name", "")
             if not isinstance(name, str) or not BUNDLE.fullmatch(name):
@@ -152,6 +157,16 @@ class Core:
         action, args = request["action"], request.get("args", {})
         if action in ("backup", "restore"):
             return self.maintenance(action, args)
+        if action in ("overview", "profile-list"):
+            with connection(self.config.database, read_only=True) as db:
+                if action == "profile-list":
+                    return [dict(row) for row in db.execute(
+                        "SELECT id, installation_id, local_id, nickname FROM profile ORDER BY nickname, id")]
+                verify_revision(db)
+                return {"profiles": db.execute("SELECT count(*) FROM profile").fetchone()[0],
+                        "database_bytes": self.config.database.stat().st_size,
+                        "backup_utc": self.last_verified, "pid": os.getpid(), "host_pid": os.getppid(),
+                        "schema": SCHEMA_VERSION, "revision": REVISION}
         with connection(self.config.database) as db:
             if action == "profile-create":
                 return create_profile(db, args["installation_id"], args["local_id"], args["nickname"])
@@ -191,7 +206,8 @@ def run(config):
                         if request == {"action": "shutdown", "version": 1}:
                             break
                         result = core.command(request)
-                        logging.info("Completed %s", request["action"])
+                        if request["action"] not in ("overview", "profile-list", "history"):
+                            logging.info("Completed %s", request["action"])
                         respond({"ok": True, "result": result})
                     except (KeyError, TypeError, ValueError, OSError, sqlite3.Error, AttributeError) as error:
                         logging.warning("Command rejected (%s)", type(error).__name__)

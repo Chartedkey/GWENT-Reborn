@@ -36,6 +36,21 @@ class WindowsCore(unittest.TestCase):
                                 outcome=dict(winner="draw", rounds=[1, 1], reason="completed"))
             record_receipt(db, **self.receipt)
 
+    def test_dashboard_read_only(self):
+        prepare(self.config)
+        self.assertEqual(self.send("profile-list"), [])
+        self.assertIsNone(self.send("overview")["backup_utc"])
+        players = [self.send("profile-create", installation_id=str(uuid4()),
+                             local_id=2**63-1, nickname="Игрок") for _ in range(2)]
+        self.core.daily()
+        self.assertEqual(self.send("profile-list"), sorted(players, key=lambda p: p["id"]))
+        data = self.send("overview")
+        self.assertEqual(data["profiles"], 2)
+        self.assertEqual(data["database_bytes"], self.db.stat().st_size)
+        self.assertTrue(data["backup_utc"])
+        self.assertEqual(self.send("history", id=players[1]["id"]), [])
+        self.assertEqual(data["pid"], os.getpid())
+
     def test_exclusive_and_reopen(self):
         with exclusive(self.state):
             with self.assertRaises(ValueError), exclusive(self.state):

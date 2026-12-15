@@ -126,7 +126,7 @@ internal sealed class ServerService : ServiceBase
             var root = doc.RootElement;
             return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("action", out var action)
                 && action.ValueKind == JsonValueKind.String && action.GetString() is
-                    "probe" or "backup" or "restore" or "profile-create" or "profile-show" or "history" or "receipt";
+                    "overview" or "profile-list" or "probe" or "backup" or "restore" or "profile-create" or "profile-show" or "history" or "receipt";
         }
         catch (JsonException) { return false; }
     }
