@@ -15,10 +15,11 @@ public partial class MainWindow
         {
             if(!File.Exists(Path.Combine(output,"synthetic-only")))throw new IOException("Test fixture required");
             await UpdateChecks.Run();
+            var visual=(FrameworkElement)Content;
             void Capture(string name)
             {
                 UpdateLayout();
-                var visual=(FrameworkElement)Content;
+                if(name!="compact")Check(visual.ActualWidth==1640&&Cards.Columns==4&&Banners.Visibility==Visibility.Visible,"wide layout");
                 var image=new RenderTargetBitmap((int)visual.ActualWidth,(int)visual.ActualHeight,96,96,PixelFormats.Pbgra32);
                 image.Render(visual);
                 var png=new PngBitmapEncoder();
@@ -35,8 +36,12 @@ public partial class MainWindow
             Height=740;
             await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Capture("compact");
-            Width=1650;
-            Height=1030;
+            // SCM runners expose a small virtual monitor. Give the real visual tree
+            // its desktop layout dimensions independently of the host window clamp.
+            Content=null;
+            visual.Width=1640;
+            visual.Height=1000;
+            Content=new System.Windows.Controls.Viewbox{Child=visual};
             await Refresh(true);
             await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Capture("overview");
@@ -50,6 +55,7 @@ public partial class MainWindow
             showingHistory=true;
             await RenderDetails();
             Check(Info.Text.Contains("Согласован"),"history");
+            Capture("history");
             Page(false);
             await Command("restart");
             Check(running&&Warning.Text=="","restart");
