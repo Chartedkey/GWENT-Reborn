@@ -44,7 +44,7 @@ internal sealed partial class LauncherForm
             WrapContents = false, Padding = new(12) };
         dialog.Controls.Add(controls);
         var modes = Picker(T("Автономная игра", "Offline play"), T("Создать LAN-сервер", "Host LAN server"),
-            T("Подключиться к LAN-серверу", "Join LAN server"));
+            T("Подключиться к LAN-серверу", "Join LAN server"), "Reborn Server");
         modes.Width = 385;
         modes.SelectedIndex = 0;
         var interfaces = Picker();
@@ -70,7 +70,11 @@ internal sealed partial class LauncherForm
         };
         var replaceTrust = new CheckBox { AutoSize = true,
             Text = T("Подтвердить сервер заново", "Verify the server again") };
-        controls.Controls.AddRange([modes, interfaces, hostCode, generate, host, invitation, replaceTrust]);
+        var linkHint = new Label { AutoSize = true, MaximumSize = new Size(390,0),
+            Text = T("Вставьте карточку из раздела «Компьютеры». Для повторного входа оставьте поле пустым. Для отключения выберите «Автономная игра».",
+                     "Paste the card from Computers. Leave it blank to reconnect. Select Offline play to disconnect.") };
+        var card = new TextBox { Width = 385, MaxLength = 170, PlaceholderText = "RS1 …", UseSystemPasswordChar = true };
+        controls.Controls.AddRange([modes, interfaces, hostCode, generate, host, invitation, replaceTrust, linkHint, card]);
         var confirm = new Button { AutoSize = true, Text = T("Продолжить", "Continue"), DialogResult = DialogResult.OK };
         var cancel = new Button { AutoSize = true, Text = T("Отмена", "Cancel"), DialogResult = DialogResult.Cancel };
         controls.Controls.AddRange([confirm, cancel]);
@@ -78,6 +82,7 @@ internal sealed partial class LauncherForm
         dialog.CancelButton = cancel;
         void RefreshMode()
         {
+            linkHint.Visible = card.Visible = modes.SelectedIndex == 3;
             interfaces.Visible = hostCode.Visible = generate.Visible = modes.SelectedIndex == 1;
             host.Visible = invitation.Visible = replaceTrust.Visible = modes.SelectedIndex == 2;
             confirm.Enabled = modes.SelectedIndex switch
@@ -85,6 +90,8 @@ internal sealed partial class LauncherForm
                 1 => interfaces.SelectedItem is string && (hostCode.Text.Trim().Length == 0 || IsLanCode(hostCode.Text.Trim())),
                 2 => IsLanAddress(host.Text.Trim()) && (IsLanCode(invitation.Text.Trim()) ||
                     Regex.IsMatch(invitation.Text.Trim(), @"\AR1-[0-9a-f]{64}-[0-9a-f]{32}\z")),
+                3 => card.Text.Trim().Length == 0 ? File.Exists(storage.PathFor("Settings/LAN/Device.v1")) :
+                    Regex.IsMatch(card.Text.Trim(), @"\ARS1 [0-9.]{7,15} [a-f0-9]{64} [a-f0-9]{64}\z"),
                 _ => true,
             };
         }
@@ -92,8 +99,15 @@ internal sealed partial class LauncherForm
         host.TextChanged += (_, _) => RefreshMode();
         hostCode.TextChanged += (_, _) => RefreshMode();
         invitation.TextChanged += (_, _) => RefreshMode();
+        card.TextChanged += (_, _) => RefreshMode();
         RefreshMode();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        var linked = modes.SelectedIndex == 3;
+        if (!linked && preferences.LinkedPlayer != null)
+        {
+            preferences = preferences with { LinkedPlayer = null };
+            WritePreferences();
+        }
         lanDesired = modes.SelectedIndex != 0;
         StopLan();
         if (!lanDesired)
@@ -121,6 +135,21 @@ internal sealed partial class LauncherForm
         var invite = invitation.Text.Trim();
         try
         {
+            if (linked)
+            {
+                var profile = catalog.Profiles.FirstOrDefault(p => p.Id == catalog.ActiveId);
+                if (profile == null)
+                {
+                    lanStatus.Text = T("Сначала выберите локальный профиль.", "Select a local profile first.");
+                    return;
+                }
+                if (card.Text.Trim().Length > 0 && MessageBox.Show(this,
+                    T($"Привязать {profile.Username} (ID {profile.Id})? Сервер получит никнейм и ID. Используйте только карточку своего сервера.",
+                      $"Link {profile.Username} (ID {profile.Id})? Your server will receive this name and ID. Only use a trusted card."),
+                    "Reborn Server", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                StartLan("linked", "", card.Text.Trim(), "", false, profile.Id, profile.Username);
+                return;
+            }
             if (catalog.Profiles.Length == 0)
             {
                 var username = AskForFirstProfile();
@@ -141,13 +170,14 @@ internal sealed partial class LauncherForm
         }
         finally
         {
+            if (linked && lanProcess is null) lanDesired = false;
             busy = false;
             table.Enabled = true;
             RefreshPlay();
         }
     }
 
-    private void StartLan(string action, string address, string invitation, string code, bool replaceTrust, long player)
+    private void StartLan(string action, string address, string invitation, string code, bool replaceTrust, long player, string nickname = "")
     {
         var package = AppContext.BaseDirectory;
         PackageIntegrity.Verify(package);
@@ -166,6 +196,7 @@ internal sealed partial class LauncherForm
             "--state", storage.PathFor("Settings/LAN"), "--diagnostics", storage.PathFor("Logs/Windows/lan-service.log") })
             info.ArgumentList.Add(arg);
         var process = Process.Start(info) ?? throw new IOException("LAN service could not start.");
+        lanDesired = true;
         lanProcess = process;
         lanPlayer = player;
         lanConnection = null;
@@ -173,7 +204,7 @@ internal sealed partial class LauncherForm
         _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
         lanStatus.Text = T("Подключение LAN…", "Connecting to LAN…");
         RefreshPlay();
-        SendLan(process, new { command = action, address, invitation, code, replace_trust = replaceTrust, player = player.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+        SendLan(process, new { command = action, address, invitation, nickname, code, replace_trust = replaceTrust, player = player.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         _ = ReadLan(process);
     }
 
@@ -191,6 +222,22 @@ internal sealed partial class LauncherForm
                 var value = document.RootElement;
                 switch (value.GetProperty("event").GetString())
                 {
+                    case "approval":
+                        lanStatus.Text = T("Подтвердите в «Компьютеры» · ", "Confirm in Computers · ") + value.GetProperty("fingerprint").GetString();
+                        break;
+                    case "link_failed":
+                        lanStatus.Text = T("Проверьте карточку, выбранный профиль и доступ к серверу.", "Check the card, active profile and server access.");
+                        break;
+                    case "link_state":
+                        lanStatus.Text = "Reborn Server · " + (value.GetProperty("state").GetString() switch
+                        {
+                            "connected" => T("второй игрок подключён", "peer connected"),
+                            "waiting" => T("ожидание второго игрока", "waiting for peer"),
+                            "pin" => T("сертификат изменился", "certificate changed"),
+                            "revoked" => T("доступ отозван", "access revoked"),
+                            _ => T("повтор подключения…", "reconnecting…")
+                        });
+                        break;
                     case "invitation":
                         lanInvitation = value.GetProperty("code").GetString();
                         lanServerCard = value.GetProperty("card").GetString();
@@ -221,6 +268,11 @@ internal sealed partial class LauncherForm
                             request_id = value.GetProperty("request_id").GetString() });
                         break;
                     case "ready":
+                        if (value.TryGetProperty("linked", out var flag) && flag.GetBoolean())
+                        {
+                            preferences = preferences with { LinkedPlayer = lanPlayer };
+                            WritePreferences();
+                        }
                         lanConnection = new LanConnection(value.GetProperty("port").GetInt32(), value.GetProperty("token").GetString()!, lanPlayer);
                         lanInvitation = null;
                         lanCode.Visible = false;
@@ -265,7 +317,7 @@ internal sealed partial class LauncherForm
         {
             if (process == lanProcess) lanStatus.Text = T("Связь с LAN-службой потеряна.", "Lost contact with the LAN service.");
         }
-        finally { if (process == lanProcess) StopLan(); }
+        finally { if (process == lanProcess) { lanDesired = false; StopLan(); } }
     }
 
     private sealed class LanStabilityProbe(string? card)

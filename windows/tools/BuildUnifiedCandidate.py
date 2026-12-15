@@ -20,9 +20,11 @@ changes = {
     "REBORN-VERSION": (version + "\r\n").encode("ascii"),
 }
 if sys.argv[4:] == ["--presence"]:
-    version = "0.3.3-test.30"
+    version = "0.3.3-test.31"
     changes["REBORN-VERSION"] = (version + "\r\n").encode("ascii")
     changes["tools/diagnostic_export.py"] = (tools / "diagnostic_export.py").read_bytes()
+    for filename in ("linked.py", "launcher_service.py"):
+        changes["tools/lan/" + filename] = (tools / "lan-core" / filename).read_bytes()
     lan = tools / "lan-core/client"
     data = (lan / "RebornLan.dll").read_bytes()
     if sha256(data).hexdigest() != (lan / "RebornLan.sha256").read_text().strip():

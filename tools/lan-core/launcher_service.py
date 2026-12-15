@@ -57,8 +57,8 @@ def append_diagnostic(path, message, *, max_bytes=65536, rotate=False):
 
 
 @asynccontextmanager
-async def local_bridge(address, port, token, cert, player, *, local_gateway=False, trace=lambda *_: None):
-    bridge = Bridge(f"wss://{address}:{port}", token, cert, secrets.token_hex(32),
+async def local_bridge(address, port, token, cert, player, *, local_gateway=False, trace=lambda *_: None, bridge=None):
+    bridge = bridge or Bridge(f"wss://{address}:{port}", token, cert, secrets.token_hex(32),
                     local_gateway=local_gateway, trace=trace)
     async with serve(bridge.handler, "127.0.0.1", 0, max_size=MAX_FRAME, max_queue=8,
                      close_timeout=1, compression=None) as listener:
@@ -281,7 +281,10 @@ async def run(args):
         diagnostic(args.diagnostics, role, "start", "ok", "local_launcher")
         with tempfile.TemporaryDirectory(prefix="lan-", dir=args.cache) as directory:
             scratch = Path(directory)
-            if data.get("command") == "host":
+            if data.get("command") == "linked":
+                from linked import linked
+                await linked(args, data, inbox, scratch, emit, local_bridge, game_trace(args.diagnostics, "linked"))
+            elif data.get("command") == "host":
                 await host(args, data, inbox, scratch)
             elif data.get("command") == "join":
                 await guest(args, data, inbox, scratch)

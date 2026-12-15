@@ -1,7 +1,7 @@
 name: Windows LAN Casual candidate
 on:
   push:
-    branches: [fix/m42-lan-presence-trace]
+    branches: [exp/w24-linked-win]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
         run: |
           dotnet run --project Tests/Tests.csproj -c Release
           if ($LASTEXITCODE) { throw 'Windows tests failed.' }
-          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.30 -p:DebugType=None
+          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.31 -p:DebugType=None
           if ($LASTEXITCODE) { throw 'Launcher build failed.' }
       - name: Repackage the accepted Windows core
         env:
@@ -38,23 +38,23 @@ jobs:
           Expand-Archive -LiteralPath $outer -DestinationPath "$env:RUNNER_TEMP/bootstrap-fixture"
           Expand-Archive -LiteralPath "$env:RUNNER_TEMP/bootstrap-fixture/GWENT-Reborn-Storage-B2-Windows-x64.zip" -DestinationPath "$env:RUNNER_TEMP/accepted"
           $old = "$env:RUNNER_TEMP/accepted/GWENT Reborn"
-          $archive = "$env:RUNNER_TEMP/test.29.zip"
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.29/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'f0a0129f22832cfa7d197ff7676e77a8a2040ac503037048d64df22476112f7b') { throw 'Baseline package hash mismatch.' }
-          $prior = "$old/Core/Windows/0.3.3-test.29"
+          $archive = "$env:RUNNER_TEMP/test.30.zip"
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.30/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '0aab4837dae78bc6dfc9a570c9641e4fbdc4b929bc54adfcb9e001d581bbd6d6') { throw 'Baseline package hash mismatch.' }
+          $prior = "$old/Core/Windows/0.3.3-test.30"
           $candidateRoot = "$env:RUNNER_TEMP/Unified Профили"
-          $core = "$candidateRoot/Core/Windows/0.3.3-test.30"
+          $core = "$candidateRoot/Core/Windows/0.3.3-test.31"
           Expand-Archive -LiteralPath $archive -DestinationPath $prior
           Expand-Archive -LiteralPath $archive -DestinationPath $core
           $digest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.29`n$digest`n")
+          [IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.30`n$digest`n")
           python windows/tools/BuildUnifiedCandidate.py "$core" windows/Launcher/bin/Release/net10.0-windows assets --presence
           if ($LASTEXITCODE) { throw 'Packaging failed.' }
-          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.30'
+          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.31'
           if ($verification.ExitCode) { throw 'Candidate startup integrity check failed.' }
           Copy-Item -LiteralPath "$old/GWENT Reborn.exe" -Destination "$candidateRoot/GWENT Reborn.exe"
           $candidateDigest = (Get-FileHash "$core/SHA256SUMS").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.30`n$candidateDigest`n")
+          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.31`n$candidateDigest`n")
           "CANDIDATE_CORE=$core" >> $env:GITHUB_ENV
           "BASE_ROOT=$old" >> $env:GITHUB_ENV
       - name: Check packaged profiles, Storage E and LAN roles
@@ -84,11 +84,27 @@ jobs:
           New-Item -ItemType Directory -Force "$core/../../../Profiles" | Out-Null
           & "$core/runtime/python/python.exe" -X utf8 -B windows/tools/TestLanLauncher.py "$core"
           if ($LASTEXITCODE) { throw 'LAN launcher regression.' }
+      - name: Pair both shipped adapters with the approved server build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Chartedkey/GWENT-Reborn/actions/artifacts/16944361439/zip > server.zip
+          if ($LASTEXITCODE -or (Get-FileHash server.zip).Hash -ne '7288ec2088cf677ad0fe2dda8cd432d53e96f26b8a66bb2ec3c88732144c64e5') { throw 'Server candidate hash mismatch' }
+          Expand-Archive server.zip server
+          $env:REBORN_CI_VOLUME = [IO.Path]::GetPathRoot($env:RUNNER_TEMP)
+          $root = Join-Path $env:REBORN_CI_VOLUME 'Reborn Server'
+          if ((Test-Path $root) -or $root.StartsWith($env:SystemDrive)) { throw 'Not a fresh test drive' }
+          if ((Start-Process .\server\RebornServerSetup.exe -ArgumentList '--ci' -PassThru -Wait).ExitCode -ne 0) { throw 'Install failed' }
+          $core = $env:CANDIDATE_CORE
+          try {
+            & "$core/runtime/python/python.exe" -B -X utf8 tools/lan-core/test_linked.py "$core/tools/lan/launcher_service.py" "$core/runtime/ai" "$root/App/RebornServer.exe"
+            if ($LASTEXITCODE) { throw 'Device integration failed' }
+          } finally { & "$root/App/RebornServer.exe" uninstall }
       - name: Verify component update, rollback and repeated update
         run: dotnet run --project windows/Tests/Tests.csproj -c Release -- --m42-casual-update "$env:BASE_ROOT" assets
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Windows-LAN-Casual-test.30
+          name: GWENT-Reborn-Windows-LAN-Casual-test.31
           path: assets/*
           if-no-files-found: error
           compression-level: 0

@@ -8,7 +8,7 @@ internal sealed partial class LauncherForm : Form
         CardTextOptions? CardText = null, bool CheckOnStartup = true, bool AutoDownload = false,
         int Workers = SearchWorkers.Default, SearchSpeed Speed = SearchSpeed.Stock,
         PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false, RebornUiMode RebornUI = RebornUiMode.Off, string LastLanAddress = "",
-        VoicePilotMode VoicePilot = VoicePilotMode.Disabled);
+        VoicePilotMode VoicePilot = VoicePilotMode.Disabled, long? LinkedPlayer = null);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -95,8 +95,21 @@ internal sealed partial class LauncherForm : Form
         Build();
         readiness.Tick += (_, _) => RefreshPlay();
         readiness.Start();
-        if (storageB2 && preferences.CheckOnStartup)
-            Shown += async (_, _) => await CheckUpdates(startup: true);
+        if (storageB2)
+            Shown += async (_, _) =>
+            {
+                if (preferences.CheckOnStartup) await CheckUpdates(startup: true);
+                if (!busy && !IsDisposed && lanProcess is null && preferences.LinkedPlayer is long saved &&
+                    packageVerified && offline.LaunchBlocker() is null)
+                {
+                    if ((await ReadProfileCatalogAsync())?.ActiveId == saved && !IsDisposed)
+                    {
+                        try { StartLan("linked", "", "", "", false, saved); }
+                        catch (Exception) { lanStatus.Text = T("Reborn Server недоступен", "Reborn Server unavailable"); }
+                    }
+                    else lanStatus.Text = T("Выбран другой профиль. Автономная игра.", "Different profile. Offline play.");
+                }
+            };
         FormClosing += (_, e) =>
         {
             if (!busy) return;

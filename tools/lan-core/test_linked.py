@@ -1,0 +1,128 @@
+"""Exercise the packaged processes, including platform credential stores, on CI only."""
+import http.client
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+assert os.environ.get("GITHUB_ACTIONS")=="true"
+service, source, admin_path = map(lambda s: Path(s).resolve(strict=True), sys.argv[1:])
+proof = None
+if admin_path.suffix == '.dll':
+    proof=subprocess.Popen(['dotnet',admin_path],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                           encoding="utf8",text=True)
+
+
+def admin(op, value=""):
+    if proof:
+        proof.stdin.write(json.dumps(dict(op=op,value=value))+'\n')
+        proof.stdin.flush()
+        result=json.loads(proof.stdout.readline())
+    else:
+        result=json.loads(subprocess.check_output([admin_path,'devices',op,value],timeout=20))
+    assert result['ok']
+    return result['result']
+
+
+class Launcher:
+    def __init__(self, folder, uid):
+        self.folder=folder/uid
+        self.folder.mkdir()
+        self.uid=uid
+
+    def start(self, first):
+        self.messages=queue.Queue()
+        self.proc=subprocess.Popen([sys.executable,'-E','-s','-B','-u',service,'--source',source,
+            '--database',self.folder/'matches.sqlite3','--cache',self.folder,'--state',self.folder/'LAN',
+            '--diagnostics',self.folder/'lan-service.log'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,encoding='utf8',text=True)
+        def collect():
+            for line in self.proc.stdout:
+                self.messages.put(json.loads(line))
+            self.messages.put(None)
+        threading.Thread(target=collect,daemon=True).start()
+        self.proc.stdin.write(json.dumps(dict(command="linked",player=self.uid,nickname="Игрок "+self.uid,
+            invitation=admin('invite')['card'] if first else ""))+'\n')
+        self.proc.stdin.flush()
+        if first:
+            mark=self.expect("approval")["fingerprint"]
+            pending=admin('status')['pending']
+            assert pending['id'][:16].upper()==mark and pending['player']==self.uid
+            admin('approve',pending['id'])
+        self.local=self.expect('ready')
+        assert self.local['linked']
+
+    def expect(self,event,state=None):
+        until=time.monotonic()+48
+        while True:
+            value=self.messages.get(timeout=max(.1,until-time.monotonic()))
+            if not value or value['event'] in ['error','link_failed']:
+                raise AssertionError('Link ended while waiting for '+event)
+            if value['event']==event and (not state or value.get('state')==state):
+                return value
+            if time.monotonic()>=until:
+                raise TimeoutError(event)
+
+    def control(self, op, **kwargs):
+        conn=http.client.HTTPConnection("127.0.0.1",self.local['port'],timeout=8)
+        try:
+            conn.request("POST","/"+self.local['token']+"/control",json.dumps(dict(op=op,**kwargs)))
+            return json.loads(conn.getresponse().read())
+        finally:
+            conn.close()
+
+    def close(self):
+        self.proc.stdin.close()
+        assert self.proc.wait(15)==0
+
+
+def exercise(a,b):
+    for client in (a,b):
+        client.expect('link_state','connected')
+        assert client.control('presence',state='menu')['room'] is None
+    for first,second in ((a,b),(b,a)):
+        room=first.control('invite')['room']
+        assert room['p1']==first.uid
+        match=room['match_id']
+        assert second.control('accept',match_id=match)['room']['phase']=='choosing'
+        assert first.control('cancel',match_id=match)['room'] is None
+
+
+try:
+    assert not admin('status')['enabled']
+    address=(admin('status')['addresses'] or ['127.0.0.1'])[0] if not proof else '127.0.0.1'
+    assert admin('enable',address)['active']
+    with tempfile.TemporaryDirectory(prefix="Парные устройства ") as temp:
+        a,b=Launcher(Path(temp),'1101'),Launcher(Path(temp),'2202')
+        a.start(True)
+        a.expect('link_state','waiting')
+        assert a.control('status')['peer_state']=='offline'
+        b.start(True)
+        exercise(a,b)
+        print('PASS two packaged linked services and both invitations',flush=True)
+        b.close()
+        a.expect('link_state','waiting')
+        b.start(False)
+        exercise(a,b)
+        a.close()
+        b.close()
+        b.start(False)
+        a.start(False)
+        exercise(a,b)
+        print('PASS rejoin with unchanged local bridge, reverse startup, persisted device keys',flush=True)
+        a.close()
+        b.close()
+        if not proof:
+            profiles=json.loads(subprocess.check_output([admin_path,'profile-list']))['result']
+            assert sorted(p['local_id'] for p in profiles)==[1101,2202]
+            print('PASS two approved server identities, no duplicate registration')
+finally:
+    admin('disable')
+    if proof:
+        proof.stdin.close()
+        proof.wait(10)
