@@ -1,4 +1,6 @@
 """Exercise the packaged processes, including platform credential stores, on CI only."""
+import asyncio
+from contextlib import AsyncExitStack
 import http.client
 import json
 import os
@@ -93,6 +95,44 @@ def exercise(a,b):
         assert first.control('cancel',match_id=match)['room'] is None
 
 
+async def check_revoke(host, guest):
+    sys.path[:0] = [str(service.parent), str(Path(__file__).resolve().parents[1]/"lan-b0")]
+    from relay_probe import bundle_join
+    from wire import load_wire
+    from websockets.legacy.client import connect
+    wire = load_wire(source/'server/deploy/relay.py')
+    room = guest.control('invite')['room']
+    match = room['match_id']
+    host.control('accept', match_id=match)
+    for client in (host, guest):
+        client.control('ready', match_id=match)
+    async with AsyncExitStack() as stack:
+        sockets = []
+        for client in (host, guest):
+            conn = http.client.HTTPConnection('127.0.0.1', client.local['port'], timeout=8)
+            try:
+                conn.request('POST', '/'+client.local['token']+'/legacy',
+                             json.dumps(['GET','/invitations/'+str(room['game_id']),{}]))
+                endpoint = json.loads(conn.getresponse().read())['endpoint']
+            finally:
+                conn.close()
+            ws = await stack.enter_async_context(connect(endpoint, close_timeout=1))
+            await ws.send(bundle_join(wire, "local-adapter"))
+            sockets.append(ws)
+        for ws in sockets:
+            frame = await asyncio.wait_for(ws.recv(), 4)
+            assert frame[:2] == bytes((255, wire.CMD_SETUP_PLAYERS))
+        assert host.control('status')['room']['phase'] == 'playing'
+        admin('revoke', next(d['id'] for d in admin('status')['devices'] if d['player']==host.uid))
+        await asyncio.to_thread(host.expect,'link_state','revoked')
+        assert host.control('invite').get('error') == 'peer_offline'
+        for ws in sockets:
+            await asyncio.wait_for(await ws.ping(),2)
+        assert guest.control('status')['room']['match_id'] == match
+    assert host.proc.wait(12)==0
+    print('PASS both game sockets reached SetupPlayers, revocation blocked new invitations and drained the live channel',flush=True)
+
+
 try:
     assert not admin('status')['enabled']
     address=(admin('status')['addresses'] or ['127.0.0.1'])[0] if not proof else '127.0.0.1'
@@ -115,7 +155,7 @@ try:
         a.start(False)
         exercise(a,b)
         print('PASS rejoin with unchanged local bridge, reverse startup, persisted device keys',flush=True)
-        a.close()
+        asyncio.run(check_revoke(a,b))
         b.close()
         if not proof:
             profiles=json.loads(subprocess.check_output([admin_path,'profile-list']))['result']

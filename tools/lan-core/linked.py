@@ -136,12 +136,27 @@ class Link:
     def __init__(self):
         self.local_token = secrets.token_hex(32)
         self.remote = None
+        self.games = set()
 
     async def handler(self, local):
         if self.remote is None:
             await local.close(code=1008)
+        elif local.path.startswith(f"/{self.local_token}/game/"):
+            task = asyncio.current_task()
+            self.games.add(task)
+            try:
+                await self.remote.handler(local)
+            finally:
+                self.games.discard(task)
         else:
             await self.remote.handler(local)
+
+    async def drain(self):
+        # A direct game already has its own authenticated channel. Deny all new
+        # operations immediately, but keep its gateway alive until socket close.
+        self.remote = None
+        if self.games:
+            await asyncio.wait(tuple(self.games))
 
     async def request(self, data):
         if self.remote is not None:
@@ -223,9 +238,11 @@ async def monitor(args, config, scratch, link, emit, trace):
                         state = await asyncio.to_thread(request,config,'presence',{})
                     except CertificateMismatch:
                         status('pin')
+                        await link.drain()
                         return
                     except Rejected:
                         status('revoked')
+                        await link.drain()
                         return
                     except transient:
                         status('unavailable')
