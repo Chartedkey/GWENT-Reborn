@@ -24,8 +24,8 @@ public partial class MainWindow
 
     void Page(Button button)
     {
-        Button[] buttons=[Home,Profiles,BackupNav,LogNav,SettingsNav];
-        FrameworkElement[] sections=[Overview,People,Storage,Journal,Preferences];
+        Button[] buttons=[Home,Profiles,ComputersNav,BackupNav,LogNav,SettingsNav];
+        FrameworkElement[] sections=[Overview,People,Computers,Storage,Journal,Preferences];
         for(int i=0;i<buttons.Length;i++)
         {
             var selected=buttons[i]==button;
@@ -58,6 +58,7 @@ public partial class MainWindow
             "Disabled"=>"Служба отключена в Windows",
             _=>"Тип запуска недоступен"
         };
+        SyncDevices();
         CheckCopies.IsEnabled=MakeBackup.IsEnabled=!busy&&healthy;
         RestoreCopy.IsEnabled=!busy&&healthy&&Snapshots.SelectedItem is Snapshot{valid:true,restored:false};
         if(tray!=null)

@@ -200,6 +200,8 @@ internal static class Program
             if (service == null) throw new InvalidOperationException("Run install first");
             switch (args)
             {
+                case ["devices", var op]: return await Request("devices",new {op,value=""});
+                case ["devices", var op, var value]: return await Request("devices",new {op,value});
                 case ["startup", "auto"]: Sc("config", Name, "start=", "auto"); return 0;
                 case ["startup", "manual"]: Sc("config", Name, "start=", "demand"); return 0;
                 case ["stop"]: Stop(service); return 0;

@@ -11,6 +11,7 @@ internal sealed class ServerService : ServiceBase
     readonly CancellationTokenSource stop = new();
     readonly Process child = new();
     Task? commands;
+    readonly DeviceLink devices=new(Log);
     static readonly UTF8Encoding Utf8 = new(false);
     static readonly object Gate = new();
 
@@ -68,6 +69,7 @@ internal sealed class ServerService : ServiceBase
                 PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance,
                 4096, 4096, acl);
             Log($"Ready host={Environment.ProcessId} python={child.Id}");
+            devices.Start().GetAwaiter().GetResult();
             commands = Serve(pipe);
             _ = Watch();
         }
@@ -103,9 +105,16 @@ internal sealed class ServerService : ServiceBase
                     var line = await reader.ReadLineAsync(timeout.Token);
                     if (line == null || line.Length > 32768 || !Valid(line)) continue;
                     // Finish exactly one exchange even if the CLI disconnects.
-                    await child.StandardInput.WriteLineAsync(line);
-                    var response = await child.StandardOutput.ReadLineAsync()
-                        .WaitAsync(TimeSpan.FromSeconds(40)) ?? throw new IOException("Core closed");
+                    using var request = JsonDocument.Parse(line);
+                    string response;
+                    if (request.RootElement.GetProperty("action").GetString()=="devices")
+                        response = await devices.Local(request.RootElement.GetProperty("args"));
+                    else
+                    {
+                        await child.StandardInput.WriteLineAsync(line);
+                        response = await child.StandardOutput.ReadLineAsync()
+                            .WaitAsync(TimeSpan.FromSeconds(40)) ?? throw new IOException("Core closed");
+                    }
                     timeout.CancelAfter(TimeSpan.FromSeconds(5));
                     await pipe.WriteAsync(Utf8.GetBytes(response + "\n"), timeout.Token);
                     await pipe.FlushAsync(timeout.Token);
@@ -126,8 +135,8 @@ internal sealed class ServerService : ServiceBase
             using var doc = JsonDocument.Parse(line);
             var root = doc.RootElement;
             return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("action", out var action)
-                && action.ValueKind == JsonValueKind.String && action.GetString() is
-                    "backup-list" or "overview" or "profile-list" or "probe" or "backup" or "restore" or "profile-create" or "profile-show" or "history" or "receipt";
+                && root.TryGetProperty("args", out _) && action.ValueKind == JsonValueKind.String && action.GetString() is
+                    "devices" or "backup-list" or "overview" or "profile-list" or "probe" or "backup" or "restore" or "profile-create" or "profile-show" or "history" or "receipt";
         }
         catch (JsonException) { return false; }
     }
@@ -141,6 +150,7 @@ internal sealed class ServerService : ServiceBase
         {
             try { commands?.WaitAsync(TimeSpan.FromSeconds(12)).GetAwaiter().GetResult(); }
             catch (OperationCanceledException) { }
+            devices.Stop().GetAwaiter().GetResult();
             child.StandardInput.Close(); // EOF also signals stop if the host dies.
             if (!child.WaitForExit(8000)) throw new System.TimeoutException();
             Log("Stopped Python and closed control channel");

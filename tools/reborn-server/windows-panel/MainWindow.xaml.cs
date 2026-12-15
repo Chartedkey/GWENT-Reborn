@@ -117,6 +117,7 @@ public partial class MainWindow : Window
                 }
                 lastBackup=data.backup_utc;
                 if(Preferences.IsVisible)Paths();
+                if(Computers.IsVisible)await ReadDevices();
                 if(People.IsVisible)
                 {
                     var list=await Server.Query<Player[]>("profile-list");

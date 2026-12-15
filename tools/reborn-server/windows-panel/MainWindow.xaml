@@ -71,6 +71,7 @@
      <Image Source="Art/brand.png" x:Name="Brand" Width="162" Margin="0,18,0,20"/>
      <Button x:Name="Home" Style="{StaticResource Selected}" Tag="&#xE80F;" Content="Обзор" Click="Navigate"/>
      <Button x:Name="Profiles" Style="{StaticResource Side}" Tag="&#xE716;" Content="Профили" Click="Navigate"/>
+     <Button x:Name="ComputersNav" Style="{StaticResource Side}" Tag="&#xE7F8;" Content="Компьютеры" Click="Navigate"/>
      <StackPanel IsEnabled="False">
       <Button Style="{StaticResource Side}" Tag="&#xE7FC;" Content="Боты"/>
       <Button Style="{StaticResource Side}" Tag="&#xE787;" Content="Сезоны"/>
@@ -221,6 +222,44 @@
        VerticalScrollBarVisibility="Auto" IsReadOnly="True" TextWrapping="Wrap"/>
      </Border>
      <TextBlock Style="{StaticResource Caption}" Margin="2,12" Text="Сначала новые события. Показано до 60 последних строк каждого журнала, host.log и core.log. Полные журналы и их предыдущие версии доступны в папке."/>
+    </StackPanel>
+    <StackPanel x:Name="Computers" Visibility="Collapsed" Margin="0,18,0,0">
+     <TextBlock Style="{StaticResource Caption}" Margin="2,0,0,14" Text="Тест подключения устройств. Поддержка игровых лаунчеров появится в следующем этапе. Профили и коллекции остаются на компьютерах игроков."/>
+     <StackPanel x:Name="NetworkActions" IsEnabled="False">
+      <Border Style="{StaticResource Card}">
+       <StackPanel>
+        <TextBlock Style="{StaticResource Heading}" Text="Домашняя сеть"/>
+        <TextBlock x:Name="NetworkState" Foreground="{StaticResource Gold}" TextWrapping="Wrap"/>
+        <WrapPanel Margin="0,10,0,6">
+         <ComboBox x:Name="Address" Width="196" FontSize="16" FontFamily="Segoe UI" Foreground="Black" Padding="8" VerticalAlignment="Center" Margin="0,0,12,0"/>
+         <Button x:Name="NetworkToggle" Click="DeviceClick" Content="Включить"/>
+        </WrapPanel>
+        <TextBlock Style="{StaticResource Caption}" Text="Выберите частный IPv4 домашнего адаптера. Адрес 127.0.0.1 доступен только на этом ПК. Правила брандмауэра не меняются."/>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>
+       <TextBlock x:Name="DeviceCount" Style="{StaticResource Heading}" Text="Доверенные компьютеры"/>
+       <TextBlock x:Name="NoneLinked" Style="{StaticResource Caption}" Text="Пока нет подключённых устройств."/>
+       <ItemsControl x:Name="ComputersList"><ItemsControl.ItemTemplate><DataTemplate>
+        <DockPanel Margin="0,6">
+         <Button Content="Отозвать доступ" DockPanel.Dock="Right" Click="DeviceClick"/>
+         <TextBlock Text="{Binding Presence}" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Gold}" Margin="12,0"/>
+         <StackPanel><TextBlock Text="{Binding name}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Fingerprint}" Style="{StaticResource Caption}"/></StackPanel>
+        </DockPanel>
+       </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+      </StackPanel></Border>
+      <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>
+       <TextBlock Style="{StaticResource Heading}" Text="Новый компьютер"/>
+       <TextBlock x:Name="PairText" Style="{StaticResource Caption}"/>
+       <WrapPanel Margin="0,12,0,0">
+        <Button x:Name="MakeCard" Content="Создать карточку" Click="DeviceClick"/>
+        <Button x:Name="CopyCard" Content="Копировать" Click="DeviceClick"/>
+        <Button x:Name="ApproveDevice" Content="Подтвердить" Click="DeviceClick"/>
+        <Button x:Name="CancelCard" Content="Отменить" Click="DeviceClick"/>
+       </WrapPanel>
+      </StackPanel></Border>
+     </StackPanel>
+     <Button Content="Обновить состояние" Click="Reload" HorizontalAlignment="Left" Margin="0,14,0,0"/>
     </StackPanel>
     <StackPanel x:Name="Preferences" Visibility="Collapsed">
      <Border Style="{StaticResource Card}" Margin="0,18,0,0">

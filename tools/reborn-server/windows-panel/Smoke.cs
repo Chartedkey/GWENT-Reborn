@@ -67,6 +67,17 @@ public partial class MainWindow
                 Check(second.ExitCode==0&&IsVisible,"reopen running instance");
             }
             Check((await Server.Query<Status>("status")).status=="Running","closing did not stop service");
+            Page(ComputersNav);
+            await Refresh(true);
+            Check(network is {enabled:false,devices.Length:0}&&!MakeCard.IsEnabled,"devices disabled");
+            await Command("devices","enable","127.0.0.1");
+            Check(network is {active:true}&&MakeCard.IsEnabled,"device listener");
+            await Command("devices","invite");
+            Check(network?.card!=null&&CopyCard.IsVisible,"one-time enrollment");
+            await Command("devices","cancel");
+            await Command("devices","disable");
+            Check(network is {enabled:false,card:null},"device access disabled");
+            Capture("devices");
             Page(BackupNav);
             await Refresh(true);
             Check(Snapshots.Items.Count>=2,"inventory");

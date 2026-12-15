@@ -1,0 +1,331 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Logging;
+
+// The only network-facing state is enrollment and a short-lived rendezvous for
+// two launchers. No reference to the profile store or administrative dispatcher.
+internal sealed class DeviceLink(Action<string> log)
+{
+    const int Port=18766;
+    record Device(string id,string name);
+    record Config(string address,bool enabled,Device[] devices);
+    record Seen(string player,string address,long tick);
+    record Offer(string invitation,long tick);
+    readonly object gate=new();
+    readonly string file=Path.Combine(Program.State,"devices-v1.json");
+    readonly string key=Path.Combine(Program.State,"devices-v1.pfx");
+    Config state=new("",false,[]);
+    bool damaged;
+    WebApplication? app;
+    X509Certificate2? identity;
+    string? ticket;
+    Device? pending;
+    long deadline;
+    int attempts;
+    readonly Dictionary<string,Seen> online=new();
+    Offer? offer;
+    string? session;
+
+    static bool Private(IPAddress a) => a.GetAddressBytes() is
+        [10,_,_,_] or [192,168,_,_] or [172,>=16 and <=31,_,_];
+
+    static IEnumerable<UnicastIPAddressInformation> Interfaces() =>
+        NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up)
+            .SelectMany(n=>n.GetIPProperties().UnicastAddresses)
+            .Where(i=>Private(i.Address)&&i.PrefixLength>=8&&i.PrefixLength<=32);
+
+    static bool ValidHost(string address) => address=="127.0.0.1" ||
+        Interfaces().Any(i=>i.Address.ToString()==address);
+
+    static bool LocalPeer(string host,IPAddress remote) =>
+        host=="127.0.0.1" ? remote.Equals(IPAddress.Loopback) :
+        Private(remote)&&Interfaces().Any(i=>i.Address.ToString()==host &&
+            (i.Address.Equals(remote)||new System.Net.IPNetwork(
+                new IPAddress(i.Address.GetAddressBytes().Zip(i.IPv4Mask.GetAddressBytes(),(x,y)=>(byte)(x&y)).ToArray()),
+                i.PrefixLength).Contains(remote)));
+
+    // Data already has a protected ACL for the service, SYSTEM and administrators.
+    static void Save(string path,byte[] bytes)
+    {
+        string temp=path+".tmp";
+        using(var f=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
+        {
+            f.Write(bytes);
+            f.Flush(true);
+        }
+        File.Move(temp,path,true);
+    }
+
+    void Commit(Config next)
+    {
+        Save(file,JsonSerializer.SerializeToUtf8Bytes(next));
+        state=next;
+    }
+
+    public async Task Start()
+    {
+        try
+        {
+            if(!File.Exists(file))return;
+            state=JsonSerializer.Deserialize<Config>(File.ReadAllBytes(file))??throw new InvalidDataException();
+            if(state.address==null||state.devices is not {Length: <=2}||
+                state.devices.Any(d=>!Hex(d.id)||!Label(d.name))||
+                state.devices.Select(d=>d.id).Distinct().Count()!=state.devices.Length)
+                throw new InvalidDataException();
+        }
+        catch(Exception)
+        {
+            damaged=true;
+            state=new("",false,[]);
+            log("Device configuration unavailable. Network disabled.");
+            return;
+        }
+        if(state.enabled)await Listen();
+    }
+
+    X509Certificate2 Certificate()
+    {
+        if(!File.Exists(key))
+        {
+            if(state.devices.Length!=0)throw new InvalidDataException();
+            using var rsa=RSA.Create(2048);
+            var request=new CertificateRequest("CN=Reborn Server",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection {new("1.3.6.1.5.5.7.3.1")},false));
+            var san=new SubjectAlternativeNameBuilder();
+            san.AddDnsName("reborn-server.invalid");
+            request.CertificateExtensions.Add(san.Build());
+            var now=DateTimeOffset.UtcNow;
+            using var cert=request.CreateSelfSigned(now.AddMinutes(-5),now.AddYears(3));
+            Save(key,cert.Export(X509ContentType.Pfx));
+        }
+        var result=X509CertificateLoader.LoadPkcs12FromFile(key,null);
+        if(result.HasPrivateKey && result.NotAfter>DateTime.Now)return result;
+        result.Dispose();
+        throw new InvalidDataException();
+    }
+
+    async Task Listen()
+    {
+        try
+        {
+            if(!ValidHost(state.address))throw new IOException();
+            identity=Certificate();
+            var builder=WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.ConfigureKestrel(k=>{
+                k.AddServerHeader=false;
+                k.Limits.MaxConcurrentConnections=12;
+                k.Limits.MaxRequestBodySize=1024;
+                k.Limits.MaxRequestHeadersTotalSize=4096;
+                k.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(5);
+                k.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(5);
+                k.Listen(IPAddress.Parse(state.address),Port,listen=>{
+                    listen.Protocols=HttpProtocols.Http1;
+                    listen.UseHttps(https=>{
+                        https.ServerCertificate=identity;
+                        https.SslProtocols=SslProtocols.Tls12|SslProtocols.Tls13;
+                        https.HandshakeTimeout=TimeSpan.FromSeconds(5);
+                    });
+                });
+            });
+            app=builder.Build();
+            app.Run(Handle);
+            await app.StartAsync();
+            log("Device listener ready");
+        }
+        catch(Exception e)
+        {
+            log("Device listener unavailable "+e.GetType().Name);
+            await Stop();
+        }
+    }
+
+    public async Task Stop()
+    {
+        var previous=app;
+        lock(gate)
+        {
+            app=null;
+            Cancel();
+            online.Clear();
+            session=null;
+            offer=null;
+        }
+        if(previous!=null)
+        {
+            using var limit=new CancellationTokenSource(4_000);
+            try{await previous.StopAsync(limit.Token);}
+            catch(OperationCanceledException){}
+            await previous.DisposeAsync();
+        }
+        identity?.Dispose();
+        identity=null;
+    }
+
+    void Cancel(){pending=null;ticket=null;deadline=0;}
+    void Expire()
+    {
+        long now=Environment.TickCount64;
+        if(now>=deadline)Cancel();
+        foreach(var id in online.Keys.ToArray())
+            if(now-online[id].tick>=20_000)online.Remove(id);
+        if(online.Count<2){offer=null;session=null;}
+        if(offer!=null&&now-offer.tick>=150_000)offer=null;
+    }
+
+    public async Task<string> Local(JsonElement args)
+    {
+        try
+        {
+            var op=args.GetProperty("op").GetString();
+            string value=args.GetProperty("value").GetString()??"";
+            if(damaged&&op!="status")throw new InvalidDataException();
+            if(op=="enable")
+            {
+                if(app!=null||!ValidHost(value))throw new InvalidOperationException();
+                Commit(state with {enabled=true,address=value});
+                await Listen();
+            }
+            else if(op=="disable")
+            {
+                lock(gate)Commit(state with {enabled=false});
+                await Stop();
+                log("Device listener disabled");
+            }
+            lock(gate)
+            {
+                Expire();
+                switch(op)
+                {
+                    case "enable" or "disable" or "status": break;
+                    case "invite" when app!=null&&state.devices.Length<2:
+                        Cancel();
+                        ticket=Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+                        attempts=5;
+                        deadline=Environment.TickCount64+180_000;
+                        log("Device enrollment opened");break;
+                    case "cancel":
+                        Cancel();log("Device enrollment cancelled");break;
+                    case "approve" when pending!=null&&pending.id==value:
+                        Commit(state with {devices=[..state.devices,pending]});
+                        Cancel();log("Device approved "+value[..12]);break;
+                    case "revoke" when state.devices.Any(d=>d.id==value):
+                        Commit(state with {devices=state.devices.Where(d=>d.id!=value).ToArray()});
+                        online.Clear();session=null;offer=null;Cancel();
+                        log("Device revoked "+value[..12]);break;
+                    default:throw new InvalidOperationException();
+                }
+                string? card=ticket==null?null:$"RS1 {state.address} {identity!.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()} {ticket}";
+                return JsonSerializer.Serialize(new {ok=true,result=new {
+                    state.address,state.enabled,active=app!=null,damaged,port=Port,
+                    addresses=Interfaces().Select(i=>i.Address.ToString()).Distinct().ToArray(),
+                    devices=state.devices.Select(d=>new {d.id,d.name,online=online.ContainsKey(d.id)}).ToArray(),
+                    card,pending,seconds=Math.Max(0,(deadline-Environment.TickCount64+999)/1000)
+                }});
+            }
+        }
+        catch(Exception e)
+        {
+            log("Device command refused "+e.GetType().Name);
+            return """{"ok":false,"error":"Запрос недоступен. Обновите список и проверьте журнал."}""";
+        }
+    }
+
+    static bool Hex(string? s)=>s is {Length:64} && s.All(char.IsAsciiHexDigitLower);
+    static bool Label(string? s)=>s!=null&&Regex.IsMatch(s,@"\A[\p{L}0-9][\p{L}0-9 ._-]{0,39}\z");
+    static string Field(JsonElement body,string key)=>body.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()!:"";
+
+    async Task Handle(HttpContext ctx)
+    {
+        var req=ctx.Request;
+        var res=ctx.Response;
+        res.StatusCode=403;
+        res.Headers.CacheControl="no-store";
+        res.Headers.Connection="close";
+        if(req.Method!="POST"||req.QueryString.HasValue||req.Headers.ContainsKey("Origin")||
+           req.ContentLength is not (>0 and <=1024)||req.ContentType!="application/json"||
+           ctx.Connection.RemoteIpAddress is not {} peer||!LocalPeer(state.address,peer))return;
+        var auth=req.Headers.Authorization.ToString();
+        if(!auth.StartsWith("Bearer ",StringComparison.Ordinal)||!Hex(auth[7..]))return;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+        timeout.CancelAfter(5000);
+        try
+        {
+            using var doc=await JsonDocument.ParseAsync(req.Body,new JsonDocumentOptions{MaxDepth=3},timeout.Token);
+            if(doc.RootElement.ValueKind!=JsonValueKind.Object)return;
+            object? result;
+            lock(gate)
+            {
+                if(app==null||!state.enabled)return;
+                Expire();
+                result=Dispatch(req.Path.Value,auth[7..],peer.ToString(),doc.RootElement);
+            }
+            if(result==null)return;
+            res.StatusCode=200;
+            await res.WriteAsJsonAsync(result,timeout.Token);
+        }
+        catch(JsonException){}
+        catch(OperationCanceledException){ctx.Abort();}
+    }
+
+    object? Dispatch(string? path,string token,string remote,JsonElement body)
+    {
+        var id=Convert.ToHexStringLower(SHA256.HashData(Convert.FromHexString(token)));
+        if(path=="/v1/enroll")
+        {
+            if(ticket==null)return null;
+            var name=Field(body,"name");
+            if(!Label(name)||state.devices.Any(d=>d.id==id)||!Hex(Field(body,"ticket"))||
+               !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(ticket),Convert.FromHexString(Field(body,"ticket"))))
+            {
+                if(--attempts==0){Cancel();log("Device enrollment attempts exhausted");}
+                return null;
+            }
+            ticket=null;
+            pending=new Device(id,name);
+            log("Device pending "+id[..12]);
+            return new {status="pending",id};
+        }
+        if(!state.devices.Any(d=>d.id==id))return null;
+        if(path=="/v1/leave")
+        {
+            online.Remove(id);Expire();
+            return new {status="offline"};
+        }
+        if(path!="/v1/presence")return null;
+        var player=Field(body,"player");
+        if(!Regex.IsMatch(player,@"\A[1-9][0-9]{0,18}\z")||!long.TryParse(player,out _))return null;
+        var other=online.FirstOrDefault(x=>x.Key!=id).Value;
+        if(other?.player==player)return null;
+        if(online.TryGetValue(id,out var old)&&(old.player!=player||old.address!=remote))
+        {
+            session=null;offer=null;
+        }
+        online[id]=new Seen(player,remote,Environment.TickCount64);
+        if(other==null)return new {status="waiting"};
+        session??=Guid.NewGuid().ToString("D");
+        bool host=state.devices[0].id==id;
+        if(body.TryGetProperty("invitation",out _))
+        {
+            string invitation=Field(body,"invitation");
+            if(!host||Field(body,"session")!=session)return null;
+            if(invitation=="")offer=null;
+            else if(Regex.IsMatch(invitation,@"\AR1-[0-9a-f]{64}-[0-9a-f]{32}\z"))
+                offer=new Offer(invitation,Environment.TickCount64);
+            else return null;
+        }
+        return new {status="paired",session,role=host?"host":"join",peer=other.player,
+            address=host?remote:other.address,invitation=host?null:offer?.invitation};
+    }
+}
