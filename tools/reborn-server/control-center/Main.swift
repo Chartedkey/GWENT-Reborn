@@ -11,9 +11,11 @@ import SwiftUI
                 .frame(minWidth: 970, minHeight: 680)
                 .preferredColorScheme(.dark)
                 .task {
-                    let args = Array(CommandLine.arguments.dropFirst())
-                    if ProcessInfo.processInfo.environment["CI"] == "true", args.first == "--ci" {
-                        await verify(Array(args.dropFirst()))
+                    let env = ProcessInfo.processInfo.environment
+                    if env["CI"] == "true", let command = env["REBORN_CC_TEST_COMMAND"] {
+                        let args = try? JSONDecoder().decode([String].self, from: Data(command.utf8))
+                        guard let args else { _exit(EXIT_FAILURE) }
+                        await verify(args)
                     } else {
                         while !Task.isCancelled {
                             await model.refresh()

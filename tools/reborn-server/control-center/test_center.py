@@ -24,10 +24,12 @@ from store import DATABASE
 
 
 def ui(root, *args, succeeds=True):
-    env = {**os.environ, "REBORN_CC_TEST_ROOT": str(root)}
+    # AppKit treats positional paths as open-document requests at launch.
+    env = {**os.environ, "REBORN_CC_TEST_ROOT": str(root),
+           "REBORN_CC_TEST_COMMAND": json.dumps(list(map(str, args)))}
     print("GUI:", args[0], flush=True)
     try:
-        result = subprocess.run([EXE, "--ci", *map(str, args)], env=env,
+        result = subprocess.run([EXE], env=env,
                                 timeout=145 if args[0] in ("backup", "restore") else 35,
                                 capture_output=True, text=True)
     except subprocess.TimeoutExpired as error:
