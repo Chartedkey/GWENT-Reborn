@@ -10,10 +10,9 @@ internal static class Program
 {
     internal const string Name = "RebornServerW1";
     internal const string Pipe = Name + ".control.v1";
-    internal static readonly string State = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Name);
-    static readonly string Home = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Reborn Server W1");
+    internal static readonly Installation Layout = Installation.FromHome(AppContext.BaseDirectory);
+    internal static readonly string State = Layout.Data;
+    static readonly string Home = Layout.Home;
     static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
     static readonly UTF8Encoding Utf8 = new(false);
     internal static readonly SecurityIdentifier Admins = new("S-1-5-32-544");
@@ -52,10 +51,10 @@ internal static class Program
                 throw new IOException("Reparse points are not supported");
     }
 
-    static void PrivateState()
+    static void PrivateState(string path)
     {
-        CheckLocal(State);
-        var directory = new DirectoryInfo(State);
+        CheckLocal(path);
+        var directory = new DirectoryInfo(path);
         var acl = new DirectorySecurity();
         acl.SetAccessRuleProtection(true, false);
         acl.SetOwner(Admins);
@@ -80,6 +79,11 @@ internal static class Program
     static void Install()
     {
         CheckLocal(Home);
+        if (Layout.Single)
+        {
+            Layout.VerifyRoot();
+            Layout.VerifyFolder(Home);
+        }
         var exe = Path.Combine(Home, "RebornServer.exe");
         var source = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         if (!File.Exists(Path.Combine(source, "python", "python.exe")) ||
@@ -104,7 +108,10 @@ internal static class Program
            "obj=", @"NT SERVICE\" + Name, "DisplayName=", "Reborn Server (W1)");
         try
         {
-            PrivateState();
+            PrivateState(State);
+            if (Layout.Single)
+                foreach (var directory in new[] { Layout.Logs, Layout.Backups, Layout.Restored })
+                    PrivateState(directory);
             Sc("failure", Name, "reset=", "86400", "actions=", "restart/5000/restart/15000/none/0");
             Sc("config", Name, "start=", "auto");
         }
@@ -166,7 +173,7 @@ internal static class Program
             {
                 foreach (var file in new[] { "host.log", "core.log" })
                 {
-                    var path = Path.Combine(State, file);
+                    var path = Path.Combine(Layout.Logs, file);
                     if (!File.Exists(path)) continue;
                     using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
                         FileShare.ReadWrite | FileShare.Delete);

@@ -57,7 +57,7 @@ internal record Entry(DateTime At, string Text, string Original)
 internal static class Server
 {
     public static readonly string Home = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"RebornServerW1");
+    public static readonly Installation Layout = Installation.FromHome(Home);
     public static async Task<string> Run(params string[] args)
     {
         var start = new ProcessStartInfo(Path.Combine(Home,"RebornServer.exe"))

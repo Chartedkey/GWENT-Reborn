@@ -219,8 +219,9 @@ public partial class MainWindow : Window
     }
     void Folder(object sender,RoutedEventArgs e)
     {
-        var path=sender==Backup||sender==Copies?Path.Combine(Server.Data,"snapshots"):
-            sender==Database||sender==Files?Server.Data:Server.Home;
+        var layout=Server.Layout;
+        var path=sender==Backup||sender==Copies?layout.Backups:
+            sender==Database||sender==Files?layout.Data:sender==LogsFolder?layout.Logs:layout.Root;
         try
         {
             if(!Directory.Exists(path))throw new IOException("Папка пока не создана.");

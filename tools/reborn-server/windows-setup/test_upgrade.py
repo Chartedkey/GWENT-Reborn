@@ -43,7 +43,7 @@ try:
     assert (data/'snapshots'/snap['name']/'manifest.json').is_file()
     assert link.is_file()
     assert json.loads(run(cli,'health'))['status']=='ok'
-    print('PASS original W1 -> W2.1, ID, health, backup and shortcut')
+    print('PASS original W1 -> W2.1.1, ID, health, backup and shortcut')
 finally:
     if cli.exists():
         run(cli,'uninstall')

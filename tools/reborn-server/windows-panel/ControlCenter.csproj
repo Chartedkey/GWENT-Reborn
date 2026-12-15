@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>admin.manifest</ApplicationManifest>
@@ -12,5 +12,5 @@
     <DebugType>none</DebugType>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
-  <ItemGroup><Resource Include="Art/*.png"/></ItemGroup>
+  <ItemGroup><Compile Include="../windows/Installation.cs" Link="Installation.cs"/><Resource Include="Art/*.png"/></ItemGroup>
 </Project>

@@ -27,7 +27,7 @@ internal sealed class ServerService : ServiceBase
         {
             try
             {
-                var path = Path.Combine(Program.State, "host.log");
+                var path = Path.Combine(Program.Layout.Logs, "host.log");
                 if (File.Exists(path) && new FileInfo(path).Length > 1048576)
                     File.Move(path, path + ".1", true);
                 File.AppendAllText(path, $"{DateTime.UtcNow:O} {message}\n");
@@ -49,6 +49,7 @@ internal sealed class ServerService : ServiceBase
                 ArgumentList = { "-I", "-B", "-u", "-X", "utf8",
                     Path.Combine(home, "tools", "reborn-server", "windows", "core.py"), Program.State }
             };
+            if (Program.Layout.Single) start.ArgumentList.Add("--single-root");
             child.StartInfo = start;
             child.Start();
             child.ErrorDataReceived += (_, e) => { if (e.Data != null) Log(e.Data); };

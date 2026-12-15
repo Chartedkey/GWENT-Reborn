@@ -114,9 +114,13 @@ def prune(parent):
 
 
 class Core:
-    def __init__(self, config):
+    def __init__(self, config, single_root=False):
         self.config = config
         self.cycle = BackupCycle(config)
+        self.restored = config.state / "Restored"
+        if single_root:
+            self.cycle.local = local_root(config.state.parent / "Backups")
+            self.restored = local_root(config.state.parent / "Restored")
         self.backup_lock = threading.Lock()
         self.last_verified = None
 
@@ -138,7 +142,7 @@ class Core:
             name = args.get("name", "")
             if not isinstance(name, str) or not BUNDLE.fullmatch(name):
                 raise ValueError("Invalid snapshot name")
-            target = ordinary(self.config.state / "Restored" / name / DATABASE)
+            target = ordinary(self.restored / name / DATABASE)
             target.parent.mkdir(parents=True, exist_ok=False)
             try:
                 restore(ordinary(parent / name), target)
@@ -186,10 +190,10 @@ def respond(value):
     print(json.dumps(value, separators=(",", ":")), flush=True)
 
 
-def run(config):
+def run(config, single_root=False):
     with exclusive(config.state):
         prepare(config)
-        core = Core(config)
+        core = Core(config, single_root)
         with HealthServer(("127.0.0.1", config.port), HealthHandler) as http:
             http.config = config
             stop = threading.Event()
@@ -222,12 +226,14 @@ def run(config):
 
 if __name__ == "__main__":
     state = local_root(Path(sys.argv[1]))
-    handler = RotatingFileHandler(ordinary(state / "core.log"), maxBytes=1048576,
+    single_root = sys.argv[2:] == ["--single-root"]
+    logs = local_root(state.parent / "Logs") if single_root else state
+    handler = RotatingFileHandler(ordinary(logs / "core.log"), maxBytes=1048576,
                                   backupCount=3, encoding="utf-8")
     logging.basicConfig(handlers=[handler], level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     try:
-        run(Config(state))
+        run(Config(state), single_root)
     except Exception:
         logging.exception("Core failed")
         raise

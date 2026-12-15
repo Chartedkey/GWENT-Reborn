@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -15,17 +17,123 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly:AssemblyFileVersion("0.2.1.0")]
+[assembly:AssemblyFileVersion("0.2.2.0")]
 [assembly:AssemblyProduct("Reborn Server")]
 class Setup
 {
     const string Name="RebornServerW1";
-    static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Reborn Server W1");
-    static readonly string Exe=Path.Combine(Home,"RebornServer.exe");
-    static readonly string Panel=Path.Combine(Home,"ControlCenter","ControlCenter.exe");
-    static readonly string Old=Home+".previous";
-    static readonly string Journal=Home+".pending";
-    static readonly string VersionFile=Path.Combine(Home,"server-version.txt");
+    static Installation Layout;
+    static string Home { get { return Layout.Home; } }
+    static string Exe { get { return Path.Combine(Home,"RebornServer.exe"); } }
+    static string Panel { get { return Path.Combine(Home,"ControlCenter","ControlCenter.exe"); } }
+    static string Prefix { get { return Layout.Single ? Path.Combine(Layout.Updates,"App") : Home; } }
+    static string Old { get { return Prefix+".previous"; } }
+    static string Journal { get { return Prefix+".pending"; } }
+    static string VersionFile { get { return Path.Combine(Home,"server-version.txt"); } }
+
+    static void SecureDirectory(string path)
+    {
+        var admins = new SecurityIdentifier("S-1-5-32-544");
+        var security = new DirectorySecurity();
+        security.SetOwner(admins);
+        security.SetAccessRuleProtection(true,false);
+        foreach (var sid in new[]{admins,new SecurityIdentifier("S-1-5-18"),new SecurityIdentifier("S-1-5-11")})
+            security.AddAccessRule(new FileSystemAccessRule(sid,
+                sid.IsWellKnown(WellKnownSidType.AuthenticatedUserSid) ? FileSystemRights.ReadAndExecute : FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+        Directory.CreateDirectory(path,security);
+        Layout.VerifyFolder(path);
+    }
+
+    static void PrepareRoot()
+    {
+        if(!Layout.Single)return;
+        Layout.CheckVolume();
+        if(!Directory.Exists(Layout.Root))
+        {
+            if(Registered())throw new IOException("Не найден каталог зарегистрированной службы.");
+            SecureDirectory(Layout.Root);
+            File.WriteAllText(Path.Combine(Layout.Root,Installation.Marker),Name);
+        }
+        Layout.VerifyRoot();
+        SecureDirectory(Layout.Updates);
+        if(Directory.Exists(Home))Layout.VerifyFolder(Home);
+    }
+
+    static Installation Existing()
+    {
+        var legacy=Installation.Legacy();
+        using(var key=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\"+Name))
+        {
+            if(key!=null)
+            {
+                var path=key.GetValue("ImagePath") as string;
+                if(path!=null&&path.Length>4&&path[0]=='"')
+                {
+                    var candidate=Installation.FromHome(Path.GetDirectoryName(path.Split('"')[1]));
+                    if(String.Equals(path,"\""+Path.Combine(candidate.Home,"RebornServer.exe")+"\" service",
+                         StringComparison.OrdinalIgnoreCase))return candidate;
+                }
+                throw new IOException("Не удалось проверить путь установленной службы.");
+            }
+        }
+        if(Directory.Exists(legacy.Home)||File.Exists(legacy.Home+".pending"))return legacy;
+        if(Directory.Exists(legacy.Data))
+            throw new IOException("Найдены данные прежней установки W1 без программы. Автоматический перенос отключён.");
+        return null;
+    }
+
+    static Installation ChooseDrive()
+    {
+        var drives=new List<DriveInfo>();
+        using(var form=new Form {Text="Установка Reborn Server",ClientSize=new Size(540,290),
+            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,
+            StartPosition=FormStartPosition.CenterScreen,Font=new Font("Segoe UI",10),
+            BackColor=Color.FromArgb(12,18,18),ForeColor=Color.Wheat})
+        {
+            var title=new Label{Text="Выберите диск для Reborn Server",AutoSize=true,Left=22,Top=18,Font=new Font("Georgia",16)};
+            var list=new ComboBox{Left=25,Top=66,Width=485,DropDownStyle=ComboBoxStyle.DropDownList};
+            var path=new Label{Left=25,Top=110,Width=490,Height=32,Font=new Font("Segoe UI",11,FontStyle.Bold)};
+            var note=new Label{Left=25,Top=148,Width=490,Height=70,Text="Программа, база данных, журналы, резервные копии и обновления будут храниться в этой папке. Служба запускается вместе с Windows."};
+            var ok=new Button{Text="Установить",Left=240,Top=227,Width=145,Height=40,DialogResult=DialogResult.OK,BackColor=Color.FromArgb(87,60,26)};
+            var cancel=new Button{Text="Отмена",Left=395,Top=227,Width=115,Height=40,DialogResult=DialogResult.Cancel};
+            form.Controls.AddRange(new Control[]{title,list,path,note,ok,cancel});
+            form.AcceptButton=ok;
+            form.CancelButton=cancel;
+            foreach(var disk in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if(disk.DriveType!=DriveType.Fixed||!disk.IsReady||disk.DriveFormat!="NTFS")continue;
+                    var free=disk.AvailableFreeSpace;
+                    list.Items.Add(String.Format("{0}     Свободно {1:N1} ГБ     ·     NTFS",disk.Name,free/1073741824.0));
+                    drives.Add(disk);
+                }
+                catch(IOException){}
+                catch(UnauthorizedAccessException){}
+            }
+            if(drives.Count==0)throw new IOException("Нет доступных локальных дисков NTFS.");
+            list.SelectedIndexChanged+=delegate { path.Text=Installation.OnDrive(drives[list.SelectedIndex].Name).Root; };
+            list.SelectedIndex=0;
+            if(CI)
+            {
+                string target=Environment.GetEnvironmentVariable("REBORN_CI_VOLUME");
+                int index=drives.FindIndex(d=>String.Equals(d.Name,target,StringComparison.OrdinalIgnoreCase));
+                if(index<0)throw new IOException("CI volume unavailable");
+                form.Shown+=delegate {
+                    list.SelectedIndex=index;
+                    if(Environment.GetEnvironmentVariable("REBORN_CI_CANCEL")=="1")cancel.PerformClick();
+                    else ok.PerformClick();
+                };
+            }
+            if(form.ShowDialog()!=DialogResult.OK)return null;
+            var chosen=drives[list.SelectedIndex];
+            if(chosen.AvailableFreeSpace<1073741824L)throw new IOException("Для установки нужен 1 ГБ свободного места.");
+            var result=Installation.OnDrive(chosen.Name);
+            if(!String.Equals(result.Root,path.Text,StringComparison.OrdinalIgnoreCase))throw new IOException("Путь изменился.");
+            return result;
+        }
+    }
     static bool CI;
     static Action<string> Report;
     static void Check(string path)
@@ -79,7 +187,7 @@ class Setup
     }
     static void Shortcut()
     {
-        var link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),"Reborn Server.lnk");
+        var link=Path.Combine(Layout.Single?Layout.Root:Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),"Reborn Server.lnk");
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
         dynamic target=shell.CreateShortcut(link);
         target.TargetPath=Panel;
@@ -103,7 +211,7 @@ class Setup
         }
         if(Directory.Exists(Old)||state=="new")
         {
-            if(Directory.Exists(Home))Move(Home,Home+".failed-"+Guid.NewGuid().ToString("N"));
+            if(Directory.Exists(Home))Move(Home,Prefix+".failed-"+Guid.NewGuid().ToString("N"));
             if(state!="new")Move(Old,Home);
         }
         if(state=="running"){Run("start");Run("health");}
@@ -140,10 +248,11 @@ class Setup
         if(File.Exists(inventory)&&File.ReadAllText(inventory)==Manifest(path))
             Directory.Delete(path,true);
         else
-            Move(path,Home+".retired-"+Guid.NewGuid().ToString("N"));
+            Move(path,Prefix+".retired-"+Guid.NewGuid().ToString("N"));
     }
     static void Install(bool update)
     {
+        PrepareRoot();
         Check(Home); Check(Old);
         Recover();
         bool existing=Directory.Exists(Home);
@@ -157,10 +266,11 @@ class Setup
             Version after=Version.Parse(FileVersionInfo.GetVersionInfo(Application.ExecutablePath).FileVersion);
             if(before>after||update&&before>=after)throw new IOException("Уже установлена эта или более новая версия.");
         }
-        string stage=Home+".stage-"+Guid.NewGuid().ToString("N");
+        string stage=Prefix+".stage-"+Guid.NewGuid().ToString("N");
         try
         {
             Report("Распаковываем программу и встроенные компоненты…");
+            if(Layout.Single)SecureDirectory(stage);
             using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("package.zip"))
             using(var archive=new ZipArchive(stream,ZipArchiveMode.Read))
                 archive.ExtractToDirectory(stage);
@@ -224,13 +334,23 @@ class Setup
                 {
                     Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
                     Console.SetError(new StreamWriter(Console.OpenStandardError(),new UTF8Encoding(false)){AutoFlush=true});
+                }
+                Layout=Existing();
+                if(Layout==null)
+                {
+                    if(update)throw new IOException("Не найдена служба для обновления.");
+                    Layout=ChooseDrive();
+                    if(Layout==null)return 0;
+                }
+                else if(!CI&&!update&&MessageBox.Show("Обновить Reborn Server в текущей папке?\n\n"+Layout.Root+
+                    "\n\nРаботающая служба будет перезапущена. Папка данных останется прежней.",
+                    "Reborn Server",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
+                if(CI)
+                {
                     Report=Console.WriteLine;
                     Install(false);
                     return 0;
                 }
-                if(!update&&MessageBox.Show("Установить Reborn Server и панель управления?\n\n"+Home+
-                    "\n\nПри обновлении работающая служба будет перезапущена. Данные останутся в ProgramData.",
-                    "Reborn Server",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
                 Exception failure=null;
                 using(var form=new Form{Text="Reborn Server",ClientSize=new Size(530,136),ControlBox=false,
                     BackColor=Color.FromArgb(12,18,18),ForeColor=Color.Wheat,StartPosition=FormStartPosition.CenterScreen})

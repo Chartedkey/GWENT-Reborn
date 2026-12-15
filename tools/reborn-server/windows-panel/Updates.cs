@@ -88,7 +88,13 @@ internal static class Updates
             }
             response.EnsureSuccessStatusCode();
             // Stage away from user-writable temp and outside the tree being replaced.
-            string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Reborn Server Updates");
+            var layout=Server.Layout;
+            string directory=layout.Updates;
+            if(layout.Single)
+            {
+                layout.VerifyRoot();
+                layout.VerifyFolder(directory);
+            }
             if(Directory.CreateDirectory(directory).Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException("Недопустимый каталог");
             string path=Path.Combine(directory,Guid.NewGuid().ToString("N")+".exe");
             try

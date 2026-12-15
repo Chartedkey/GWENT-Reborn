@@ -140,7 +140,7 @@
       </DockPanel></Border>
      </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></Border>
      <WrapPanel Margin="0,12,0,0">
-      <Button FontSize="16" Content="Папка программы" Click="Folder"/><Button FontSize="16" Content="База и журналы" Click="Folder" x:Name="Files"/><Button FontSize="16" Content="Резервные копии" Click="Folder" x:Name="Copies"/>
+      <Button FontSize="16" Content="Папка сервера" Click="Folder"/><Button FontSize="16" Content="База данных" Click="Folder" x:Name="Files"/><Button FontSize="16" Content="Журналы" Click="Folder" x:Name="LogsFolder"/><Button FontSize="16" Content="Резервные копии" Click="Folder" x:Name="Copies"/>
      </WrapPanel>
     </StackPanel>
     <StackPanel x:Name="People" Visibility="Collapsed">

@@ -8,8 +8,18 @@ from uuid import uuid4
 assert os.name == 'nt' and os.environ.get('GITHUB_ACTIONS') == 'true'
 temp = Path(os.environ['RUNNER_TEMP'])
 setup = Path('candidate/RebornServerSetup.exe').resolve()
-home = Path(os.environ['ProgramFiles']) / 'Reborn Server W1'
-state = Path(os.environ['ProgramData']) / 'RebornServerW1'
+volume = temp.anchor
+assert volume.lower() != Path(os.environ['SystemRoot']).anchor.lower()
+os.environ['REBORN_CI_VOLUME'] = volume
+root = Path(volume) / 'Reborn Server'
+home = root / 'App'
+state = root / 'Data'
+link = root / 'Reborn Server.lnk'
+legacy = [Path(os.environ['ProgramFiles']) / 'Reborn Server W1',
+          Path(os.environ['ProgramFiles']) / 'Reborn Server Updates',
+          Path(os.environ['ProgramData']) / 'RebornServerW1',
+          Path(os.environ['ProgramData']) / 'Microsoft/Windows/Start Menu/Programs/Reborn Server.lnk']
+assert not root.exists() and not any(p.exists() for p in legacy)
 proof = temp / 'panel-proof'
 proof.mkdir(exist_ok=True)
 (proof / 'synthetic-only').touch()
@@ -32,9 +42,25 @@ def result(*args):
 
 
 try:
+    os.environ['REBORN_CI_CANCEL'] = '1'
+    run(setup, '--ci')
+    assert not root.exists()
+    del os.environ['REBORN_CI_CANCEL']
+    root.mkdir()
+    sentinel = root / 'unrelated.txt'
+    sentinel.write_text('protected')
+    run(setup, '--ci', fail=True)
+    assert sentinel.read_text() == 'protected' and list(root.iterdir()) == [sentinel]
+    sentinel.unlink()
+    root.rmdir()
+    print('PASS cancelled picker and refusal to overwrite foreign folder', flush=True)
     run(setup, '--ci')
     assert result('overview')['profiles'] == 0
-    assert (Path(os.environ['ProgramData']) / 'Microsoft/Windows/Start Menu/Programs/Reborn Server.lnk').exists()
+    assert link.is_file()
+    assert (state/'reborn-server.sqlite3').is_file()
+    assert (root/'Logs/host.log').exists() and (root/'Logs/core.log').exists()
+    assert not any(p.exists() for p in legacy)
+    print('PASS single root',root,flush=True)
     print('PASS clean install, first start, empty database and shortcut', flush=True)
     a,b = [result('profile-create',uuid4(),2**63-1,name) for name in ('Тест Windows','Test Mac')]
     match = temp / 'test-result.json'
@@ -46,20 +72,35 @@ try:
     before = result('profile-list')
     assert len(before)==2
     saved = result('backup')
+    restored = Path(result('restore',saved['name'])['database'])
+    assert restored.is_relative_to(root / 'Restored') and restored.is_file()
     run(home/'ControlCenter/ControlCenter.exe','--smoke')
     assert json.loads(run(cli,'health'))['status']=='ok'
     assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','profiles','history'))
     print('PASS WPF smoke, screenshots, service after panel exit', flush=True)
+    os.environ['REBORN_CI_VOLUME'] = 'ignored-after-registration'
+    link.unlink()
+    link.mkdir()
+    run(setup,'--ci',fail=True)
+    assert json.loads(run(cli,'health'))['status']=='ok'
+    assert result('profile-list')==before
+    assert list((root/'Updates').glob('App.failed-*'))
+    link.rmdir()
+    print('PASS forced rollback in selected folder',flush=True)
     run(setup,'--ci')
+    assert link.is_file() and (root/'Updates/App.previous/RebornServer.exe').is_file()
     assert result('profile-list')==before
     assert result('history',a['id'])[0]['status']=='agreed'
-    assert (state/'snapshots'/saved['name']/'manifest.json').is_file()
+    assert (root/'Backups'/saved['name']/'manifest.json').is_file()
     print('PASS replacement, history, IDs, backup preserved', flush=True)
     run(cli,'stop')
     run(setup,'--ci')
     assert json.loads(run(cli,'status'))['status']=='Stopped'
     run(cli,'start')
     assert result('profile-list')==before
+    assert not any(p.exists() for p in legacy)
+    assert restored.is_file()
+    assert not (root/'Updates/App.pending').exists()
     print('PASS stopped service stays stopped', flush=True)
 finally:
     if cli.exists():

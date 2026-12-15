@@ -1,7 +1,7 @@
-name: Reborn Server W2.1 Windows Control Center
+name: Reborn Server W2.1.1 Windows single folder
 on:
   push:
-    branches: [exp/m4-windows-control-w21]
+    branches: [exp/m4-windows-single-root-w211]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
         run: ./tools/reborn-server/windows-setup/build.ps1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: Reborn-Server-0.2.1-Windows-x64
+          name: Reborn-Server-0.2.2-Windows-x64
           path: candidate/*
           if-no-files-found: error
           compression-level: 0
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: Reborn-Server-0.2.1-Windows-x64
+          name: Reborn-Server-0.2.2-Windows-x64
           path: candidate
       - name: Install, exercise WPF and verify data after replacement
         run: python -X utf8 -B tools/reborn-server/windows-setup/test_setup.py
@@ -83,7 +83,7 @@ jobs:
           global-json-file: windows/global.json
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: Reborn-Server-0.2.1-Windows-x64
+          name: Reborn-Server-0.2.2-Windows-x64
           path: candidate
       - name: Build the unmodified W1 baseline
         working-directory: original
