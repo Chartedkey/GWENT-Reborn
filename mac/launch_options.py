@@ -46,6 +46,58 @@ def overrides(speed, pace, display, width, height, work_areas="", desktop_width=
     return env
 
 
+@contextlib.contextmanager
+def loader_path(client, enabled):
+    # MelonLoader 0.5.7 probes <exe>_Data with GetModuleFileNameA. Keep the
+    # Windows path short and ASCII even under a Unicode macOS home directory.
+    if not enabled:
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix="reborn-", dir="/tmp") as folder:
+        alias = Path(folder) / "Client"
+        alias.symlink_to(client.resolve(strict=True), target_is_directory=True)
+        yield str(alias / "Gwent.exe")
+
+
+def loader_report(client, logs, started, lan):
+    # Never attach raw Wine output or paths. Distinguish the native proxy,
+    # Bootstrap and Mono from the builtin system version.dll.
+    events = []
+    game = logs / "game.log"
+    if game.is_file() and not game.is_symlink():
+        with game.open("rb") as stream:
+            for row in stream.read(512 * 1024).lower().splitlines():
+                if b":loaddll:" not in row or not row.endswith(b": native"):
+                    continue
+                for name, event in ((b"version", "wine_version_native"), (b"bootstrap", "wine_bootstrap_native"),
+                                    (b"mono", "wine_mono_native")):
+                    if b"\\" + name + b'.dll" at ' in row and event not in events:
+                        events.append(event)
+    if "wine_mono_native" in events and "wine_bootstrap_native" not in events:
+        events.append("wine_no_bootstrap")
+    latest = client / "MelonLoader/Latest.log"
+    text = ""
+    if latest.is_file() and not latest.is_symlink() and latest.resolve().is_relative_to(client.resolve()) and latest.stat().st_mtime >= started:
+        with latest.open("rb") as log:
+            text = log.read(256 * 1024).decode(errors="ignore")
+    if not text:
+        events.append("wine_no_loader_log")
+    trace = logs / "lan-client.log"
+    if lan and trace.is_file() and not trace.is_symlink():
+        with trace.open("rb") as log:
+            text += log.read(64 * 1024).decode(errors="ignore")
+    warning = None
+    if "[Casual] ui_hooks_failed" in text:
+        warning = "REBORN_CASUAL_HOOKS_FAILED"
+    elif not text and "wine_mono_native" in events:
+        warning = "REBORN_CASUAL_LOADER_MISSING"
+    elif lan and "[Casual] lan_hooks_ok" not in text and text:
+        warning = "REBORN_CASUAL_LAN_MISSING"
+    elif lan and "[Casual] presence_failed" in text and "[Casual] presence_ack" not in text:
+        warning = "REBORN_CASUAL_PRESENCE_FAILED"
+    return events, warning
+
+
 def configure_game(source, display, *, lan=False):
     if display == "game":
         # Unity reads Screenmanager preferences from the active Wine prefix.
@@ -67,6 +119,9 @@ def configure_game(source, display, *, lan=False):
         helper = os.environ.get("REBORN_MAC_WINDOW_HELPER")
         command = [wine, helper, wine_path(game_exe), *display] if helper else [wine, str(game_exe), *display]
         game = start("game", command, env, CLIENT)''')
+    if display == "game":
+        text = overlay.replace_once(text, '[wine, str(CLIENT / "Gwent.exe")]',
+                                    '[wine, env.pop("REBORN_MAC_GAME_EXE", str(CLIENT / "Gwent.exe"))]')
     # The game runs in a child Wine process. Forward only the validated local
     # bridge credentials and never interpolate their values into the script.
     anchor = '        game = start('
@@ -80,6 +135,10 @@ def configure_game(source, display, *, lan=False):
             else:
                 env.pop(key, None)
         print("[Casual] wine_env_ok", flush=True)
+        print("[Casual] wine_lan" if {lan!r} else "[Casual] wine_offline", flush=True)
+        if os.environ.get("REBORN_MAC_GAME_EXE"):
+            env["REBORN_MAC_GAME_EXE"] = wine_path(Path(os.environ["REBORN_MAC_GAME_EXE"]))
+            print("[Casual] wine_short_path", flush=True)
 ''' + anchor)
     ast.parse(text)
     return text
@@ -164,6 +223,7 @@ def lan_adapter(root, boundary, enabled):
     def remove_verified_copy(allow_previous=False):
         accepted = {digest}
         if allow_previous:
+            accepted.add("271bd4101f594acc4b95ccd5a5567825594edec8ac8d15ed6e1deaf555c4167a")
             accepted.add("2e49e1c793bcd766ed4dd2852e02fef6fe486c91bdf90592e98cb0b3df465090")
             accepted.add("aa13b5fe72d6302a6d9c5734c09783b1c30ce782b372161b42e0fdfe633cd04e")
         if target.is_symlink() or (target.exists() and sha(target.read_bytes()) not in accepted):

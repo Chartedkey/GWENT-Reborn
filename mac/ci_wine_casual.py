@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,7 +45,19 @@ wine = str(Path(os.environ["GWENT_WINE_ROOT"]) / "bin/wine")
 def wine_path(path):
     return "Z:" + str(path).replace("/", chr(92))
 def start(name, command, env, cwd):
-    assert command == [wine, str(CLIENT / "Gwent.exe")]
+    assert command[0] == wine and len(command) == 2
+    if env.get("REBORN_LAN_HTTP"):
+        env["WINEDLLOVERRIDES"] = "version=n,b;mscoree,mshtml,winemenubuilder=d"
+        env["WINEDEBUG"] = "+loaddll"
+        run = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=90)
+        print("Native MelonLoader proxy probe exit:", run.returncode, flush=True)
+        if command[1].isascii():
+            assert run.returncode == 0, "native proxy failed to load marker or see Mods and credentials"
+            assert b'bootstrap.dll" at ' in run.stderr.lower()
+        else:
+            assert run.returncode in (0, 22), "unexpected baseline failure"
+    else:
+        assert command == [wine, str(CLIENT / "Gwent.exe")] or command[1].isascii()
     return subprocess.Popen([wine, "cmd.exe", "/d", "/c", "probe.bat"],
                             cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def run():
@@ -67,6 +80,11 @@ def run():
 run()
 '''
     (scripts / "local_session.py").write_text(fixture)
+    for name in ("Gwent.exe", "version.dll", "MelonLoader/Dependencies/Bootstrap.dll"):
+        (client / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(sys.argv[3]) / Path(name).name, client / name)
+    (client / "Gwent_Data").mkdir()
+    (client / "Gwent_Data/globalgamemanagers").touch()
     registry = json.loads((Path(sys.argv[1]) / "preservation-registry.json").read_bytes())
     component = next(c for c in registry["components"] if c["id"] == "mac-dxvk-wine")
     package = Path(sys.argv[3]) / component["file"]
@@ -104,11 +122,16 @@ run()
         assert all((root / name).read_bytes() == stock for name in launch_options.AI_PATHS)
         assert marker.read_text().strip() == "verified"
         assert not lan_mod.exists()
+        if lan and hasattr(launch_options, "loader_path"):
+            logs = (ai / ".runtime/reborn-logs").rglob("session.log")
+            assert any("[Casual] wine_short_path" in log.read_text() and
+                       "Native MelonLoader proxy probe exit: 0" in log.read_text() for log in logs)
+            print("PASS: actual 0.5.7 proxy reached marker Bootstrap.dll in Wine with a Unicode install path.")
         assert not any(os.environ["REBORN_LAN_LOCAL_TOKEN"] in log.read_text(errors="replace")
                        for log in (ai / ".runtime/reborn-logs").rglob("*.log"))
         print("PASS: Wine child environment", "LAN" if lan else "offline", flush=True)
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="Wine Casual ") as folder:
+    with tempfile.TemporaryDirectory(prefix="Wine Casual Игрок 日本 ") as folder:
         probe(Path(folder).resolve())
