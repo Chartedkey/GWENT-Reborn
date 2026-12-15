@@ -104,7 +104,7 @@ def configure_game(source, display, *, lan=False):
         # Bypass both the upstream flags and the optional geometry helper.
         text = overlay.replace_once(source,
                                     '[wine, str(CLIENT / "Gwent.exe"), *session.display_args(args)]',
-                                    '[wine, str(CLIENT / "Gwent.exe")]')
+                                    '[wine, env.pop("REBORN_MAC_GAME_EXE", str(CLIENT / "Gwent.exe"))]')
     else:
         text = overlay.replace_once(source, '                "1280",', '                os.environ.get("REBORN_WINDOW_WIDTH", "1280"),')
         text = overlay.replace_once(text, '                "720",', '                os.environ.get("REBORN_WINDOW_HEIGHT", "720"),')
@@ -119,9 +119,6 @@ def configure_game(source, display, *, lan=False):
         helper = os.environ.get("REBORN_MAC_WINDOW_HELPER")
         command = [wine, helper, wine_path(game_exe), *display] if helper else [wine, str(game_exe), *display]
         game = start("game", command, env, CLIENT)''')
-    if display == "game":
-        text = overlay.replace_once(text, '[wine, str(CLIENT / "Gwent.exe")]',
-                                    '[wine, env.pop("REBORN_MAC_GAME_EXE", str(CLIENT / "Gwent.exe"))]')
     # The game runs in a child Wine process. Forward only the validated local
     # bridge credentials and never interpolate their values into the script.
     anchor = '        game = start('

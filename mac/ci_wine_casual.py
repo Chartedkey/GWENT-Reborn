@@ -55,7 +55,7 @@ def start(name, command, env, cwd):
             assert run.returncode == 0, "native proxy failed to load marker or see Mods and credentials"
             assert b'bootstrap.dll" at ' in run.stderr.lower()
         else:
-            assert run.returncode in (0, 22), "unexpected baseline failure"
+            assert run.returncode == 22, "expected missing bootstrap in the Unicode control"
     else:
         assert command == [wine, str(CLIENT / "Gwent.exe")] or command[1].isascii()
     return subprocess.Popen([wine, "cmd.exe", "/d", "/c", "probe.bat"],
