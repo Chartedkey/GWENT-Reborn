@@ -1,5 +1,6 @@
 """Pinned 4B-1C replay. Only aggregate reports cross the private work boundary."""
 import argparse
+import csv
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +18,16 @@ PAIR_B = ("open7-53726", "open7-53718", 2731)
 
 
 def verify(root):
+    expected_files = {
+        "client/Gwent_Data/Managed/Assembly-CSharp.dll": "engine_sha256",
+        "client/Gwent_Data/StreamingAssets/data_definitions": "definitions_sha256",
+        "host/GwentHost.Core.dll": "host_sha256", "host/GwentAI.dll": "ai_sha256",
+        "host/0Harmony.dll": "harmony_sha256", "loader/MelonLoader.dll": "loader_sha256",
+    }
+    engine = REFERENCE["engine"]
+    if (engine["rules_version"] != "0.9.24.3.432" or engine["gwent_ai_version"] != "0.5.0"
+            or any(LOCK[file] != engine[field] for file, field in expected_files.items())):
+        raise ValueError("Proof lock disagrees with 4B-1C")
     for name, expected in LOCK.items():
         if run.digest(root / name) != expected:
             raise ValueError(f"Different proof input: {name}")
@@ -45,6 +56,39 @@ def check_report(report, count):
             raise ValueError("Missing process, search or resource evidence")
         if [(s["seat"], s["timeBudgetMs"]) for s in row["effective_settings"]] != [("P1", 38), ("P2", 38)]:
             raise ValueError("Unexpected Easy settings")
+
+
+def check_windows_reports(output):
+    for folder, schedule in ((output / "pilot", (PAIR_A,)), (output, (PAIR_A, PAIR_B, PAIR_A))):
+        count = 1 if folder != output else 6
+        report = json.loads((folder / "matches.json").read_bytes())
+        check_report(report, count)
+        if not report["platform"].startswith("Windows-") or "Microsoft.NETCore.App 10.0.15" not in report["dotnet_runtimes"]:
+            raise ValueError("Expected the Windows 4B-1C runtime")
+        with (folder / "matches.csv").open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        if len(rows) != count:
+            raise ValueError("Incomplete CSV")
+        for index, (row, flat) in enumerate(zip(report["matches"], rows)):
+            a, b, seed = schedule[index // 2]
+            seats = [(a, "A", "baseline"), (b, "B", "candidate")]
+            if index % 2:
+                seats.reverse()
+            if (row["match"] != index + 1 or row["seed"] != seed
+                    or row["result"] == "error" or row["error"] is not None
+                    or row["turnsEnded"] != row["turns"]
+                    or sum(r["turnIndex"] for r in row["rounds"]) != row["turns"]):
+                raise ValueError("Unverified completion, turns or schedule")
+            for seat, (deck, side, mode) in zip(("p1", "p2"), seats):
+                if row[seat] != dict(deck=deck, id=side, mode=mode, tier="easy", think_ms=250):
+                    raise ValueError("Unexpected seat settings")
+            for key in ("match", "winner", "crownsP1", "crownsP2", "turns", "result", "cpu_seconds",
+                        "peak_sampled_rss_bytes", "decisions", "simulations", "fallbacks", "unfinished"):
+                if flat[key] != str(row[key]):
+                    raise ValueError("CSV and JSON disagree")
+            for number, round_ in enumerate(row["rounds"], 1):
+                if any(flat[f"round{number}_{key}"] != str(round_[key]) for key in ("p1", "p2", "winner")):
+                    raise ValueError("Round evidence mismatch")
 
 
 def proof(root, output, sdk, runtime):
@@ -83,6 +127,8 @@ def proof(root, output, sdk, runtime):
                 series["matches"].append(row)
             run.save_report(output, series)
         check_report(series, 6)
+        if sys.platform == "win32":
+            check_windows_reports(output)
 
 
 if __name__ == "__main__":

@@ -3,15 +3,14 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
-import shutil
 import subprocess
 import sys
-from urllib.request import urlopen
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from proof import LOCK, REFERENCE, verify
+from private_inputs import PRIVATE, receive
 from run import digest, prior_checksum
 
 
@@ -57,6 +56,7 @@ def collect(package, root, sources, label):
 
 def main():
     private = os.environ.pop("REBORN_AI_HARNESS_INPUTS_URL", "")
+    token = os.environ.pop("REBORN_AI_HARNESS_INPUTS_TOKEN", "")
     work = Path(os.environ["RUNNER_TEMP"]) / "proof-work"
     root = work / "inputs"
     root.mkdir(parents=True)
@@ -73,20 +73,12 @@ def main():
             else:
                 collect(package, root, sources, key)
 
-    # Optional existing project-private, read-only HTTPS input. No third-party
-    # fallback, no upload, no URL in child processes, output or error messages.
+    # Never permit project mirrors to supply a different subset by accident.
+    absent = {k: v for k, v in LOCK.items() if not (root / k).is_file()}
+    if absent != PRIVATE:
+        raise RuntimeError("Project dependencies differ from the W1.1 preflight")
     if private:
-        if not private.startswith("https://"):
-            raise ValueError("HTTPS required for project storage")
-        archive = work / "private.zip"
-        try:
-            with urlopen(private, timeout=90) as response, archive.open("xb") as dest:
-                if not response.url.startswith("https://"):
-                    raise ValueError()
-                shutil.copyfileobj(response, dest)
-            collect(archive, root, sources, "private")
-        except Exception:
-            raise RuntimeError("Private project input unavailable or invalid") from None
+        receive(private, root, token)
 
     missing = {key: expected for key, expected in LOCK.items() if not (root / key).is_file()}
     if not (root / "prior/layers.json").exists() or not list((root / "prior/roster").glob("*.json")):
@@ -100,7 +92,8 @@ def main():
         verify(root)
     status = "blocked" if missing else "ready"
     result = dict(status=status, sdk=sdk, platform="windows-2025", verified_packages=verified,
-                  staged_files=len(sources), missing=missing,
+                  staged_files=len(sources) + (len(PRIVATE) if private else 0),
+                  missing_count=len(missing), private_verified=len(PRIVATE) if private else 0,
                   private_source_configured=bool(private),
                   original_client_policy=components["original-client"]["status"])
     target = Path("evidence")
@@ -112,8 +105,8 @@ def main():
         print("## Windows AI vs AI · " + status, file=out)
         print(f"{len(verified)} verified project packages. {len(missing)} missing inputs.", file=out)
         if missing:
-            print("No matches started. See preflight.json for required SHA-256 values.", file=out)
-            print("::warning::Real matches blocked by missing private inputs. No simulated results.")
+            print("No matches started. Only preflight metadata is available.", file=out)
+            print("::error::Real matches blocked by missing inputs. No simulated results.")
 
 
 if __name__ == "__main__":

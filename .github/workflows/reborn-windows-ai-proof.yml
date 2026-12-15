@@ -1,7 +1,7 @@
-name: W1.1 Windows AI match proof
+name: W1.2 Windows real AI match proof
 on:
   push:
-    branches: [exp/m4-windows-ai-w11]
+    branches: [exp/m4-windows-ai-w12]
     paths:
       - tools/ai-harness/**
       - .github/workflows/reborn-windows-ai-proof.yml
@@ -37,29 +37,44 @@ jobs:
       - name: Verify project packages and exact 4B-1C inputs
         id: inventory
         env:
+          REBORN_AI_HARNESS_INPUTS_TOKEN: ${{ secrets.REBORN_AI_HARNESS_INPUTS_TOKEN }}
           REBORN_AI_HARNESS_INPUTS_URL: ${{ secrets.REBORN_AI_HARNESS_INPUTS_URL }}
         run: |
           & "$env:RUNNER_TEMP/py/python.exe" -X utf8 -B tools/ai-harness/windows_inputs.py
           if ($LASTEXITCODE) { throw 'Input verification failure' }
       - name: Real control match then six real matches
+        id: matches
         if: steps.inventory.outputs.status == 'ready'
         run: |
           $work = "$env:RUNNER_TEMP/proof-work"
           & "$env:RUNNER_TEMP/py/python.exe" -X utf8 -B tools/ai-harness/proof.py "$work/inputs" evidence/matches --runtime "$work/runtime/dotnet.exe"
           if ($LASTEXITCODE) { throw 'Real AI match proof failed' }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - name: Keep preflight counts and dependency digests only
         if: always() && steps.inventory.outputs.status != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: W11-Windows-${{ steps.inventory.outputs.status }}
+          name: W12-preflight-${{ steps.inventory.outputs.status }}
+          path: evidence/preflight.json
+          if-no-files-found: error
+      - name: Require successful execution of real Windows matches
+        if: always()
+        env:
+          INPUTS: ${{ steps.inventory.outputs.status }}
+          MATCHES: ${{ steps.matches.outcome }}
+        run: |
+          if ($env:INPUTS -ne 'ready' -or $env:MATCHES -ne 'success') {
+            throw "Windows AI proof incomplete. Inputs=$env:INPUTS, real match step=$env:MATCHES"
+          }
+          foreach ($name in 'matches.json','matches.csv','pilot/matches.json','pilot/matches.csv') {
+            if (!(Test-Path -LiteralPath "evidence/matches/$name" -PathType Leaf)) { throw "Missing match evidence" }
+          }
+      - name: Save only verified Windows reports
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: W12-real-windows-matches
           path: |
-            evidence/preflight.json
             evidence/matches/matches.json
             evidence/matches/matches.csv
             evidence/matches/pilot/matches.json
             evidence/matches/pilot/matches.csv
           if-no-files-found: error
-      - name: Report missing private inputs
-        if: steps.inventory.outputs.status == 'blocked'
-        run: |
-          (Get-Content evidence/preflight.json -Raw | ConvertFrom-Json).missing.PSObject.Properties.Name
-          Write-Warning 'BLOCKED. No Windows game results. Inventory and process checks only.'
