@@ -19,8 +19,8 @@ changes = {
     "tools/unified_profiles.py": (tools / "unified_profiles.py").read_bytes(),
     "REBORN-VERSION": (version + "\r\n").encode("ascii"),
 }
-if len(sys.argv) == 5:
-    version = "0.3.3-test.29"
+if sys.argv[4:] == ["--presence"]:
+    version = "0.3.3-test.30"
     changes["REBORN-VERSION"] = (version + "\r\n").encode("ascii")
     changes["tools/diagnostic_export.py"] = (tools / "diagnostic_export.py").read_bytes()
     lan = tools / "lan-core/client"
@@ -30,10 +30,10 @@ if len(sys.argv) == 5:
     changes["tools/lan/RebornLan.dll"] = data
     for relative in ("GwentAI.dll", "host/GwentAI.dll", "host-core/GwentAI.dll"):
         name = "runtime/ai/dist/" + relative
-        if runtime_before[name] != "b2adba5d9dd8f818a596284ff30fb2a8582f9ed876db7ec8b26c733be7a8904f":
-            raise ValueError("Expected the test.28 AI binaries")
-        changes[name] = Path(sys.argv[4]).read_bytes()
-        runtime_before[name] = sha256(changes[name]).hexdigest()
+        if runtime_before[name] != "3c63e050e498bc922cc8e235aaff896ca076caf399feb7220d969a6fa138e768":
+            raise ValueError("Expected unchanged test.29 AI binaries")
+elif len(sys.argv) != 4:
+    raise ValueError("Unsupported candidate mode")
 for name, data in changes.items():
     path = package / name
     if name in sums and sha256(path.read_bytes()).hexdigest() != sums[name]:

@@ -65,7 +65,8 @@ public sealed class LanConnection
             var actual = UnityPatch.Digest(path);
             const string previous = "aa13b5fe72d6302a6d9c5734c09783b1c30ce782b372161b42e0fdfe633cd04e";
             const string test28 = "2e49e1c793bcd766ed4dd2852e02fef6fe486c91bdf90592e98cb0b3df465090";
-            if (actual != digest && (!allowPrevious || (actual != previous && actual != test28)))
+            const string test29 = "271bd4101f594acc4b95ccd5a5567825594edec8ac8d15ed6e1deaf555c4167a";
+            if (actual != digest && (!allowPrevious || (actual != previous && actual != test28 && actual != test29)))
                 throw new InvalidDataException("A different RebornLan.dll is present in Mods. It was left untouched.");
             File.Delete(path);
         }

@@ -246,11 +246,30 @@ async def test(root, folder):
                 peers[player] = (bridge, prefix)
                 legacies[player] = Legacy(bridge, player, prefix + "game/")
 
-            http = http_adapter(peers[A][0], legacies[A], asyncio.get_running_loop())
-            thread = threading.Thread(target=http.serve_forever, daemon=True)
-            thread.start()
-            stack.callback(http.server_close)
-            stack.push_async_callback(asyncio.to_thread, http.shutdown)
+            servers = {}
+            for player in (A, B):
+                server = http_adapter(peers[player][0], legacies[player], asyncio.get_running_loop())
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                stack.callback(server.server_close)
+                stack.push_async_callback(asyncio.to_thread, server.shutdown)
+                servers[player] = server
+            http = servers[A]
+
+            async def game_presence(player, state):
+                # The shipped mod enters through the HTTP adapter, not the test WebSocket.
+                reader, writer = await asyncio.open_connection("127.0.0.1", servers[player].server_port)
+                body = json.dumps(dict(op="presence", state=state)).encode()
+                key = peers[player][0].local_token
+                try:
+                    writer.write((f"POST /{key}/control HTTP/1.0\r\nContent-Type: application/json\r\n"
+                                  f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body)
+                    await writer.drain()
+                    headers, payload = (await asyncio.wait_for(reader.read(), 4)).split(b"\r\n\r\n", 1)
+                    assert headers.startswith(b"HTTP/1.0 200 ")
+                    return json.loads(payload)
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
 
             def local_post(token, route, body):
                 url = f"http://127.0.0.1:{http.server_port}/{token}/{route}"
@@ -279,11 +298,14 @@ async def test(root, folder):
 
             # Launcher pairing cannot stand in for a game reporting menu.
             await rpc(B, "launcher")
-            first = await rpc(A, "presence", state="menu")
+            first = await game_presence(A, "menu")
             assert first["peer_connected"] and first["peer_state"] == "offline"
             assert (await legacies[A].route("POST", "/invitations", {}))[0] == 409
-            assert (await rpc(B, "presence", state="menu"))["peer_state"] == "menu"
-            assert (await rpc(A, "status"))["peer_state"] == "menu"
+            assert (await game_presence(B, "busy"))["peer_state"] == "menu"
+            assert (await game_presence(A, "menu"))["peer_state"] == "busy"
+            assert (await game_presence(B, "menu"))["peer_state"] == "menu"
+            assert (await game_presence(A, "menu"))["peer_state"] == "menu"
+            print("PASS: both loopback HTTP adapters over TLS, launcher-only offline -> busy -> menu.")
             code, invitation = await legacies[A].route("POST", "/invitations", {})
             assert code == 201 and (await rpc(B, "status"))["room"] is not None
             assert (await legacies[A].route("DELETE", f"/invitations/{invitation['id']}", {}))[0] == 200

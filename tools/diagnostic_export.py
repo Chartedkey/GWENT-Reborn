@@ -68,7 +68,10 @@ CASUAL_EVENTS = frozenset("""
 ai_loaded casual_env_missing ui_hooks_ok ui_hooks_failed popup_open ui_refresh_failed
 lan_loaded lan_env_ok lan_hooks_ok adapter_not_installed local_presence_missing
 peer_offline peer_busy room_active ready invite_dispatched wine_env_ok wine_env_missing
-presence_ack presence_failed menu_enter menu_leave
+presence_ack presence_failed menu_enter menu_leave lan_env_missing poll_busy poll_menu
+poll_queue_failed poll_timeout poll_invalid poll_error poll_transport poll_rejected
+wine_lan wine_offline wine_short_path wine_mods_verified wine_version_native wine_bootstrap_native
+wine_mono_native wine_no_bootstrap wine_no_loader_log
 """.split())
 
 
