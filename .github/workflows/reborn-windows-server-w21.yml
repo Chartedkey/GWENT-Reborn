@@ -53,3 +53,28 @@ jobs:
           python -X utf8 -B tools/reborn-server/windows/test_service.py "$env:RUNNER_TEMP/Сервер W1"
           if ($LASTEXITCODE) { throw 'SCM tests failed' }
           if (git status --porcelain --untracked-files=no) { throw 'Tracked files modified' }
+  upgrade:
+    runs-on: windows-2025
+    needs: control-center
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: original
+          ref: 3cd0b62329283464d6e0a1537850eca4237948b6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: Reborn-Server-0.2.1-Windows-x64
+          path: candidate
+      - name: Build the unmodified W1 baseline
+        working-directory: original
+        run: ./tools/reborn-server/windows/build.ps1
+      - name: Force rollback, then update W1 in place
+        run: python -X utf8 -B tools/reborn-server/windows-setup/test_upgrade.py

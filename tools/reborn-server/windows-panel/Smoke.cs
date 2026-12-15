@@ -14,6 +14,7 @@ public partial class MainWindow
         try
         {
             if(!File.Exists(Path.Combine(output,"synthetic-only")))throw new IOException("Test fixture required");
+            await UpdateChecks.Run();
             void Capture(string name)
             {
                 UpdateLayout();
