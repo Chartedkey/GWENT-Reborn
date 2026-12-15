@@ -1,7 +1,7 @@
-name: Windows unified profile candidate
+name: Windows LAN Casual candidate
 on:
   push:
-    branches: [exp/m4-unified-windows]
+    branches: [fix/m42-lan-casual-windows]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
         run: |
           dotnet run --project Tests/Tests.csproj -c Release
           if ($LASTEXITCODE) { throw 'Windows tests failed.' }
-          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.28 -p:DebugType=None
+          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.29 -p:DebugType=None
           if ($LASTEXITCODE) { throw 'Launcher build failed.' }
       - name: Repackage the accepted Windows core
         env:
@@ -38,28 +38,43 @@ jobs:
           Expand-Archive -LiteralPath $outer -DestinationPath "$env:RUNNER_TEMP/bootstrap-fixture"
           Expand-Archive -LiteralPath "$env:RUNNER_TEMP/bootstrap-fixture/GWENT-Reborn-Storage-B2-Windows-x64.zip" -DestinationPath "$env:RUNNER_TEMP/accepted"
           $old = "$env:RUNNER_TEMP/accepted/GWENT Reborn"
-          $archive = "$env:RUNNER_TEMP/test.27.zip"
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.27/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '04eed7aa47d7ed678046d9b8d519682601b059bfb9147409e6b61b7df4b4edb8') { throw 'Baseline package hash mismatch.' }
-          $prior = "$old/Core/Windows/0.3.3-test.27"
+          $archive = "$env:RUNNER_TEMP/test.28.zip"
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.28/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'aa1ea9c33acdc372ff51961face92e39e41b41541dd611fbc4e6419e28e3481b') { throw 'Baseline package hash mismatch.' }
+          $prior = "$old/Core/Windows/0.3.3-test.28"
           $candidateRoot = "$env:RUNNER_TEMP/Unified Профили"
-          $core = "$candidateRoot/Core/Windows/0.3.3-test.28"
+          $core = "$candidateRoot/Core/Windows/0.3.3-test.29"
           Expand-Archive -LiteralPath $archive -DestinationPath $prior
           Expand-Archive -LiteralPath $archive -DestinationPath $core
           $digest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.27`n$digest`n")
-          python windows/tools/BuildUnifiedCandidate.py "$core" windows/Launcher/bin/Release/net10.0-windows assets
+          [IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.28`n$digest`n")
+          $cecil = "$prior/runtime/ai/.local/downloads/nuget/mono.cecil.0.11.6.nupkg"
+          if ((Get-FileHash $cecil).Hash -ne 'd2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5') { throw 'Cecil hash mismatch.' }
+          [IO.Compression.ZipFile]::ExtractToDirectory($cecil, "$env:RUNNER_TEMP/cecil")
+          $ai = "$env:RUNNER_TEMP/GwentAI.dll"
+          Copy-Item "$prior/runtime/ai/dist/GwentAI.dll" $ai
+          dotnet run --project windows/tools/PatchAI -c Release "-p:CecilPath=$env:RUNNER_TEMP/cecil/lib/netstandard2.0/Mono.Cecil.dll" -- --casual-ui b2adba5d9dd8f818a596284ff30fb2a8582f9ed876db7ec8b26c733be7a8904f $ai
+          if ($LASTEXITCODE) { throw 'Casual patch failed.' }
+          python windows/tools/BuildUnifiedCandidate.py "$core" windows/Launcher/bin/Release/net10.0-windows assets $ai
           if ($LASTEXITCODE) { throw 'Packaging failed.' }
-          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.28'
+          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.29'
           if ($verification.ExitCode) { throw 'Candidate startup integrity check failed.' }
           Copy-Item -LiteralPath "$old/GWENT Reborn.exe" -Destination "$candidateRoot/GWENT Reborn.exe"
           $candidateDigest = (Get-FileHash "$core/SHA256SUMS").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.28`n$candidateDigest`n")
+          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.29`n$candidateDigest`n")
           "CANDIDATE_CORE=$core" >> $env:GITHUB_ENV
           "BASE_ROOT=$old" >> $env:GITHUB_ENV
       - name: Check packaged profiles, Storage E and LAN roles
         run: |
           $core = $env:CANDIDATE_CORE
+          dotnet run --project windows/tools/TestCasual -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
+          if ($LASTEXITCODE) { throw 'Casual UI regression.' }
+          $env:REBORN_DIAGNOSTIC_MODULE = "$core/tools/diagnostic_export.py"
+          python -B -m unittest discover -s tools -p test_diagnostic_export.py
+          if ($LASTEXITCODE) { throw 'Diagnostic regression.' }
+          $env:REBORN_TEST_LAN_CORE = "$core/tools/lan"
+          & "$core/runtime/python/python.exe" -X utf8 -B tools/lan-core/test_lan.py "$core/runtime/ai"
+          if ($LASTEXITCODE) { throw 'Presence regression.' }
           $env:REBORN_UNIFIED_TOOLS = "$core/tools"
           & "$core/runtime/python/python.exe" -X utf8 -B tools/test_unified_profiles.py -v
           if ($LASTEXITCODE) { throw 'Unified profile regression.' }
@@ -77,10 +92,10 @@ jobs:
           & "$core/runtime/python/python.exe" -X utf8 -B windows/tools/TestLanLauncher.py "$core"
           if ($LASTEXITCODE) { throw 'LAN launcher regression.' }
       - name: Verify component update, rollback and repeated update
-        run: dotnet run --project windows/Tests/Tests.csproj -c Release -- --unified-profile-update "$env:BASE_ROOT" assets
+        run: dotnet run --project windows/Tests/Tests.csproj -c Release -- --m42-casual-update "$env:BASE_ROOT" assets
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Windows-Unified-Profile-test.28
+          name: GWENT-Reborn-Windows-LAN-Casual-test.29
           path: assets/*
           if-no-files-found: error
           compression-level: 0

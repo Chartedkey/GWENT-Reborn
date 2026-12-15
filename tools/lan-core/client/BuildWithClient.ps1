@@ -12,5 +12,5 @@ if ((Get-FileHash (Join-Path $managedPath 'Assembly-CSharp.dll')).Hash -ne '0f77
 $references = @(Get-ChildItem -LiteralPath $managedPath -Filter '*.dll' | Sort-Object Name -CaseSensitive |
     ForEach-Object { '-r:' + $_.FullName })
 $references += @('-r:' + (Join-Path $Loader 'MelonLoader.dll'), '-r:' + (Join-Path $Loader '0Harmony.dll'))
-dotnet $RoslynCsc -nologo -noconfig -nostdlib+ -langversion:7.3 -target:library -optimize+ -deterministic+ "-out:$Output" @references (Join-Path $PSScriptRoot 'RebornLan.cs')
+dotnet $RoslynCsc -nologo -noconfig -nostdlib+ -langversion:7.3 -target:library -optimize+ -deterministic+ "-out:$Output" @references (Join-Path $PSScriptRoot 'InviteGate.cs') (Join-Path $PSScriptRoot 'RebornLan.cs')
 if ($LASTEXITCODE -ne 0) { throw 'LAN client adapter compilation failed.' }

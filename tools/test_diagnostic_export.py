@@ -45,6 +45,16 @@ class ExportTests(unittest.TestCase):
         self.assertNotIn("PRIVATE KEY", payload)
         return archive, manifest, payload
 
+    def test_casual_events_are_enumerated(self):
+        self.create("Game/Client/MelonLoader/Latest.log",
+                    f"[12:01:02.000] [GwentAI] [Casual] ui_hooks_ok\n[Casual] {SECRET}\n"
+                    f"[Casual] peer_busy token={SECRET}\n[Reborn LAN Core] [Casual] peer_offline\n")
+        for platform in ("macOS", "Windows"):
+            _, _, data = self.snapshot(platform, "0.3.3-test.29")
+            self.assertIn("source=casual event=ui_hooks_ok", data)
+            self.assertIn("source=casual event=peer_offline", data)
+            self.assertNotIn("peer_busy", data)
+
     def test_windows_while_log_is_open(self):
         self.create("Logs/Windows/lan-client.log.1",
                     f"2026-12-13T21:24:11.456Z match={ID} execute_begin action=404 sender=2 "

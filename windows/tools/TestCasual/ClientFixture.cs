@@ -151,6 +151,7 @@ namespace CrimsonUI
         public List<EResult> ValidResults = new();
         public string title = string.Empty;
         public bool titleIsLocKey = true;
+        public string message = string.Empty;
         public bool messageIsLocKey = true;
         public string acceptButtonKeyOverride = string.Empty;
         public string thirdOptionButtonKeyOverride = string.Empty;
@@ -176,6 +177,13 @@ namespace CrimsonUI
 
     internal sealed class PopupControl
     {
+        private sealed class MessageLabel
+        {
+            public string Text;
+            public void SetRawText(string text) => Text = text;
+        }
+        private readonly MessageLabel m_MessageLabel = new();
+        public string Message => m_MessageLabel.Text;
         public PopupData CurrentPopupData;
         public object ParentLayer { get; private set; }
         public bool Hiding { get; private set; }

@@ -63,6 +63,23 @@ NATIVE_PREFIX = re.compile(r"^(lan-(?:client|game|service|launcher)|worker-[0-9]
                            r"gateway|prepare|launcher|session|runtime|game|unity-graphics|nginx|latest)(?:[-_.].*)?$")
 
 
+CASUAL_LINE = re.compile(r"(?:\[[A-Za-z0-9 ._-]{1,60}\] *)*\[Casual\] ([a-z_]+)")
+CASUAL_EVENTS = frozenset("""
+ai_loaded casual_env_missing ui_hooks_ok ui_hooks_failed popup_open ui_refresh_failed
+lan_loaded lan_env_ok lan_hooks_ok adapter_not_installed local_presence_missing
+peer_offline peer_busy room_active ready invite_dispatched wine_env_ok wine_env_missing
+presence_ack presence_failed menu_enter menu_leave
+""".split())
+
+
+def casual_event(line, source):
+    if source not in {"melonloader", "latest", "game", "runtime", "session", "lan-client", "unity-graphics"}:
+        return None
+    match = CASUAL_LINE.fullmatch(re.sub(r"\x1b\[[0-9;]{0,20}m", "", line))
+    if match and match[1] in CASUAL_EVENTS:
+        return "source=casual event=" + match[1]
+
+
 VOICE_LINE = re.compile(r"(?:\[[A-Za-z0-9 ._-]{1,60}\] *)*\[Voice C\.1\] ([a-z_]+)(?: (.*))?")
 VOICE_KEYS = {"CIRI_CIRILLA_01040512", "CIRI_CIRILLA_01040548", "CIRI_Q111_00536478", "CIRI_Q310_00579530"}
 VOICE_EVENTS = {"installed", "unavailable", "cache_ready", "cache_unavailable", "decision", "post", "finished"}
@@ -208,7 +225,7 @@ def safe_snapshot(path, inspected, source):
         header = STAMP.match(line)
         prefix = header[1] + " " if header else ""
         content = line[header.end():] if header else line
-        value = voice_event(content, source) or structured(content, source)
+        value = casual_event(content, source) or voice_event(content, source) or structured(content, source)
         if value is not None:
             result.append(prefix + value)
             continue
