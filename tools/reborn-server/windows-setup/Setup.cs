@@ -1,7 +1,8 @@
 // Small bootstrapper compiled with the Windows .NET Framework compiler.
 // All files needed by the service and UI travel in the embedded payload.
 using System;
-using System.ComponentModel;
+using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -42,7 +43,7 @@ class Setup
         {
             var output=p.StandardOutput.ReadToEndAsync();
             var errors=p.StandardError.ReadToEndAsync();
-            if(!p.WaitForExit(70000)){p.Kill();throw new TimeoutException(cmd);}
+            if(!p.WaitForExit(70000)){p.Kill();throw new System.TimeoutException(cmd);}
             if(p.ExitCode!=0)throw new IOException(cmd+" · "+errors.Result);
             if(cmd=="health"&&!output.Result.Contains("ok"))throw new IOException("healthz");
         }
@@ -108,6 +109,39 @@ class Setup
         if(state=="running"){Run("start");Run("health");}
         File.Delete(Journal);
     }
+    // Only expire an older managed binary tree if every path and byte still matches.
+    // Preserve original W1 and unknown additions outside the active installation.
+    const string Inventory="program-files.sha256";
+    static void Scan(string root,string dir,List<string> files)
+    {
+        foreach(string path in Directory.EnumerateFileSystemEntries(dir))
+        {
+            var attributes=File.GetAttributes(path);
+            if((attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Unexpected link");
+            if((attributes&FileAttributes.Directory)!=0)Scan(root,path,files);
+            else if(path!=Path.Combine(root,Inventory))
+            {
+                using(var sha=SHA256.Create())
+                using(var stream=File.OpenRead(path))
+                    files.Add(BitConverter.ToString(sha.ComputeHash(stream))+"  "+path.Substring(root.Length+1));
+            }
+        }
+    }
+    static string Manifest(string root)
+    {
+        var files=new List<string>();
+        Scan(root,root,files);
+        files.Sort(StringComparer.Ordinal);
+        return String.Join("\n",files);
+    }
+    static void Retire(string path)
+    {
+        string inventory=Path.Combine(path,Inventory);
+        if(File.Exists(inventory)&&File.ReadAllText(inventory)==Manifest(path))
+            Directory.Delete(path,true);
+        else
+            Move(path,Home+".retired-"+Guid.NewGuid().ToString("N"));
+    }
     static void Install(bool update)
     {
         Check(Home); Check(Old);
@@ -132,6 +166,7 @@ class Setup
                 archive.ExtractToDirectory(stage);
             foreach(string required in new[]{"RebornServer.exe",@"ControlCenter\ControlCenter.exe",@"python\python.exe",@"tools\reborn-server\windows\core.py","server-version.txt"})
                 if(!File.Exists(Path.Combine(stage,required)))throw new IOException("Неполный комплект.");
+            File.WriteAllText(Path.Combine(stage,Inventory),Manifest(stage));
             bool running=registered&&Running();
             if(running)
             {
@@ -141,8 +176,7 @@ class Setup
             if(Directory.Exists(Old))
             {
                 if(!File.Exists(Path.Combine(Old,"RebornServer.exe")))throw new IOException("Неизвестная папка предыдущей версии.");
-                // Never delete unknown files from an existing installation.
-                Move(Old,Home+".retired-"+Guid.NewGuid().ToString("N"));
+                Retire(Old);
             }
             File.WriteAllText(Journal+".tmp",running?"running":registered?"stopped":existing?"unregistered":"new");
             File.Move(Journal+".tmp",Journal);
