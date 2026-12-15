@@ -322,7 +322,16 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
                 f"        session.game_environment(args, env)\n"
                 f"        env['REBORN_VOICE_C11_PACK'] = wine_path(Path({voice_pack!r}))")
 
-    with (logs / "session.log").open("w") as log, graphics.session_environment(ai, renderer, fetch_asset, env, transform, storage) as env:
+    playing = not check and create_profile is None
+    client = root / "client"
+    short = playing and display == "game" and (lan or not str(client).isascii() or len(str(client)) > 160)
+    with (launch_options.loader_path(client, short) as game_exe, (logs / "session.log").open("w") as log,
+          graphics.session_environment(ai, renderer, fetch_asset, env, transform, storage) as env):
+        if game_exe:
+            env["REBORN_MAC_GAME_EXE"] = game_exe
+        if playing and lan:
+            env["GWENT_WINE_DEBUG"] = "+loaddll"
+            log.write("[Casual] wine_mods_verified\n")
         print(f"Графический слой: {renderer.upper()}. Журналы: {logs}", flush=True)
         log.write(f"Renderer: {renderer.upper()}\n")
         if create_profile is not None:
@@ -367,6 +376,13 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
             if not check:
                 with suppress(OSError):
                     graphics.capture_unity_log(ai, renderer, logs, started)
+            if playing:
+                with suppress(OSError):
+                    events, warning = launch_options.loader_report(client, logs, started, lan)
+                    for event in events:
+                        log.write(f"[Casual] {event}\n")
+                    if warning:
+                        print(warning, flush=True)
 
 
 def failure_detail(paths):

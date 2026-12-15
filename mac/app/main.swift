@@ -620,7 +620,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     "--display", "game", "--voice-pilot",
                     GameOptions.voices[GameOptions.index("voicePilot", in: GameOptions.voices, defaults: settings)]]
         invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true, environment: lan) { code, output in
-            if code != 0 && output.contains("REBORN_VOICE_C1") {
+            if output.contains("REBORN_CASUAL_LOADER_MISSING") {
+                self.finish("MelonLoader не подтвердил загрузку модов. Соберите журналы для проверки Casual.")
+            } else if output.contains("REBORN_CASUAL_HOOKS_FAILED") {
+                self.finish("Не удалось подключить окно Casual. Соберите журналы.")
+            } else if output.contains("REBORN_CASUAL_LAN_MISSING") {
+                self.finish("Адаптер Friend Match не подтвердил запуск. Соберите журналы.")
+            } else if output.contains("REBORN_CASUAL_PRESENCE_FAILED") {
+                self.finish("Игра не подтвердила связь с LAN. Переподключитесь и соберите журналы.")
+            } else if code != 0 && output.contains("REBORN_VOICE_C1") {
                 self.finish(self.errorText(output, fallback: "Проверьте настройку и частный пакет Voice C.1."))
             } else if code != 0 && output.contains("REBORN_PROFILE_MODE") {
                 self.stopLan()
