@@ -21,15 +21,19 @@ lan = here.parents[1] / "lan-core"
 sys.path.insert(0, str(lan))
 from test_launcher_service import send, expect
 
-assert os.name == 'nt' and os.environ.get('GITHUB_ACTIONS') == 'true'
-volume = Path(os.environ['RUNNER_TEMP']).anchor
-root = Path(volume) / 'Reborn Server'
-assert volume.lower() != Path(os.environ['SystemRoot']).anchor.lower() and not root.exists()
-cli = root / 'App/RebornServer.exe'
+assert os.environ.get('GITHUB_ACTIONS') == 'true'
+proof = None
 private = []
 
 
 def run(*args, fail=False):
+    if proof:
+        assert args[0] == 'devices'
+        proof.stdin.write(json.dumps(dict(op=args[1], value=args[2] if len(args)>2 else ""))+'\n')
+        proof.stdin.flush()
+        reply = proof.stdout.readline()
+        assert json.loads(reply)['ok'] != fail
+        return reply
     p = subprocess.run([cli, *args], capture_output=True, timeout=60)
     if (p.returncode != 0) != fail:
         raise AssertionError('Unexpected command result: ' + args[0])
@@ -148,6 +152,44 @@ async def connect(clients, folder, source):
                 raise RuntimeError('LAN service failed')
 
 
+def fetch(folder):
+    registry=json.loads(Path('dependencies/registry.json').read_text(encoding='utf8'))
+    dep=next(d for d in registry['components'] if d['id']=='gwent-ai')
+    archive=folder/'source.zip'
+    with urlopen(dep['target_url'], timeout=60) as source:
+        archive.write_bytes(source.read())
+    assert hashlib.sha256(archive.read_bytes()).hexdigest()==dep['sha256']
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(folder)
+
+
+
+def portable():
+    global proof
+    proof = subprocess.Popen(['dotnet',str(Path(sys.argv[1]).resolve())],stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE,text=True,encoding='utf-8')
+    try:
+        assert admin('enable','127.0.0.1')['active']
+        one,two=Client('101'),Client('202')
+        one.enroll('Win')
+        two.enroll('Mac')
+        if sys.platform=='darwin':
+            with tempfile.TemporaryDirectory() as temp:
+                folder=Path(temp)
+                fetch(folder)
+                asyncio.run(connect([one,two],folder,folder/'gwent-ai'))
+                two.request('leave')
+                asyncio.run(connect([two,one],folder,folder/'gwent-ai'))
+        assert one.request() and two.request()['role']=='join'
+        admin('revoke',one.identity)
+        one.request(denied=True)
+        assert admin('disable')['active'] is False
+        print('PASS isolated DeviceLink TLS and revocation')
+    finally:
+        proof.stdin.close()
+        assert proof.wait(12)==0
+
+
 def check():
     assert not admin('status')['enabled']
     for addr in ['0.0.0.0','8.8.8.8','::1','127.0.0.2']:
@@ -177,21 +219,17 @@ def check():
     assert two.request()['status']=='waiting'
     one.request(player=two.player,denied=True)
     assert one.request()['role']=='host'
+    one.request(player='99',session='stale',invitation='',denied=True)
+    assert two.request()['peer']==one.player
     session=two.request()['session']
     two.request(player=two.player,session=session,invitation='',denied=True)
     print('PASS certificate pin, enrollment, wrong code, replay, explicit approval, private routes and role isolation',flush=True)
+    assert two.request()['session']==session
     if addr!='127.0.0.1':
         print('PASS TLS on assigned private IPv4',flush=True)
     with tempfile.TemporaryDirectory() as temp:
         folder=Path(temp)
-        registry=json.loads(Path('dependencies/registry.json').read_text(encoding='utf8'))
-        dep=next(d for d in registry['components'] if d['id']=='gwent-ai')
-        archive=folder/'source.zip'
-        with urlopen(dep['target_url'], timeout=60) as source:
-            archive.write_bytes(source.read())
-        assert hashlib.sha256(archive.read_bytes()).hexdigest()==dep['sha256']
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(folder)
+        fetch(folder)
         asyncio.run(connect([two,one],folder,folder/'gwent-ai'))
         old=one.request()['session']
         run('restart')
@@ -222,8 +260,32 @@ def check():
     logs=run('logs')+(root/'Data/devices-v1.json').read_text()
     assert not any(v in logs for v in private)
     print('PASS offline timeout, restart, revoke, disable, no profile creation or secret logging')
+    # Synthetic, disposable installation. Exercise boot before the chosen
+    # interface is available, including access to the local admin channel.
+    local = admin('status')['addresses']
+    other = next(f'192.168.77.{n}' for n in range(1,255) if f'192.168.77.{n}' not in local)
+    run('stop')
+    path = root / 'Data/devices-v1.json'
+    settings = json.loads(path.read_bytes())
+    path.write_text(json.dumps(dict(settings, address=other, enabled=True)), encoding='utf8')
+    run('start')
+    state=admin('status')
+    assert state['awaitingAddress'] and not state['active']
+    assert json.loads(run('health'))['status']=='ok'
+    admin('disable')
+    assert not admin('status')['awaitingAddress']
+    print('PASS unavailable interface at service start, no wildcard fallback')
 
 
+if os.name!='nt':
+    portable()
+    sys.exit(0)
+
+assert os.name == 'nt' and os.environ.get('GITHUB_ACTIONS') == 'true'
+volume = Path(os.environ['RUNNER_TEMP']).anchor
+root = Path(volume) / 'Reborn Server'
+assert volume.lower() != Path(os.environ['SystemRoot']).anchor.lower() and not root.exists()
+cli = root / 'App/RebornServer.exe'
 try:
     subprocess.run([str(Path('candidate/RebornServerSetup.exe').resolve()),'--ci'],
                    env=dict(os.environ, REBORN_CI_VOLUME=volume), check=True,timeout=140)

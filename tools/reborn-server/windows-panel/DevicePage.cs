@@ -8,7 +8,7 @@ internal record DeviceRow(string id,string name,bool online)
     public string Fingerprint=>id[..16].ToUpperInvariant();
     public string Presence=>online?"На связи":"Нет связи";
 }
-internal record NetworkView(string address,bool enabled,bool active,bool damaged,int port,string[] addresses,
+internal record NetworkView(string address,bool enabled,bool active,bool awaitingAddress,bool damaged,int port,string[] addresses,
                             DeviceRow[] devices,string? card,DeviceRow? pending,long seconds);
 
 public partial class MainWindow
@@ -29,6 +29,7 @@ public partial class MainWindow
             }
             NetworkState.Text=view.damaged?"Не удалось прочитать настройки подключения":
                 view.active?$"Подключения разрешены   ·   {view.address}:{view.port}":
+                view.awaitingAddress?$"Ожидание адреса {view.address} после загрузки Windows…":
                 view.enabled?$"Адрес {view.address}:{view.port} недоступен. Проверьте сеть и включите подключение заново.":
                 "Подключения выключены";
             ComputersList.ItemsSource=view.devices;

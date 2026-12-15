@@ -96,7 +96,14 @@ internal sealed class ServerService : ServiceBase
         {
             while (!stop.IsCancellationRequested)
             {
-                await pipe.WaitForConnectionAsync(stop.Token);
+                var connection=pipe.WaitForConnectionAsync(stop.Token);
+                while(devices.Waiting&&!connection.IsCompleted)
+                {
+                    await Task.WhenAny(connection,Task.Delay(5000,stop.Token));
+                    if(stop.IsCancellationRequested)return;
+                    await devices.Resume();
+                }
+                await connection;
                 try
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);

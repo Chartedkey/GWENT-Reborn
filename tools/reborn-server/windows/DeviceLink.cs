@@ -27,6 +27,7 @@ internal sealed class DeviceLink(Action<string> log)
     Config state=new("",false,[]);
     bool damaged;
     WebApplication? app;
+    bool awaitingAddress;
     X509Certificate2? identity;
     string? ticket;
     Device? pending;
@@ -90,7 +91,27 @@ internal sealed class DeviceLink(Action<string> log)
             log("Device configuration unavailable. Network disabled.");
             return;
         }
-        if(state.enabled)await Listen();
+        // At boot DHCP can finish after the Windows service starts. Wait for
+        // this exact address, never substitute a different adapter or wildcard.
+        if(state.enabled)
+        {
+            awaitingAddress=true;
+            await Resume();
+        }
+    }
+
+    // Called by the same serialized local control loop as Local().
+    public bool Waiting=>awaitingAddress;
+    public async Task Resume()
+    {
+        if(!awaitingAddress)return;
+        try
+        {
+            if(!ValidHost(state.address))return;
+            awaitingAddress=false;
+            await Listen();
+        }
+        catch(NetworkInformationException){ }
     }
 
     X509Certificate2 Certificate()
@@ -153,6 +174,7 @@ internal sealed class DeviceLink(Action<string> log)
 
     public async Task Stop()
     {
+        awaitingAddress=false;
         var previous=app;
         lock(gate)
         {
@@ -193,7 +215,7 @@ internal sealed class DeviceLink(Action<string> log)
             if(damaged&&op!="status")throw new InvalidDataException();
             if(op=="enable")
             {
-                if(app!=null||!ValidHost(value))throw new InvalidOperationException();
+                if(state.enabled||app!=null||!ValidHost(value))throw new InvalidOperationException();
                 Commit(state with {enabled=true,address=value});
                 await Listen();
             }
@@ -228,7 +250,7 @@ internal sealed class DeviceLink(Action<string> log)
                 }
                 string? card=ticket==null?null:$"RS1 {state.address} {identity!.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()} {ticket}";
                 return JsonSerializer.Serialize(new {ok=true,result=new {
-                    state.address,state.enabled,active=app!=null,damaged,port=Port,
+                    state.address,state.enabled,active=app!=null,awaitingAddress,damaged,port=Port,
                     addresses=Interfaces().Select(i=>i.Address.ToString()).Distinct().ToArray(),
                     devices=state.devices.Select(d=>new {d.id,d.name,online=online.ContainsKey(d.id)}).ToArray(),
                     card,pending,seconds=Math.Max(0,(deadline-Environment.TickCount64+999)/1000)
@@ -253,7 +275,8 @@ internal sealed class DeviceLink(Action<string> log)
         res.StatusCode=403;
         res.Headers.CacheControl="no-store";
         res.Headers.Connection="close";
-        if(req.Method!="POST"||req.QueryString.HasValue||req.Headers.ContainsKey("Origin")||
+        if(!req.IsHttps||ctx.Connection.LocalIpAddress?.ToString()!=state.address||ctx.Connection.LocalPort!=Port||
+           req.Method!="POST"||req.QueryString.HasValue||req.Headers.ContainsKey("Origin")||
            req.ContentLength is not (>0 and <=1024)||req.ContentType!="application/json"||
            ctx.Connection.RemoteIpAddress is not {} peer||!LocalPeer(state.address,peer))return;
         var auth=req.Headers.Authorization.ToString();
@@ -308,23 +331,23 @@ internal sealed class DeviceLink(Action<string> log)
         if(!Regex.IsMatch(player,@"\A[1-9][0-9]{0,18}\z")||!long.TryParse(player,out _))return null;
         var other=online.FirstOrDefault(x=>x.Key!=id).Value;
         if(other?.player==player)return null;
-        if(online.TryGetValue(id,out var old)&&(old.player!=player||old.address!=remote))
-        {
-            session=null;offer=null;
-        }
-        online[id]=new Seen(player,remote,Environment.TickCount64);
-        if(other==null)return new {status="waiting"};
-        session??=Guid.NewGuid().ToString("D");
         bool host=state.devices[0].id==id;
-        if(body.TryGetProperty("invitation",out _))
+        bool changed=online.TryGetValue(id,out var old)&&(old.player!=player||old.address!=remote);
+        // A late offer must not refresh presence or disrupt a more recent pair.
+        if(body.TryGetProperty("invitation",out var supplied))
         {
-            string invitation=Field(body,"invitation");
-            if(!host||Field(body,"session")!=session)return null;
+            if(!host||changed||session==null||Field(body,"session")!=session||
+               supplied.ValueKind!=JsonValueKind.String)return null;
+            string invitation=supplied.GetString()!;
             if(invitation=="")offer=null;
             else if(Regex.IsMatch(invitation,@"\AR1-[0-9a-f]{64}-[0-9a-f]{32}\z"))
                 offer=new Offer(invitation,Environment.TickCount64);
             else return null;
         }
+        if(changed){session=null;offer=null;}
+        online[id]=new Seen(player,remote,Environment.TickCount64);
+        if(other==null)return new {status="waiting"};
+        session??=Guid.NewGuid().ToString("D");
         return new {status="paired",session,role=host?"host":"join",peer=other.player,
             address=host?remote:other.address,invitation=host?null:offer?.invitation};
     }
