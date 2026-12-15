@@ -108,6 +108,33 @@ class WindowsCore(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.send("restore", name="../" + name)
 
+    def test_backup_inventory(self):
+        prepare(self.config)
+        self.assertEqual(self.send("backup-list")["items"], [])
+        self.core.daily()
+        name = self.send("backup")["name"]
+        self.send("restore", name=name)
+        saved = self.send("backup-list")
+        self.assertEqual((saved["daily"], saved["manual"]), (7, 5))
+        self.assertEqual(len(saved["items"]), 2)
+        self.assertTrue(all(item["valid"] for item in saved["items"]))
+        manual, = (item for item in saved["items"] if item["manual"])
+        self.assertTrue(manual["restored"])
+        self.assertEqual(manual["name"], name)
+        self.assertEqual(len(manual["sha256"]), 64)
+        self.assertGreater(manual["size"], 0)
+        with self.assertRaises(FileExistsError):
+            self.send("restore", name=name)
+        bad = self.send("backup")["name"]
+        path = self.state / "snapshots" / bad / self.db.name
+        path.write_bytes(b"damaged")
+        listing = self.send("backup-list")
+        self.assertEqual([item["name"] for item in listing["items"] if not item["valid"]], [bad])
+        with self.assertRaises(ValueError):
+            self.send("restore", name=bad)
+        self.assertEqual(path.read_bytes(), b"damaged")
+        self.assertFalse((self.state / "Restored" / bad).exists())
+
     def test_retention_and_foreign_files(self):
         prepare(self.config)
         self.core.daily()

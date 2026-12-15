@@ -10,19 +10,12 @@ namespace Reborn.Panel;
 
 public partial class MainWindow : Window
 {
-    [STAThread]
-    public static int Main()
-    {
-        var app = new Application();
-        return app.Run(new MainWindow());
-    }
-
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(10)};
     readonly SemaphoreSlim gate=new(1);
     Player[] players=[];
-    bool onProfiles, running, switching, showingHistory;
+    bool running, switching, showingHistory, initialized;
     int request;
-    string log="";
+
     readonly bool smoke = Environment.GetCommandLineArgs().Contains("--smoke") &&
         Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true";
 
@@ -51,14 +44,19 @@ public partial class MainWindow : Window
             Banners.Visibility=Scroll.ActualWidth<927?Visibility.Collapsed:Visibility.Visible;
         };
         VersionLabel.Text="Reborn Server  "+Updates.Current;
-        timer.Tick+=async (_,_)=>await Refresh();
+        timer.Tick+=async (_,_)=>{if(!busy)await Refresh();};
         Loaded+=async (_,_)=>{
+            if(initialized)return;
+            initialized=true;
+            InstallTray();
+            Paths();
+            SyncControls();
             await Refresh();
             if(smoke){await Smoke();return;}
             timer.Start();
             await CheckUpdates(false);
         };
-        Closed+=(_,_)=>timer.Stop();
+        Closed+=(_,_)=>{timer.Stop();DisposeTray();};
     }
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
@@ -77,15 +75,15 @@ public partial class MainWindow : Window
         try
         {
             Warning.Text="";
+            healthy=false;
             var s=await Server.Query<Status>("status");
+            current=s;
             running=s.status=="Running";
             bool stopped=s.status=="Stopped";
-            Toggle.Content=stopped?"Запустить":"Остановить";
-            Toggle.IsEnabled=!switching&&(running||stopped);
-            Restart.IsEnabled=!switching&&running;
             State.Text=!s.installed?"Служба не установлена":stopped?"Сервер остановлен":running?"Служба работает":"Состояние · "+s.status;
             Orb.Fill=Brushes.Gray;
             Stats.Text="127.0.0.1:18765   ·   Нет подключения";
+            if(!IsVisible&&!smoke)return;
             if(!running)ClearData();
             else
             {
@@ -105,13 +103,21 @@ public partial class MainWindow : Window
                     return;
                 }
                 var data=await Server.Query<OverviewData>("overview");
+                healthy=true;
                 State.Text="Сервер работает";
                 Orb.Fill=Brushes.LimeGreen;
                 Stats.Text="127.0.0.1:18765   ·   healthz 200    "+Server.Metrics(data);
                 Count.Content=data.profiles.ToString();
                 Database.Content=$"{data.database_bytes/1048576.0:N2} МБ";
                 Backup.Content=data.backup_utc?.ToLocalTime().ToString("dd.MM  HH:mm")??"Нет данных";
-                if(onProfiles)
+                if(Storage.IsVisible&&(force||Snapshots.ItemsSource==null||lastBackup!=data.backup_utc))
+                {
+                    try{await ReadCopies();}
+                    catch(Exception ex){Snapshots.ItemsSource=null;SnapshotInfo.Text="";Stock.Text="Копии недоступны";BackupNotice.Text=ex.Message;}
+                }
+                lastBackup=data.backup_utc;
+                if(Preferences.IsVisible)Paths();
+                if(People.IsVisible)
                 {
                     var list=await Server.Query<Player[]>("profile-list");
                     if(force||!players.SequenceEqual(list)){players=list;BindPlayers();}
@@ -122,6 +128,8 @@ public partial class MainWindow : Window
         }
         catch(Exception ex)
         {
+            current=null;
+            running=healthy=false;
             Warning.Text="Нет ответа от службы. "+ex.Message;
             State.Text="Проверка не пройдена";
             Orb.Fill=Brushes.Coral;
@@ -129,54 +137,55 @@ public partial class MainWindow : Window
             Toggle.IsEnabled=Restart.IsEnabled=false;
             ClearData();
         }
-        finally{gate.Release();}
+        finally
+        {
+            if(!healthy&&IsVisible)
+            {
+                Snapshots.ItemsSource=null;
+                Stock.Text="Копии недоступны";
+                SnapshotInfo.Text="Запустите службу и проверьте её состояние в разделе «Обзор».";
+            }
+            gate.Release();
+            SyncControls();
+        }
     }
 
     async Task ReadLog()
     {
         try
         {
-            log=await Server.Run("logs");
-            Recent.ItemsSource=log.Split('\n',StringSplitOptions.RemoveEmptyEntries).Select(l=>Entry.Parse(l.TrimEnd()))
-                .OrderByDescending(e=>e.At).Take(3).ToArray();
+            var log=await Server.Run("logs");
+            entries=log.Split('\n',StringSplitOptions.RemoveEmptyEntries).Select(l=>Entry.Parse(l.TrimEnd()))
+                .OrderByDescending(e=>e.At).ToArray();
         }
-        catch(Exception ex){Recent.ItemsSource=null;log="Журнал недоступен. "+ex.Message;}
+        catch(Exception ex){entries=[];Warning.Text="Журнал недоступен. "+ex.Message;}
+        Recent.ItemsSource=entries.Take(3).ToArray();
+        DisplayJournal();
     }
-    async Task Command(string cmd)
+    async Task<bool> Command(params string[] args)
     {
+        if(busy)return false;
         switching=true;
-        Toggle.IsEnabled=Restart.IsEnabled=Update.IsEnabled=false;
+        SyncControls();
         await gate.WaitAsync();
         string? error=null;
         try
         {
             State.Text="Выполнение команды…";
-            await Server.Run(cmd);
+            await Server.Run(args);
         }
         catch(Exception ex){error=ex.Message;}
-        finally{gate.Release();switching=false;Update.IsEnabled=true;}
-        await Refresh(true);
-        if(error!=null)Warning.Text="Команда не выполнена. "+error;
+        finally{gate.Release();}
+        try
+        {
+            await Refresh(true);
+            if(error!=null)Warning.Text="Команда не выполнена. "+error;
+            return error==null;
+        }
+        finally{switching=false;SyncControls();}
     }
-    async void Manage(object sender,RoutedEventArgs e)
-    {
-        if(switching||updating&&candidate!=null)return;
-        string cmd=sender==Restart?"restart":running?"stop":"start";
-        if(cmd!="start"&&MessageBox.Show(this,(cmd=="restart"?"Перезапустить":"Остановить")+" службу? Доступ к профилям временно прервётся.",
-            "Reborn Server",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        await Command(cmd);
-    }
-    void Page(bool profiles)
-    {
-        onProfiles=profiles;
-        Home.Style=(Style)Resources[profiles?"Side":"Selected"];
-        Profiles.Style=(Style)Resources[profiles?"Selected":"Side"];
-        Subtitle.Text=profiles?"Профили игроков":"Панель управления";
-        People.Visibility=profiles?Visibility.Visible:Visibility.Collapsed;
-        Overview.Visibility=profiles?Visibility.Collapsed:Visibility.Visible;
-        Scroll.ScrollToTop();
-    }
-    async void Navigate(object sender,RoutedEventArgs e){Page(sender!=Home);await Refresh(true);}
+    async void Manage(object sender,RoutedEventArgs e)=>
+        await ManageService(sender==Restart?"restart":running?"stop":"start");
     async void Reload(object sender,RoutedEventArgs e)=>await Refresh(true);
     void Filter(object sender,TextChangedEventArgs e)=>BindPlayers();
     void BindPlayers()
@@ -220,8 +229,10 @@ public partial class MainWindow : Window
     void Folder(object sender,RoutedEventArgs e)
     {
         var layout=Server.Layout;
-        var path=sender==Backup||sender==Copies?layout.Backups:
-            sender==Database||sender==Files?layout.Data:sender==LogsFolder?layout.Logs:layout.Root;
+        var tag=(sender as Button)?.Tag as string;
+        var path=sender==Copies||tag=="backups"?layout.Backups:
+            sender==Database||sender==Files||tag=="data"?layout.Data:
+            sender==LogsFolder||tag=="logs"?layout.Logs:tag=="restored"?layout.Restored:layout.Root;
         try
         {
             if(!Directory.Exists(path))throw new IOException("Папка пока не создана.");
@@ -229,13 +240,6 @@ public partial class MainWindow : Window
                 {UseShellExecute=false,ArgumentList={path}});
         }
         catch(Exception ex){Warning.Text=path+" · "+ex.Message;}
-    }
-    void ShowLog(object sender,RoutedEventArgs e)
-    {
-        new Window{Title="Reborn Server · Последние записи журналов",Width=Math.Min(980,Width),Height=490,Owner=this,
-            WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=Background,
-            Content=new TextBox{Text=log,Style=(Style)Resources[typeof(TextBox)],Margin=new Thickness(12),
-                IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}}.ShowDialog();
     }
     void Explain(object sender,RoutedEventArgs e)=>MessageBox.Show(this,
         "Матчи AI vs AI ещё не подключены к службе. Очередь и сезоны не запущены.","Боты отключены");

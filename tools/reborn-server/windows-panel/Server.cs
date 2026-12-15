@@ -21,9 +21,11 @@ internal record Match(string match_id, string origin_id, string status)
     };
 }
 internal record OverviewData(int profiles, long database_bytes, DateTimeOffset? backup_utc, int pid, int host_pid);
-internal record Status(bool installed, string? status);
+internal record Status(bool installed, string? status, string? startup);
 internal record Entry(DateTime At, string Text, string Original)
 {
+    public bool Issue=>new[]{" WARNING "," ERROR "," CRITICAL ","failed","failure","Unexpected","Forced shutdown","Exception"}
+        .Any(word=>Original.Contains(word,StringComparison.OrdinalIgnoreCase));
     public string Time => At.ToString("dd.MM  HH:mm:ss");
     public static Entry Parse(string line)
     {
@@ -72,7 +74,25 @@ internal static class Server
         var error = p.StandardError.ReadToEndAsync();
         try { await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(args[0]=="restart"?100:55)); }
         catch(TimeoutException) { if(!p.HasExited)p.Kill(); throw; }
-        if (p.ExitCode!=0) throw new IOException(args[0]+" · "+(await error).Trim());
+        if (p.ExitCode!=0)
+        {
+            string message=(await error).Trim();
+            if(message.Length==0)
+            {
+                try
+                {
+                    using var body=JsonDocument.Parse(await output);
+                    message=body.RootElement.GetProperty("error").GetString() switch
+                    {
+                        "FileExistsError"=>"Каталог восстановления уже существует.",
+                        "ValueError"=>"Не удалось проверить данные или копию.",
+                        var code=>code??"Ошибка службы"
+                    };
+                }
+                catch(JsonException){message="Служба не вернула ответ";}
+            }
+            throw new IOException(args[0]+" · "+message);
+        }
         return (await output).Trim();
     }
     public static async Task<T> Query<T>(params string[] args)

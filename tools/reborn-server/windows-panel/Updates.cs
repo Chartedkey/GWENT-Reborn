@@ -115,11 +115,12 @@ internal static class Updates
 public partial class MainWindow
 {
     Package? candidate;
-    bool updating;
+    bool updating, installing;
     async Task CheckUpdates(bool manual)
     {
         if(updating)return;
         updating=true;
+        SyncControls();
         Update.Content="Проверяем обновления…";
         try
         {
@@ -132,17 +133,18 @@ public partial class MainWindow
             Update.Content="Повторить проверку";
             if(manual)MessageBox.Show(this,e.Message,"Проверка обновлений недоступна");
         }
-        finally{updating=false;}
+        finally{updating=false;SyncControls();}
     }
 
     async void UpdateClick(object sender,RoutedEventArgs e)
     {
-        if(updating||switching)return;
+        if(updating||busy)return;
         if(candidate==null)await CheckUpdates(true);
-        if(candidate is not {} release||switching)return;
+        if(candidate is not {} release||busy||exiting)return;
         if(MessageBox.Show(this,$"Установить Reborn Server {release.Version} ({release.Size/1048576.0:N1} МБ)? Панель закроется, работающая служба будет перезапущена после создания копии.",
             "Обновление сервера",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        updating=true;
+        installing=updating=true;
+        SyncControls();
         Update.Content="Загрузка и проверка…";
         try
         {
@@ -153,11 +155,12 @@ public partial class MainWindow
                 var setup=new ProcessStartInfo(path){WorkingDirectory=Path.GetDirectoryName(path)!,UseShellExecute=false,
                     ArgumentList={"--update",Environment.ProcessId.ToString()}};
                 using var proc=Process.Start(setup)??throw new IOException("Установщик не запущен");
+                exiting=true;
                 Close();
             }
             finally{gate.Release();}
         }
         catch(Exception ex){MessageBox.Show(this,ex.Message,"Обновление отменено");}
-        finally{updating=false;Update.Content="Установить "+release.Version;}
+        finally{installing=updating=false;SyncControls();Update.Content="Установить "+release.Version;}
     }
 }

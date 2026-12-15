@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly:AssemblyFileVersion("0.2.2.0")]
+[assembly:AssemblyFileVersion("0.2.3.0")]
 [assembly:AssemblyProduct("Reborn Server")]
 class Setup
 {
@@ -254,6 +254,18 @@ class Setup
     {
         PrepareRoot();
         Check(Home); Check(Old);
+        // A hidden tray window still holds the executable and the app directory.
+        foreach(var process in Process.GetProcessesByName("ControlCenter"))
+        using(process)
+        {
+            try
+            {
+                if(String.Equals(process.MainModule.FileName,Panel,StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Панель Reborn Server открыта. Выберите «Выйти из панели» в трее или закройте окно версии 0.2.2. Службу останавливать не нужно.");
+            }
+            catch(InvalidOperationException){}
+            catch(System.ComponentModel.Win32Exception){}
+        }
         Recover();
         bool existing=Directory.Exists(Home);
         bool registered=Registered();

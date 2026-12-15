@@ -74,10 +74,10 @@
      <StackPanel IsEnabled="False">
       <Button Style="{StaticResource Side}" Tag="&#xE7FC;" Content="Боты"/>
       <Button Style="{StaticResource Side}" Tag="&#xE787;" Content="Сезоны"/>
-      <Button Style="{StaticResource Side}" Tag="&#xE8F5;" Content="Резервные копии" FontSize="17"/>
-      <Button Style="{StaticResource Side}" Tag="&#xE8FD;" Content="Журнал"/>
-      <Button Style="{StaticResource Side}" Tag="&#xE713;" Content="Настройки"/>
      </StackPanel>
+     <Button x:Name="BackupNav" Style="{StaticResource Side}" Tag="&#xE8F5;" Content="Резервные копии" FontSize="17" Click="Navigate"/>
+     <Button x:Name="LogNav" Style="{StaticResource Side}" Tag="&#xE8FD;" Content="Журнал" Click="Navigate"/>
+     <Button x:Name="SettingsNav" Style="{StaticResource Side}" Tag="&#xE713;" Content="Настройки" Click="Navigate"/>
      <Image x:Name="FooterArt" Source="Art/mark.png" Opacity=".20" Width="74" Margin="0,34,0,10"/>
     </StackPanel></ScrollViewer>
    </DockPanel>
@@ -105,13 +105,13 @@
       </StackPanel>
       <Button x:Name="Toggle" IsEnabled="False" Content="Запустить" Click="Manage"/>
       <Button x:Name="Restart" IsEnabled="False" Content="Перезапустить" Click="Manage"/>
-      <Button x:Name="LogButton" Content="Открыть журнал" Click="ShowLog"/>
+      <Button x:Name="LogButton" Content="Открыть журнал" Click="Navigate"/>
      </WrapPanel>
      <TextBlock x:Name="Stats" Style="{StaticResource Caption}" Margin="2,5,0,14"/>
      <UniformGrid x:Name="Cards" Columns="4" Margin="0">
       <Button x:Name="Count" Uid="&#xE716;" Style="{StaticResource Stat}" Tag="Профили" Content="—" Click="Navigate"/>
       <Button x:Name="Database" Uid="&#xEDA2;" Style="{StaticResource Stat}" Tag="База данных" Content="—" ToolTip="Открыть папку данных" Click="Folder"/>
-      <Button x:Name="Backup" Uid="&#xE8F5;" Style="{StaticResource Stat}" Tag="Последняя копия" Content="—" ToolTip="Открыть папку копий" Click="Folder"/>
+      <Button x:Name="Backup" Uid="&#xE8F5;" Style="{StaticResource Stat}" Tag="Последняя копия" Content="—" ToolTip="Резервные копии" Click="Navigate"/>
       <Button Uid="&#xE7FC;" Style="{StaticResource Stat}" Tag="Боты" Content="Отключены" Click="Explain"/>
      </UniformGrid>
      <Border Style="{StaticResource Card}" Margin="0,17">
@@ -168,6 +168,95 @@
        </StackPanel>
       </Border>
      </Grid>
+    </StackPanel>
+    <StackPanel x:Name="Storage" Visibility="Collapsed">
+     <WrapPanel Margin="0,16,0,6">
+      <Button x:Name="MakeBackup" Content="Создать копию сейчас" Background="#543A17" Click="BackupAction"/>
+      <Button x:Name="CheckCopies" Content="Проверить копии" Click="BackupAction"/>
+      <Button Content="Открыть папку" Tag="backups" Click="Folder"/>
+     </WrapPanel>
+     <TextBlock x:Name="Retention" Style="{StaticResource Caption}" Margin="4,6,0,15"/>
+     <Border Style="{StaticResource Card}">
+      <StackPanel>
+       <TextBlock x:Name="Stock" Style="{StaticResource Heading}" Text="Локальные копии"/>
+       <ListBox x:Name="Snapshots" MaxHeight="292" Background="Transparent" Foreground="#F6E8CA" BorderThickness="0"
+            ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SnapshotSelected">
+        <ListBox.ItemTemplate><DataTemplate>
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="1.25*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding Stamp}" FontFamily="Segoe UI" FontSize="15"/>
+          <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="16"/>
+          <TextBlock Grid.Column="2" Text="{Binding Size}" FontSize="16"/>
+          <TextBlock Grid.Column="3" Text="{Binding State}" Foreground="{Binding Color}" FontFamily="Segoe UI" FontSize="15" TextAlignment="Right"/>
+         </Grid>
+        </DataTemplate></ListBox.ItemTemplate>
+       </ListBox>
+       <TextBox x:Name="SnapshotInfo" Margin="0,10,0,0" TextWrapping="Wrap" IsReadOnly="True" FontFamily="Consolas" FontSize="14"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>
+      <TextBlock Style="{StaticResource Heading}" Text="Тестовое восстановление"/>
+      <TextBlock Style="{StaticResource Caption}" Text="Создаётся отдельная база в папке Restored. Рабочая база остаётся без изменений. Для каждого снимка доступно одно восстановление."/>
+      <WrapPanel Margin="0,10,0,0">
+       <Button x:Name="RestoreCopy" IsEnabled="False" Content="Восстановить отдельно" Click="BackupAction"/>
+       <Button Content="Открыть Restored" Tag="restored" Click="Folder"/>
+      </WrapPanel>
+     </StackPanel></Border>
+     <TextBlock x:Name="BackupNotice" Margin="2,14" Foreground="{StaticResource Gold}" FontFamily="Segoe UI" FontSize="16" TextWrapping="Wrap"/>
+    </StackPanel>
+    <StackPanel x:Name="Journal" Visibility="Collapsed">
+     <DockPanel Margin="0,16,0,8">
+      <Button Content="Папка журналов" Tag="logs" DockPanel.Dock="Right" Click="Folder"/>
+      <Button Content="Обновить" DockPanel.Dock="Right" Click="Reload"/>
+      <TextBlock Text="Поиск" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="2,0,12,0"/>
+      <TextBox x:Name="LogQuery" TextChanged="FilterJournal" MaxLength="180" VerticalAlignment="Center"/>
+     </DockPanel>
+     <WrapPanel Margin="0,5,0,14">
+      <CheckBox x:Name="OnlyIssues" Content="Ошибки и предупреждения" VerticalContentAlignment="Center" Click="FilterJournal"
+        Foreground="#EDC47F" FontFamily="Segoe UI" FontSize="15"/>
+      <TextBlock x:Name="LogCount" Style="{StaticResource Caption}" Margin="18,0,0,0"/>
+     </WrapPanel>
+     <Border Style="{StaticResource Card}" Padding="10">
+      <TextBox x:Name="LogText" Height="360" Background="Transparent" BorderThickness="0" FontFamily="Consolas" FontSize="15"
+       VerticalScrollBarVisibility="Auto" IsReadOnly="True" TextWrapping="Wrap"/>
+     </Border>
+     <TextBlock Style="{StaticResource Caption}" Margin="2,12" Text="Сначала новые события. Показано до 60 последних строк каждого журнала, host.log и core.log. Полные журналы и их предыдущие версии доступны в папке."/>
+    </StackPanel>
+    <StackPanel x:Name="Preferences" Visibility="Collapsed">
+     <Border Style="{StaticResource Card}" Margin="0,18,0,0">
+      <StackPanel>
+       <TextBlock Text="Служба Windows" Style="{StaticResource Heading}"/>
+       <DockPanel>
+        <Button x:Name="ChangeStartup" DockPanel.Dock="Right" IsEnabled="False" Click="StartupClick" Content="Изменить автозапуск"/>
+        <TextBlock x:Name="StartupText" VerticalAlignment="Center" TextWrapping="Wrap"/>
+       </DockPanel>
+       <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" Text="Изменение действует при следующей загрузке Windows. Текущее состояние службы не меняется."/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+      <StackPanel>
+       <TextBlock Text="Панель и значок в трее" Style="{StaticResource Heading}"/>
+       <TextBlock x:Name="TrayInfo" Style="{StaticResource Caption}" Text="Панель не запускается при входе в Windows. Крестик скрывает окно. Вернуться можно через значок в трее или ярлык Reborn Server."/>
+       <WrapPanel Margin="0,12,0,0">
+        <Button x:Name="HideWindow" Content="Свернуть в трей" Click="HideClick"/>
+        <Button Content="Выйти из панели" Click="ExitClick" ToolTip="Служба продолжит работать"/>
+        <Button x:Name="StopAll" Content="Остановить сервер и выйти" Click="StopExitClick"/>
+       </WrapPanel>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Heading}" Text="Подключение и файлы"/>
+       <TextBlock Text="127.0.0.1:18765   ·   Только этот компьютер" Foreground="{StaticResource Gold}"/>
+       <TextBlock Style="{StaticResource Caption}" Text="Подключение игровых клиентов по домашней сети пока недоступно." Margin="0,6,0,12"/>
+       <TextBox x:Name="PathDetails" IsReadOnly="True" TextWrapping="Wrap"/>
+       <WrapPanel Margin="0,8,0,0">
+        <Button Content="Папка сервера" Click="Folder"/>
+        <Button Content="База данных" Tag="data" Click="Folder"/>
+        <Button Content="Журналы" Tag="logs" Click="Folder"/>
+       </WrapPanel>
+      </StackPanel>
+     </Border>
     </StackPanel>
    </StackPanel>
   </ScrollViewer>

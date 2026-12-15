@@ -76,8 +76,8 @@ try:
     assert restored.is_relative_to(root / 'Restored') and restored.is_file()
     run(home/'ControlCenter/ControlCenter.exe','--smoke')
     assert json.loads(run(cli,'health'))['status']=='ok'
-    assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','profiles','history'))
-    print('PASS WPF smoke, screenshots, service after panel exit', flush=True)
+    assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','profiles','history','backups','journal','settings'))
+    print('PASS WPF, tray hide/reopen, backup/restore, log search, startup modes, screenshots, service after panel exit', flush=True)
     os.environ['REBORN_CI_VOLUME'] = 'ignored-after-registration'
     link.unlink()
     link.mkdir()

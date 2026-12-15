@@ -1,7 +1,7 @@
-name: Reborn Server W2.1.1 Windows single folder
+name: Reborn Server W2.2 Windows management
 on:
   push:
-    branches: [exp/m4-windows-single-root-w211]
+    branches: [exp/m4-windows-management-w22]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
         run: ./tools/reborn-server/windows-setup/build.ps1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: Reborn-Server-0.2.2-Windows-x64
+          name: Reborn-Server-0.2.3-Windows-x64
           path: candidate/*
           if-no-files-found: error
           compression-level: 0
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: Reborn-Server-0.2.2-Windows-x64
+          name: Reborn-Server-0.2.3-Windows-x64
           path: candidate
       - name: Install, exercise WPF and verify data after replacement
         run: python -X utf8 -B tools/reborn-server/windows-setup/test_setup.py
@@ -83,10 +83,35 @@ jobs:
           global-json-file: windows/global.json
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: Reborn-Server-0.2.2-Windows-x64
+          name: Reborn-Server-0.2.3-Windows-x64
           path: candidate
       - name: Build the unmodified W1 baseline
         working-directory: original
         run: ./tools/reborn-server/windows/build.ps1
       - name: Force rollback, then update W1 in place
         run: python -X utf8 -B tools/reborn-server/windows-setup/test_upgrade.py
+  installed-022:
+    runs-on: windows-2025
+    needs: control-center
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: original
+          ref: be18b5f4770e657a5b6362ed39f6410813b2fce0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: Reborn-Server-0.2.3-Windows-x64
+          path: candidate
+      - name: Build the unmodified 0.2.2 baseline
+        working-directory: original
+        run: ./tools/reborn-server/windows-setup/build.ps1
+      - name: Update existing installation on its own drive
+        run: python -X utf8 -B tools/reborn-server/windows-setup/test_022.py

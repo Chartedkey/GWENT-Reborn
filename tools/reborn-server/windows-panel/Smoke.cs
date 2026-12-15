@@ -45,7 +45,7 @@ public partial class MainWindow
             await Refresh(true);
             await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Capture("overview");
-            Page(true);
+            Page(Profiles);
             await Refresh(true);
             Search.Text="тест";
             Check(Players.Items.Count==1&&Info.Text.Contains(long.MaxValue.ToString()),"search");
@@ -56,14 +56,48 @@ public partial class MainWindow
             await RenderDetails();
             Check(Info.Text.Contains("Согласован"),"history");
             Capture("history");
-            Page(false);
+            Check(tray?.Visible==true&&trayStop?.Enabled==true&&trayStart?.Enabled==false,"tray installed");
+            Close();
+            Check(!IsVisible&&tray?.Visible==true,"close to tray");
+            using(var second=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                Environment.ProcessPath!){UseShellExecute=false})!)
+            {
+                await second.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                for(int n=0;n<50&&!IsVisible;n++)await Task.Delay(100);
+                Check(second.ExitCode==0&&IsVisible,"reopen running instance");
+            }
+            Check((await Server.Query<Status>("status")).status=="Running","closing did not stop service");
+            Page(BackupNav);
+            await Refresh(true);
+            Check(Snapshots.Items.Count>=2,"inventory");
+            await Maintain("backup");
+            var created=Snapshots.SelectedItem as Snapshot;
+            Check(created is {valid:true,manual:true,restored:false}&&RestoreCopy.IsEnabled,"new manual copy");
+            await Maintain("restore",created);
+            Check(File.Exists(Path.Combine(Server.Layout.Restored,created!.name,"reborn-server.sqlite3"))&&
+                !RestoreCopy.IsEnabled,"separate test restore");
+            Capture("backups");
+            Page(LogNav);
+            await Refresh(true);
+            LogQuery.Text="restore";
+            Check(LogText.Text.Contains("restore"),"log search");
+            LogQuery.Text="";
+            Capture("journal");
+            Page(SettingsNav);
+            await Command("startup","manual");
+            Check(current?.startup=="Manual"&&running,"manual service start");
+            await Command("startup","auto");
+            Check(current?.startup=="Automatic"&&running,"auto service start");
+            Capture("settings");
+            Page(Home);
             await Command("restart");
             Check(running&&Warning.Text=="","restart");
             await Command("stop");
-            Check(!running&&Toggle.IsEnabled&&Warning.Text=="","stop");
+            Check(!running&&Toggle.IsEnabled&&Warning.Text==""&&trayStart?.Enabled==true&&trayStop?.Enabled==false,"stop");
             await Command("start");
             Check(running&&Count.Content.ToString()=="2"&&Warning.Text=="","start");
-            Application.Current.Shutdown(0);
+            ExitPanel();
+            Check(tray==null,"tray disposed");
         }
         catch(Exception error)
         {

@@ -131,9 +131,35 @@ class Core:
             if self.cycle.today != previous:
                 self.last_verified = prune(self.cycle.local)
 
+    def inventory(self, parent):
+        # Explicit refresh only. Like rotation, ignore unknown names and never follow links.
+        items = []
+        if parent.exists():
+            for bundle in parent.iterdir():
+                if not BUNDLE.fullmatch(bundle.name):
+                    continue
+                row = dict(name=bundle.name, manual="-manual-" in bundle.name, valid=False,
+                           restored=False, created=None, size=None, sha256=None)
+                try:
+                    ordinary(bundle)
+                    stamp = ordinary(bundle / "manifest.json").stat().st_mtime
+                    row["created"] = datetime.fromtimestamp(stamp, timezone.utc).isoformat()
+                    manifest = manifest_for(bundle)
+                    with connection(bundle / DATABASE, read_only=True) as db:
+                        verify_revision(db)
+                    row.update(valid=True, size=manifest["size"], sha256=manifest["sha256"],
+                               restored=ordinary(self.restored / bundle.name).exists())
+                except (OSError, ValueError, TypeError, OverflowError, sqlite3.Error):
+                    logging.warning("Snapshot verification failed: %s", bundle.name)
+                items.append(row)
+        return dict(daily=KEEP_DAILY, manual=KEEP_MANUAL,
+                    items=sorted(items, key=lambda row: row["created"] or "", reverse=True))
+
     def maintenance(self, action, args):
         with self.backup_lock:
             parent = ordinary(self.cycle.local)
+            if action == "backup-list":
+                return self.inventory(parent)
             if action == "backup":
                 bundle = snapshot(self.config.database, parent, datetime.now(timezone.utc).date(), manual=True)
                 logging.info("Manual snapshot verified %s", bundle.name)
@@ -159,7 +185,7 @@ class Core:
         if not isinstance(request, dict) or request.get("version") != 1:
             raise ValueError("Invalid protocol version")
         action, args = request["action"], request.get("args", {})
-        if action in ("backup", "restore"):
+        if action in ("backup", "restore", "backup-list"):
             return self.maintenance(action, args)
         if action in ("overview", "profile-list"):
             with connection(self.config.database, read_only=True) as db:
@@ -210,7 +236,7 @@ def run(config, single_root=False):
                         if request == {"action": "shutdown", "version": 1}:
                             break
                         result = core.command(request)
-                        if request["action"] not in ("overview", "profile-list", "history"):
+                        if request["action"] not in ("overview", "profile-list", "history", "backup-list"):
                             logging.info("Completed %s", request["action"])
                         respond({"ok": True, "result": result})
                     except (KeyError, TypeError, ValueError, OSError, sqlite3.Error, AttributeError) as error:
