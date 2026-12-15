@@ -6,6 +6,7 @@ internal static class CasualPatch
     internal static void Apply(ModuleDefinition module)
     {
         var hooks = AddHooks(module);
+        BindMenuLifecycle(module, hooks);
         var practice = module.GetType("GwentAI.Practice.PracticeAI");
         var install = practice.Methods.Single(method => method.Name == "Install");
         var first = install.Body.Instructions[0];
@@ -70,6 +71,31 @@ internal static class CasualPatch
                     instruction.Operand = replacement.Methods.Single(item => item.FullName == called.FullName);
         }
         module.Types.Remove(existing);
+        BindMenuLifecycle(module, replacement);
+    }
+
+    // Register independently of card data/Practice initialization. Use only
+    // references already present in this pinned MelonLoader 0.5.7 build.
+    private static void BindMenuLifecycle(ModuleDefinition module, TypeDefinition hooks)
+    {
+        var mod = module.GetType("GwentAI.GwentAIMod");
+        var init = mod.Methods.Single(m => m.Name == "OnInitializeMelon").Body;
+        var update = mod.Methods.Single(m => m.Name == "OnUpdate").Body;
+        var install = hooks.Methods.Single(m => m.Name == "Install");
+        if (init.Instructions.Any(i => i.Operand == install)) return;
+        var entry = update.Instructions.Single(i => i.Operand is MethodReference method &&
+            method.DeclaringType.FullName == "GwentAI.Practice.PracticeAI" && method.Name == "Install");
+        var args = update.Instructions.Skip(update.Instructions.IndexOf(entry) - 6).Take(6).ToArray();
+        if (!args.Select(i => i.OpCode).SequenceEqual(new[] {
+            OpCodes.Ldarg_0, OpCodes.Call, OpCodes.Ldarg_0, OpCodes.Call, OpCodes.Ldftn, OpCodes.Newobj }))
+            throw new InvalidDataException("Unexpected Practice install arguments.");
+        var first = init.Instructions[0];
+        foreach (var arg in args)
+            init.GetILProcessor().InsertBefore(first, arg.Operand is MethodReference method
+                ? Instruction.Create(arg.OpCode, method) : Instruction.Create(arg.OpCode));
+        init.GetILProcessor().InsertBefore(first, Instruction.Create(OpCodes.Call, install));
+        update.GetILProcessor().InsertBefore(update.Instructions[0],
+            Instruction.Create(OpCodes.Call, hooks.Methods.Single(m => m.Name == "Tick")));
     }
 
     private static TypeDefinition AddHooks(ModuleDefinition module)

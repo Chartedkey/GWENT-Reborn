@@ -2,4 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../tools/lan-core/client/InviteGate.cs" Link="InviteGate.cs" />
+  </ItemGroup>
 </Project>

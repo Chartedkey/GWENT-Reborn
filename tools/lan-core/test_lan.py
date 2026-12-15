@@ -277,7 +277,19 @@ async def test(root, folder):
                 for player in (A, B):
                     await rpc(player, "presence", state="menu")
 
-            await presence()
+            # Launcher pairing cannot stand in for a game reporting menu.
+            await rpc(B, "launcher")
+            first = await rpc(A, "presence", state="menu")
+            assert first["peer_connected"] and first["peer_state"] == "offline"
+            assert (await legacies[A].route("POST", "/invitations", {}))[0] == 409
+            assert (await rpc(B, "presence", state="menu"))["peer_state"] == "menu"
+            assert (await rpc(A, "status"))["peer_state"] == "menu"
+            code, invitation = await legacies[A].route("POST", "/invitations", {})
+            assert code == 201 and (await rpc(B, "status"))["room"] is not None
+            assert (await legacies[A].route("DELETE", f"/invitations/{invitation['id']}", {}))[0] == 200
+            for player in (A, B):
+                snapshot = await rpc(player, "status")
+                assert snapshot["room"] is None and snapshot["peer_state"] == "menu"
             sid = (await rpc(A, "status"))["session"]
             await rpc(B, "presence", state="busy")
             code, _ = await legacies[A].route("POST", "/invitations", {})

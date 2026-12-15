@@ -2,6 +2,7 @@ using System.Reflection;
 using CrimsonUI;
 using GwentUnity;
 using HarmonyLib;
+using Lan = RebornLan.Client;
 
 AppDomain.CurrentDomain.AssemblyResolve += (_, request) =>
     new AssemblyName(request.Name).Name is "UnityEngine.UI" or "UnityEngine.CoreModule"
@@ -17,13 +18,15 @@ Invoke("Install", harmony, (Action<string>)log.Add);
 Require(harmony.Hooks.Count == 0, "opt-out leaves the client alone");
 Environment.SetEnvironmentVariable("GWENT_AI_CASUAL", "1");
 Invoke("Install", harmony, (Action<string>)log.Add);
-Require(harmony.Hooks.Count == 12 && log.Count == 0, "native hooks resolve on install");
+Require(harmony.Hooks.Count == 12 && log.Contains("[Casual] ui_hooks_ok"), "native hooks resolve on install");
 
 var menu = new AppMainMenuMultiplayerState();
 var panel = GwentUIManager.Instance.PopupManager;
 menu.OpenFriendTile();
 Require(menu.StockFriendTileActions == 1, "the offline Friend Match tile keeps its original behavior");
-Require(!menu.Open() && panel.Errors == 1, "failed AI initialization blocks Casual");
+Require(!menu.Open() && panel.Control.CurrentPopupData != null, "menu independent of Practice initialization");
+panel.Control.Click(PopupData.EResult.Accept);
+Require(panel.Errors == 1 && menu.DeckSelections == 0, "missing AI cannot start a match");
 ready.SetValue(null, true);
 Require(!menu.Open() && panel.Control.CurrentPopupData?.title == "Choose Opponent", "open mode choice: " + string.Join(" | ", log));
 Require(panel.Control.Pair(PopupData.EResult.Accept).Text == "PLAY VS AI" &&
@@ -85,15 +88,39 @@ Require(step.Invoke(null, [true, true, 0.1, 3.0]).ToString() == "Wait" &&
         step.Invoke(null, [false, true, 25.0, 3.0]).ToString() == "Drop", "wait is bounded and cancellation wins");
 Environment.SetEnvironmentVariable("REBORN_LAN_HTTP", "1");
 ready.SetValue(null, true);
-RebornLan.Client.Confirmed = true;
-RebornLan.Client.Busy = true;
+menu.Open();
+friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
+void Refresh(string reason, string explanation)
+{
+    hooks.GetField("s_CheckedAt", BindingFlags.NonPublic | BindingFlags.Static)
+        .SetValue(null, unchecked(Environment.TickCount - 300));
+    Invoke("Tick");
+    Require(Lan.InviteStatus() == reason && log.Last(line => line != "[Casual] popup_open") == "[Casual] " + reason &&
+        ReferenceEquals(friend, panel.Control.Pair(PopupData.EResult.ThirdOption)) &&
+        friend.Button.Enabled == (reason == "ready") && friend.Label.Enabled == friend.Button.Enabled &&
+        panel.Control.Message.Contains(explanation), "live Friend state: " + reason);
+}
+Refresh("adapter_not_installed", "adapter");
+Lan.Installed = true;
+Refresh("local_presence_missing", "gateway");
+Lan.Confirmed = true;
+Refresh("peer_offline", "main menu");
+Lan.Peer = "menu";
+Refresh("ready", "");
+Require(panel.Control.Message == "", "cleared explanation");
+Lan.Room = true;
+Refresh("room_active", "already active");
+Lan.Room = false;
+Lan.Peer = "busy";
+Refresh("peer_busy", "busy");
+panel.Control.Click(PopupData.EResult.Cancel);
 menu.Open();
 friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
 Require(!friend.Button.Enabled && !friend.Label.Enabled && friend.Text == "PLAY WITH FRIEND", "busy guest cannot be invited: " + friend.Text + " " + string.Join(" | ", log));
 panel.Control.Click(PopupData.EResult.ThirdOption);
 Require(RebornLan.Client.Invites == 0, "busy guest dispatch blocked");
 panel.Control.Click(PopupData.EResult.Cancel);
-RebornLan.Client.Busy = false;
+Lan.Peer = "menu";
 menu.Open();
 friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
 Require(friend.Button.Enabled && friend.Label.Enabled, "confirmed session enables friend");
@@ -101,17 +128,25 @@ RebornLan.Client.BeforeInvite = () => Require(panel.Control.ParentLayer == null 
     "the choice fully releases input before dispatching an invitation");
 panel.Control.Click(PopupData.EResult.ThirdOption);
 Require(RebornLan.Client.Invites == 1 && menu.DeckSelections == 2, "friend uses the original adapter invitation path");
+Lan.Room = true;
+menu.Open();
+friend = panel.Control.Pair(PopupData.EResult.ThirdOption);
+Refresh("room_active", "already active");
+Lan.Room = false;
+Refresh("ready", "");
+panel.Control.Click(PopupData.EResult.Cancel);
+Require(panel.Control.StockLayoutRestored && panel.Control.ParentLayer == null, "cancel restores layout and input");
 menu.OpenFriendTile();
 Require(RebornLan.Client.Invites == 2 && menu.StockFriendTileActions == 1, "the PLAY tile uses the same LAN invitation path");
-RebornLan.Client.Busy = true;
+Lan.Peer = "busy";
 menu.OpenFriendTile();
 Require(RebornLan.Client.Invites == 2 && menu.StockFriendTileActions == 1, "the PLAY tile cannot invite a busy peer");
-RebornLan.Client.Busy = false;
+Lan.Peer = "menu";
 menu.Open();
 panel.Control.Click(PopupData.EResult.Accept);
 Require(menu.DeckSelections == 3, "confirmed LAN session preserves Play vs AI");
 Environment.SetEnvironmentVariable("REBORN_LAN_HTTP", null);
-Require(log.Count == 0, "no hook errors");
+Require(log.All(line => line.StartsWith("[Casual] ") && !line.Contains("failed")), string.Join(" | ", log));
 Console.WriteLine("PASS: packaged Casual hooks, disabled friend, cancel, repeated selection, local recovery, bounded search and Practice isolation.");
 
 object Invoke(string name, params object[] values) =>

@@ -41,6 +41,13 @@ if (args is ["--verify-unified-routing", var fixtureRoot, var package])
     return;
 }
 
+if (args is ["--m42-casual-update", var priorCasual, var nextCasual])
+{
+    await MelonIntegrityTests.VerifyUpdate(priorCasual, nextCasual, "0.3.3-test.28", "0.3.3-test.29",
+        runtimeChanges: true, runtimeComponentChanges: false);
+    return;
+}
+
 if (args is ["--unified-profile-update", var accepted, var candidate])
 {
     await MelonIntegrityTests.VerifyUpdate(accepted, candidate, "0.3.3-test.27", "0.3.3-test.28");

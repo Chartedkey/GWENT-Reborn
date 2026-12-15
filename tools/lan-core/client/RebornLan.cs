@@ -21,20 +21,26 @@ namespace RebornLan
 {
     public sealed class Client : MelonMod
     {
-        private static volatile JObject status;
+        // Only consume the poll on Unity's thread. Discard replies from a previous menu.
+        private static JObject status;
+        private static JObject pendingStatus;
+        private static int generation, responseGeneration = -1;
+        private static bool? acknowledged;
+        private static float validUntil;
+        private static bool inMenu;
+        private static string lastReason;
         private static volatile JObject receipt;
-        private static volatile bool available;
         private static volatile bool installed;
         private static string endpoint;
         private static int polling;
         private static float nextPoll;
         private static string matchId;
         private static bool lastMenu;
-        private bool announced;
         private static FieldInfo mask;
 
         public override void OnInitializeMelon()
         {
+            MelonLogger.Msg("[Casual] lan_loaded");
             int port;
             string token = Environment.GetEnvironmentVariable("REBORN_LAN_LOCAL_TOKEN");
             if (!int.TryParse(Environment.GetEnvironmentVariable("REBORN_LAN_HTTP"), out port) ||
@@ -43,6 +49,7 @@ namespace RebornLan
             foreach (char c in token)
                 if (!Uri.IsHexDigit(c)) return;
 
+            MelonLogger.Msg("[Casual] lan_env_ok");
             var harmony = new HarmonyLib.Harmony("com.chartedkey.gwent-reborn.lan");
             try
             {
@@ -57,10 +64,14 @@ namespace RebornLan
                 Patch(harmony, typeof(AppPWFJoinLobbyState), "HandleGameDisrupted", null, "ResetAuthority");
                 Patch(harmony, typeof(OnlineNetworkConnector), "HandleGameDisrupted", null, "ResetAuthority");
                 Patch(harmony, typeof(AppGameOutcomeState), "GatherCombatResults", null, "Outcome");
+                Patch(harmony, typeof(AppMainMenuStateV2), "PrepareState", null, "MenuPrepared");
+                Patch(harmony, typeof(AppMainMenuStateV2), "OnLeaveState", "MenuLeaving", null);
                 installed = true;
+                MelonLogger.Msg("[Casual] lan_hooks_ok");
             }
             catch (Exception error)
             {
+                MelonLogger.Error("[Casual] adapter_not_installed");
                 harmony.UnpatchSelf();
                 MelonLogger.Error("LAN core unavailable: " + error.GetType().Name);
             }
@@ -75,10 +86,22 @@ namespace RebornLan
                 postfix == null ? null : new HarmonyMethod(AccessTools.DeclaredMethod(typeof(Client), postfix)));
         }
 
+        private static void MenuPrepared() { inMenu = true; MelonLogger.Msg("[Casual] menu_enter"); }
+        private static void MenuLeaving() { inMenu = false; Invalidate(); MelonLogger.Msg("[Casual] menu_leave"); }
+
+        private static void Invalidate()
+        {
+            generation++;
+            status = null;
+            nextPoll = 0;
+        }
+
         private static bool AtMenu()
         {
+            if (!inMenu) return false;
             var app = ASingleton<GwentApp>.Instance;
-            return app != null && app.Battle == null && !string.IsNullOrEmpty(endpoint);
+            var manager = ASingleton<FriendMatchManager>.Instance;
+            return app != null && app.Battle == null && manager != null && manager.IsInitialzied;
         }
 
         public override void OnUpdate()
@@ -88,29 +111,54 @@ namespace RebornLan
             bool menu = AtMenu();
             if (menu != lastMenu)
             {
-                available = false;
                 lastMenu = menu;
-                nextPoll = 0;
+                Invalidate();
             }
-            if (Time.realtimeSinceStartup < nextPoll || Interlocked.Exchange(ref polling, 1) != 0) return;
-            nextPoll = Time.realtimeSinceStartup + 1f;
-            ThreadPool.QueueUserWorkItem(Poll, menu);
-            if (!announced && status != null)
+            float now = Time.realtimeSinceStartup;
+            if (Interlocked.CompareExchange(ref polling, 0, 0) == 0)
             {
-                announced = true;
-                MelonLogger.Msg("LAN gateway confirmed the local session.");
+                if (responseGeneration == generation)
+                {
+                    status = pendingStatus;
+                    // TTL is measured from dispatch, never from a delayed Unity frame.
+                    validUntil = nextPoll + 9f;
+                    bool confirmed = status != null;
+                    if (acknowledged != confirmed)
+                    {
+                        acknowledged = confirmed;
+                        MelonLogger.Msg(confirmed ? "[Casual] presence_ack" : "[Casual] presence_failed");
+                    }
+                }
+                responseGeneration = -1;
+                pendingStatus = null;
+                if (now >= nextPoll)
+                {
+                    nextPoll = now + 1f;
+                    Interlocked.Exchange(ref polling, 1);
+                    ThreadPool.QueueUserWorkItem(Poll, new object[] { generation, menu });
+                }
+            }
+            string reason = InviteStatus();
+            if (lastReason != reason)
+            {
+                lastReason = reason;
+                MelonLogger.Msg("[Casual] " + reason);
             }
         }
 
         private static void Poll(object state)
         {
+            var args = (object[])state;
+            responseGeneration = (int)args[0];
             try
             {
-                var response = Request(new JObject { ["op"] = "presence", ["state"] = (bool)state ? "menu" : "busy" });
-                if (response["session"] == null)
+                var response = Request(new JObject { ["op"] = "presence", ["state"] = (bool)args[1] ? "menu" : "busy" });
+                ulong peer;
+                if (string.IsNullOrEmpty((string)response["session"]) ||
+                    !ulong.TryParse((string)response["peer"], out peer) || peer == 0 ||
+                    response["room"] == null || response["peer_state"] == null)
                     throw new InvalidDataException("Gateway did not confirm the session.");
-                status = response;
-                available = true;
+                pendingStatus = response;
                 JObject pending = receipt;
                 if (pending != null)
                 {
@@ -121,40 +169,40 @@ namespace RebornLan
             }
             catch
             {
-                status = null;
-                available = false;
+                // An unconfirmed poll clears readiness. A failed receipt stays queued.
             }
             finally { Interlocked.Exchange(ref polling, 0); }
         }
 
-        public static bool CanInvite()
+        private static bool LocalMenu()
         {
-            var current = status;
-            return installed && available && AtMenu() && current != null &&
-                (string)current["peer_state"] == "menu" && current["room"].Type == JTokenType.Null;
+            return installed && status != null && Time.realtimeSinceStartup < validUntil && AtMenu();
         }
+
+        public static bool CanInvite() { return InviteStatus() == "ready"; }
 
         public static string InviteStatus()
         {
-            var current = status;
-            if (!installed || !available || current == null) return "LAN unavailable";
-            return (string)current["peer_state"] == "busy" ? "Friend is busy" :
-                (string)current["peer_state"] == "offline" ? "Friend is offline" : "Play with Friend";
+            return InviteGate.Reason(installed, LocalMenu(), status == null ? null : (string)status["peer_state"],
+                status != null && status["room"].Type != JTokenType.Null);
         }
 
-        public static void Invite()
+        public static bool Invite()
         {
-            if (!CanInvite()) return;
+            if (!CanInvite()) return false;
             ulong peer = ulong.Parse((string)status["peer"]);
             var manager = ASingleton<FriendMatchManager>.Instance;
-            if (manager == null || !manager.IsInitialzied) return;
+            Invalidate();
             manager.FriendToInvite = peer;
             manager.OnPlayWithFriend.Invoke();
+            MelonLogger.Msg("[Casual] invite_dispatched");
+            return true;
         }
 
         private static bool Incoming()
         {
-            return installed && available && AtMenu() && status != null;
+            // The incoming invitation itself already occupies a room.
+            return LocalMenu();
         }
 
         private static void Entering(AppPWFJoinLobbyState __instance)

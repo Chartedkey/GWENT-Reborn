@@ -18,6 +18,8 @@ internal static class LocalCasual
     private static bool s_Confirmed;
     private static bool s_Closing;
     private static bool s_Configured;
+    private static string s_Reason;
+    private static int s_CheckedAt;
     private static object s_LayoutPopup;
     private static bool s_Installed;
     private static object s_LayoutOwner;
@@ -30,8 +32,13 @@ internal static class LocalCasual
 
     internal static void Install(object harmony, Action<string> log)
     {
-        if (Environment.GetEnvironmentVariable("GWENT_AI_CASUAL") != "1" || s_Installed)
+        if (s_Installed) return;
+        if (Environment.GetEnvironmentVariable("GWENT_AI_CASUAL") != "1")
+        {
+            log("[Casual] casual_env_missing");
             return;
+        }
+        log("[Casual] ai_loaded");
         s_Log = log;
         try
         {
@@ -44,7 +51,8 @@ internal static class LocalCasual
             s_CasualReady = Field(casual, "s_Active");
             s_MenuAction = Method(client, "OnCasualPanelPressed", 0);
 
-            // Install the network guard first, then the menu entry last.
+            // Fail closed with a visible error if a subsequent binding fails.
+            Patch(harmony, s_MenuAction, "MenuPrefix", null);
             Patch(harmony, Method(matchmaking, "StartMatchmaking", 1), "NetworkPrefix", null);
             Patch(harmony, Method(matchmaking, "CheckForUpdate", 0), "AvailabilityPrefix", null);
             Patch(harmony, Method(setup, "HandleMatchmakingCancelled", 0), "DeckPickerPrefix", null);
@@ -57,12 +65,13 @@ internal static class LocalCasual
             Patch(harmony, Method(popup, "HandleDialogResult", 1), "ResultPrefix", null);
             Patch(harmony, Method(client, "OnLeaveState", 1), "LeaveMenuPrefix", null);
             Patch(harmony, Method(client, "OnInvitePanePressed", 0), "FriendTilePrefix", null);
-            Patch(harmony, s_MenuAction, "MenuPrefix", null);
             s_Installed = true;
+            log("[Casual] ui_hooks_ok");
         }
         catch (Exception error)
         {
-            log("Reborn Casual: could not install local menu: " + error);
+            log("[Casual] ui_hooks_failed");
+            log("Reborn Casual: could not install local menu: " + error.GetType().Name);
         }
     }
 
@@ -86,7 +95,7 @@ internal static class LocalCasual
             return false;
         try
         {
-            if (!s_Installed || !(bool)s_CasualReady.GetValue(null))
+            if (!s_Installed)
             {
                 ShowError();
                 return false;
@@ -96,6 +105,7 @@ internal static class LocalCasual
             Set(data, "title", "Choose Opponent");
             Set(data, "titleIsLocKey", false);
             Set(data, "messageIsLocKey", false);
+            Set(data, "message", Explanation(Reason()));
             Set(data, "acceptButtonKeyOverride", AiLabel);
             Set(data, "thirdOptionButtonKeyOverride", FriendLabel);
             Set(data, "cancelButtonKeyOverride", CancelLabel);
@@ -107,10 +117,11 @@ internal static class LocalCasual
             s_Menu = __instance;
             s_Choice = data;
             Call(panel, "ShowPopupGeneric", new[] { data });
+            if (s_Choice != null) s_Log("[Casual] popup_open");
         }
         catch (Exception error)
         {
-            s_Log("Reborn Casual: could not show opponent selection: " + error);
+            s_Log("Reborn Casual: could not show opponent selection: " + error.GetType().Name);
             CloseFailedChoice();
         }
         return false;
@@ -128,19 +139,64 @@ internal static class LocalCasual
             return;
         try
         {
-            var bindings = (System.Collections.IDictionary)Get(__instance, "m_Bindings");
-            var resultType = Field(s_Choice.GetType(), "PopupResult").FieldType;
-            var friend = Get(bindings[Enum.Parse(resultType, "ThirdOption")], "Pair");
-            var enabled = Equals(LanCall("CanInvite"), true);
-            Call(Get(friend, "Button"), "SetEnabled", new object[] { enabled });
-            Call(Get(friend, "Label"), "SetEnabled", new object[] { enabled });
+            Refresh(__instance, true);
             StackButtons(__instance);
             s_Configured = true;
         }
         catch (Exception error)
         {
-            s_Log("Reborn Casual: opponent popup configuration failed: " + error);
+            s_Log("Reborn Casual: opponent popup configuration failed: " + error.GetType().Name);
         }
+    }
+
+    private static string Reason() => LanCall("InviteStatus") as string ?? "adapter_not_installed";
+
+    private static string Explanation(string reason)
+    {
+        if (reason == "ready") return "";
+        if (reason == "room_active") return "Friend Match: an invitation or match is already active.";
+        if (reason == "peer_busy") return "Friend Match: your friend is busy.";
+        if (reason == "peer_offline") return "Waiting for your friend to reach the main menu.";
+        if (reason == "local_presence_missing") return "Waiting for the LAN gateway to confirm your game.";
+        return string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REBORN_LAN_HTTP"))
+            ? "To play with a friend, connect to LAN in the launcher."
+            : "LAN adapter unavailable. Check the launcher diagnostics.";
+    }
+
+    // Called on the Unity thread, including while the native popup owns input.
+    // Only read the adapter's last snapshot. No HTTP, rebinding or new popup.
+    internal static void Tick()
+    {
+        if (!s_Configured || s_Closing || s_Choice == null || s_LayoutPopup == null) return;
+        if (unchecked((uint)(Environment.TickCount - s_CheckedAt)) < 250u) return;
+        try
+        {
+            if (ReferenceEquals(s_Choice, Get(s_LayoutPopup, "CurrentPopupData")))
+                Refresh(s_LayoutPopup, false);
+        }
+        catch (Exception)
+        {
+            s_Log("[Casual] ui_refresh_failed");
+            CloseFailedChoice();
+        }
+    }
+
+    private static void Refresh(object popup, bool force)
+    {
+        s_CheckedAt = Environment.TickCount;
+        var reason = Reason();
+        if (!force && reason == s_Reason) return;
+        var bindings = (System.Collections.IDictionary)Get(popup, "m_Bindings");
+        var resultType = Field(s_Choice.GetType(), "PopupResult").FieldType;
+        var friend = Get(bindings[Enum.Parse(resultType, "ThirdOption")], "Pair");
+        bool enabled = reason == "ready";
+        Call(Get(friend, "Button"), "SetEnabled", new object[] { enabled });
+        Call(Get(friend, "Label"), "SetEnabled", new object[] { enabled });
+        string message = Explanation(reason);
+        Set(s_Choice, "message", message);
+        Call(Get(popup, "m_MessageLabel"), "SetRawText", new object[] { message });
+        s_Reason = reason;
+        s_Log("[Casual] " + reason);
     }
 
     private static void VisiblePostfix(object __instance)
@@ -158,7 +214,7 @@ internal static class LocalCasual
         }
         catch (Exception error)
         {
-            s_Log("Reborn Casual: could not close invalid opponent popup: " + error);
+            s_Log("Reborn Casual: could not close invalid opponent popup: " + error.GetType().Name);
         }
         finally
         {
@@ -240,7 +296,7 @@ internal static class LocalCasual
         }
         catch (Exception error)
         {
-            s_Log("Reborn Casual: could not restore native popup layout: " + error);
+            s_Log("Reborn Casual: could not restore native popup layout: " + error.GetType().Name);
         }
         finally
         {
@@ -289,16 +345,23 @@ internal static class LocalCasual
             CloseChoice(PopupManager(), data);
             ClearChoice();
             if (choice == "ThirdOption")
-                LanCall("Invite");
+            {
+                if (!Equals(LanCall("Invite"), true)) ShowError();
+            }
             else if (choice == "Accept")
             {
+                if (!(bool)s_CasualReady.GetValue(null))
+                {
+                    ShowError();
+                    return false;
+                }
                 s_Confirmed = true;
                 s_MenuAction.Invoke(menu, null);
             }
         }
         catch (Exception error)
         {
-            s_Log("Reborn Casual: opponent selection could not finish: " + error);
+            s_Log("Reborn Casual: opponent selection could not finish: " + error.GetType().Name);
             ClearChoice();
             ShowError();
         }
@@ -327,7 +390,8 @@ internal static class LocalCasual
     {
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REBORN_LAN_HTTP")))
             return true;
-        LanCall("Invite");
+        if (!Equals(LanCall("Invite"), true))
+            ShowMessage(Explanation(Reason()));
         return false;
     }
 
@@ -364,7 +428,7 @@ internal static class LocalCasual
         }
         catch (Exception error)
         {
-            s_Log("Reborn Casual: closing opponent selection on menu exit failed: " + error);
+            s_Log("Reborn Casual: closing opponent selection on menu exit failed: " + error.GetType().Name);
         }
         finally
         {
@@ -374,6 +438,7 @@ internal static class LocalCasual
 
     private static void ClearChoice()
     {
+        s_Reason = null;
         s_Configured = false;
         s_Choice = null;
         s_Menu = null;
@@ -446,21 +511,25 @@ internal static class LocalCasual
         catch (Exception error)
         {
             if (s_Log != null)
-                s_Log("Reborn Casual: could not return to deck selection: " + error);
+                s_Log("Reborn Casual: could not return to deck selection: " + error.GetType().Name);
         }
     }
 
-    private static void ShowError()
+    private static void ShowError() => ShowMessage(s_Installed
+        ? "The local match could not start. Please try again."
+        : "Casual menu hooks failed. Collect the launcher diagnostics.");
+
+    private static void ShowMessage(string message)
     {
         try
         {
             Call(PopupManager(), "ShowAcceptPopup", new object[] { "Casual Match",
-                "The local match could not start. Please try again.", false, false, false });
+                message, false, false, false });
         }
         catch (Exception error)
         {
             if (s_Log != null)
-                s_Log("Reborn Casual: could not show the error popup: " + error);
+                s_Log("Reborn Casual: could not show the error popup: " + error.GetType().Name);
         }
     }
 
