@@ -33,7 +33,9 @@ for seat in ('P1', 'P2'):
     with socket.create_connection((host, int(port)), timeout=2):
         print('SETTINGS', json.dumps({'seat': seat, 'mode': config[seat]['Mode']}))
 print('DECISION {"simulations":13,"fallback":1,"budgetKeep":2,"hiddenFallbacks":0,"unfinished":0}')
-print('MATCH {"winner":"P1","finishReason":"Normal"}')
+print("MATCH", json.dumps(dict(winner="P1", engineWinner="P1", finishReason="Normal", ended=1,
+    turns=2, turnsP1=1, turnsP2=1, crownsP1=2, crownsP2=0,
+    rounds=[dict(id=i, winner="P1", p1=4, p2=2, turnIndex=1) for i in (1, 2)])))
 """
 
 FIRST = dict(id="A", deck="open7-53714", tier="normal", mode="baseline", think_ms=500)
@@ -107,6 +109,28 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(row["B_win"], "1")
             self.assertEqual(row["p1_deck_sha256"], report["decks"][SECOND["deck"]]["sha256"])
             self.assertEqual(row["simulations"], "13")
+
+    def test_rounds_and_both_winners_on_a_draw(self):
+        row = dict(winner="draw", engineWinner="draw", finishReason="Normal", ended=1,
+                   turns=4, turnsP1=2, turnsP2=2, crownsP1=2, crownsP2=2,
+                   rounds=[dict(id=i, p1=3, p2=3, winner="draw", turnIndex=2) for i in (1, 2)])
+        run.validate_result(row)
+        for invalid in (dict(winner="P1"), dict(ended=0), dict(ended=2), dict(rounds=[]),
+                        dict(finishReason="Aborted"), dict(crownsP1=1), dict(engineWinner="P2"),
+                        dict(rounds=[row["rounds"][0], row["rounds"][1] | {"p1": 4}])):
+            with self.assertRaises(ValueError):
+                run.validate_result(row | invalid)
+
+    def test_process_metrics_with_longer_fixture(self):
+        with tempfile.TemporaryDirectory() as stage:
+            row = self.execute_fixture(Path(stage), "import time; time.sleep(0.35)\n" + DRIVER)
+            self.assertEqual(row["result"], "B")
+            self.assertTrue(row["ports_released"] and row["processes_exited"])
+            self.assertGreater(row["cpu_seconds"], 0)
+            if sys.platform.startswith(("linux", "win")):
+                self.assertIsNone(row["sampling_error"])
+                self.assertGreater(row["peak_sampled_rss_bytes"], 0)
+                self.assertGreaterEqual(len(row["sampled_pids"]), 5 if os.name == "nt" else 3)
 
     def test_match_timeout_cleans_all_processes(self):
         with tempfile.TemporaryDirectory() as stage:

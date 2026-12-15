@@ -51,11 +51,19 @@ static int RunMatch(MatchConfig config)
     game.RandomGenerator.Copy(new MersenneTwisterRandom(config.Seed));
     var live = LiveGame.Begin(game, config.Seed);
     bool finished = false;
+    int ended = 0, turnsP1 = 0, turnsP2 = 0, turnsEnded = 0;
+    game.EventManager.OnTurnStarted.CoreEvent.AddListener(seat =>
+    {
+        if (seat == EPlayerId.P1) turnsP1++;
+        else if (seat == EPlayerId.P2) turnsP2++;
+    });
+    game.EventManager.OnTurnEnded.CoreEvent.AddListener(_ => turnsEnded++);
     string? winner = null, finishReason = null;
     game.EventManager.OnGameEnded.CoreEvent.AddListener((victor, reason) =>
     {
         finished = true;
-        winner = victor == EPlayerId.P1 ? "P1" : victor == EPlayerId.P2 ? "P2" : "draw";
+        ended++;
+        winner = Winner(victor);
         finishReason = reason.ToString();
     });
     var timer = Stopwatch.StartNew();
@@ -89,7 +97,23 @@ static int RunMatch(MatchConfig config)
                 return 2;
             }
         }
-        Emit("MATCH", new { winner, finishReason, moves, requestsP1, requestsP2, seconds = timer.Elapsed.TotalSeconds });
+        timer.Stop();
+        // Read only the live game after the engine's final update. A tied
+        // round has both winner flags and awards a crown to both players.
+        var manager = game.RoundManager;
+        var rounds = manager.Rounds.Where(r => r != null && r.Finished).Select(r => new
+        {
+            id = r.Id, p1 = r.PlayerScores[0], p2 = r.PlayerScores[1],
+            winner = Winner(r.WinnerId), turnIndex = r.TurnIndex
+        }).ToArray();
+        Emit("MATCH", new
+        {
+            winner, finishReason, ended, engineWinner = Winner(manager.GetWinner()),
+            crownsP1 = game.PlayerManager.GetPlayer(EPlayerId.P1).Crowns,
+            crownsP2 = game.PlayerManager.GetPlayer(EPlayerId.P2).Crowns,
+            rounds, turns = turnsP1 + turnsP2, turnsP1, turnsP2, turnsEnded,
+            moves, requestsP1, requestsP2, seconds = timer.Elapsed.TotalSeconds
+        });
         return 0;
     }
     finally
@@ -131,6 +155,14 @@ static int RunMatch(MatchConfig config)
         return new FairPlayer(game.PlayerManager, seat, agent, config.Seed);
     }
 }
+
+static string Winner(EPlayerId id) => id switch
+{
+    EPlayerId.P1 => "P1",
+    EPlayerId.P2 => "P2",
+    EPlayerId.AllPlayers => "draw",
+    _ => "invalid"
+};
 
 static void SetMode(SeatConfig side)
 {

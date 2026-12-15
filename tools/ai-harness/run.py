@@ -3,6 +3,8 @@
 import argparse
 import contextlib
 import csv
+import errno
+import socket
 import hashlib
 import json
 import os
@@ -15,9 +17,10 @@ import sys
 import tempfile
 import time
 
-from processes import Process
-
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from processes import MatchUsage, Process
+
 sys.path.insert(0, str(HERE.parents[1] / "data/deck-library"))
 import deck_library
 
@@ -106,23 +109,64 @@ def read_events(path):
     return events
 
 
+def validate_result(final):
+    if final["finishReason"] != "Normal" or final["ended"] != 1:
+        raise ValueError("Expected one normal OnGameEnded")
+    rounds = final["rounds"]
+    if not 2 <= len(rounds) <= 3:
+        raise ValueError("Missing completed rounds")
+    crowns = [0, 0]
+    for index, row in enumerate(rounds, 1):
+        if row["id"] != index or max(crowns) >= 2:
+            raise ValueError("Unexpected round sequence")
+        a, b = row["p1"], row["p2"]
+        if type(a) is not int or type(b) is not int or row["winner"] != (
+                "P1" if a > b else "P2" if b > a else "draw"):
+            raise ValueError("Round winner disagrees with engine points")
+        crowns[0] += int(row["winner"] in ("P1", "draw"))
+        crowns[1] += int(row["winner"] in ("P2", "draw"))
+    if max(crowns) != 2 or crowns != [final["crownsP1"], final["crownsP2"]]:
+        raise ValueError("Inconsistent engine crowns")
+    expected = "draw" if crowns[0] == crowns[1] else "P1" if crowns[0] == 2 else "P2"
+    if final["engineWinner"] != expected or final["winner"] != expected:
+        raise ValueError("OnGameEnded and RoundManager do not agree with crowns")
+    if final["turns"] <= 0 or final["turns"] != final["turnsP1"] + final["turnsP2"]:
+        raise ValueError("Missing engine turn events")
+
+
+def ports_closed(ports):
+    for port in ports:
+        deadline = time.monotonic() + 5
+        while True:
+            with socket.socket() as probe:
+                probe.settimeout(4)
+                if probe.connect_ex(("127.0.0.1", port)) in (errno.ECONNREFUSED, 10061):
+                    break
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+    return True
+
+
 def execute_match(plan, directory, inputs, worker_command, match_command, env, startup, timeout):
     directory.mkdir()
     ports, pids = [], []
     stdout = directory / "match.stdout"
     start = time.monotonic()
     outcome = dict(plan, result="error", error=None, cleanup_ok=False)
-    workers = []
+    workers, processes = [], []
+    usage = MatchUsage(processes)
 
     def launch(stack, command, name):
         process = Process(command, directory=directory, env=env,
                           stdout=directory / f"{name}.stdout", stderr=directory / f"{name}.stderr")
         pids.append(process.pid)
+        processes.append(process)
         stack.callback(process.close)
         return process
 
     try:
-        with contextlib.ExitStack() as stack:
+        with contextlib.ExitStack() as stack, usage:
             try:
                 for seat in ("p1", "p2"):
                     name = f"worker-{seat}"
@@ -150,12 +194,17 @@ def execute_match(plan, directory, inputs, worker_command, match_command, env, s
                 finals = read_events(stdout)["MATCH"]
                 if len(finals) != 1 or finals[0]["winner"] not in ("P1", "P2", "draw"):
                     raise ValueError("Expected exactly one valid match result")
+                validate_result(finals[0])
                 outcome.update(finals[0])
-                if outcome["finishReason"] != "Normal":
-                    raise RuntimeError(f"Unexpected engine finish reason: {outcome['finishReason']}")
                 outcome["result"] = "draw" if outcome["winner"] == "draw" else plan[outcome["winner"].lower()]["id"]
             except (OSError, RuntimeError, TimeoutError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
                 outcome["error"] = str(error)
+        outcome["duration_seconds"] = round(time.monotonic() - start, 3)
+        outcome.update(usage.report(time.monotonic() - start))
+        outcome["processes_exited"] = all(p.poll() is not None for p in processes)
+        outcome["ports_released"] = ports_closed(ports)
+        if not outcome["processes_exited"] or not outcome["ports_released"]:
+            raise RuntimeError("Child process or listener survived shutdown")
         outcome["cleanup_ok"] = True
     except (OSError, RuntimeError, TimeoutError, subprocess.TimeoutExpired) as error:
         outcome.update(result="error", error=f"Process cleanup: {error}")
@@ -165,9 +214,10 @@ def execute_match(plan, directory, inputs, worker_command, match_command, env, s
     except (OSError, ValueError) as error:
         outcome.update(result="error", error=f"Match output: {error}")
         events = {"DECISION": [], "SETTINGS": []}
+    outcome.setdefault("duration_seconds", round(time.monotonic() - start, 3))
     rows = events["DECISION"]
     outcome.update(
-        duration_seconds=round(time.monotonic() - start, 3), ports=ports, process_ids=pids,
+        ports=ports, process_ids=pids,
         decisions=len(rows), simulations=sum(row["simulations"] for row in rows),
         fallbacks=sum(row["fallback"] for row in rows), budget_keeps=sum(row["budgetKeep"] for row in rows),
         hidden_fallbacks=sum(row["hiddenFallbacks"] for row in rows),
@@ -183,7 +233,7 @@ def save_report(output, report):
         "A_wins": wins["A"], "A_losses": wins["B"], "B_wins": wins["B"], "B_losses": wins["A"],
         "draws": sum(match["result"] == "draw" for match in matches),
         "errors": sum(match["result"] == "error" for match in matches),
-        **{key: sum(match[key] for match in matches) for key in ("decisions", "simulations", "fallbacks")},
+        **{key: sum(match[key] for match in matches) for key in ("decisions", "simulations", "fallbacks", "unfinished")},
     }
     with (output / "matches.json.tmp").open("w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2, ensure_ascii=False)
@@ -191,9 +241,13 @@ def save_report(output, report):
     (output / "matches.json.tmp").replace(output / "matches.json")
     simple = ("match", "seed", "swapped", "result", "winner", "finishReason", "error", "duration_seconds",
               "seconds", "moves", "requestsP1", "requestsP2", "decisions", "simulations", "fallbacks",
-              "budget_keeps", "hidden_fallbacks", "unfinished", "cleanup_ok")
+              "budget_keeps", "hidden_fallbacks", "unfinished", "cleanup_ok", "ended", "engineWinner",
+              "crownsP1", "crownsP2", "turns", "turnsP1", "turnsP2", "turnsEnded", "cpu_seconds",
+              "cpu_cores_mean", "peak_sampled_rss_bytes", "rss_samples", "sampling_error",
+              "processes_exited", "ports_released")
     side_fields = ("id", "deck", "tier", "mode", "think_ms", "deck_sha256")
-    fields = [*simple, "A_win", "A_loss", "B_win", "B_loss", "draw", "failed",
+    round_fields = [f"round{i}_{key}" for i in (1, 2, 3) for key in ("p1", "p2", "winner", "turnIndex")]
+    fields = [*simple, *round_fields, "A_win", "A_loss", "B_win", "B_loss", "draw", "failed",
               *report["engine"], *(f"{seat}_{key}" for seat in ("p1", "p2") for key in side_fields)]
     with (output / "matches.csv.tmp").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
@@ -205,7 +259,9 @@ def save_report(output, report):
                 data = match[seat]
                 sides.update({f"{seat}_{key}": data[key] for key in side_fields if key != "deck_sha256"})
                 sides[f"{seat}_deck_sha256"] = report["decks"][data["deck"]]["sha256"]
-            writer.writerow({**{key: match.get(key) for key in simple}, **report["engine"], **sides,
+            rounds = {f"round{i}_{key}": row[key] for i, row in enumerate(match.get("rounds", []), 1)
+                      for key in ("p1", "p2", "winner", "turnIndex")}
+            writer.writerow({**{key: match.get(key) for key in simple}, **rounds, **report["engine"], **sides,
                              "A_win": int(result == "A"), "A_loss": int(result == "B"),
                              "B_win": int(result == "B"), "B_loss": int(result == "A"),
                              "draw": int(result == "draw"), "failed": int(result == "error")})
@@ -217,6 +273,7 @@ def arguments():
     for name in ("client", "loader", "host-dir", "prior", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--dotnet", default="dotnet")
+    parser.add_argument("--runtime", type=Path, help="Pinned host executable for the driver and workers")
     for side, deck, mode in (("a", "open7-53714", "baseline"), ("b", "open7-53726", "candidate")):
         parser.add_argument(f"--deck-{side}", default=deck)
         parser.add_argument(f"--tier-{side}", choices=TIERS, default="easy")
@@ -262,7 +319,7 @@ def main():
     first = dict(id="A", deck=args.deck_a, tier=args.tier_a, mode=args.mode_a, think_ms=args.think_ms_a)
     second = dict(id="B", deck=args.deck_b, tier=args.tier_b, mode=args.mode_b, think_ms=args.think_ms_b)
     report = {
-        "schema_version": 1, "engine": engine, "platform": platform.platform(), "sides": [first, second],
+        "schema_version": 2, "engine": engine, "platform": platform.platform(), "sides": [first, second],
         "seed": args.seed, "scheduled_matches": args.matches, "swap_sides": args.swap_sides,
         "worker_startup_seconds": args.worker_startup, "match_timeout_seconds": args.match_timeout,
         "decks": export_decks(output, [args.deck_a, args.deck_b]), "matches": [],
@@ -274,11 +331,13 @@ def main():
             env = clean_environment(stage)
             report["dotnet_sdk"] = subprocess.check_output([dotnet, "--version"], cwd=HERE, env=env,
                                                             timeout=15, text=True).strip()
+            if args.runtime:
+                dotnet = str(args.runtime.resolve(strict=True))
             report["dotnet_runtimes"] = subprocess.check_output([dotnet, "--list-runtimes"], cwd=HERE, env=env,
                                                                  timeout=15, text=True).splitlines()
             host = stage / "host"
             shutil.copytree(original_host, host)
-            command = [dotnet, "build", str(HERE / "Match.csproj"), "-c", "Release", "--disable-build-servers",
+            command = [str(Path(executable).resolve()), "build", str(HERE / "Match.csproj"), "-c", "Release", "--disable-build-servers",
                        "--artifacts-path", str(stage / "build"), "--output", str(stage / "driver"),
                        "-p:UseSharedCompilation=false",
                        f"-p:HostDir={host}", f"-p:ClientDir={client}"]

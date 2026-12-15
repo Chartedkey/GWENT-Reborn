@@ -1,0 +1,65 @@
+name: W1.1 Windows AI match proof
+on:
+  push:
+    branches: [exp/m4-windows-ai-w11]
+    paths:
+      - tools/ai-harness/**
+      - .github/workflows/reborn-windows-ai-proof.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      availability: ${{ steps.inventory.outputs.status }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify project Python and select installed SDK
+        run: |
+          $entry = (Get-Content dependencies/registry.json -Raw | ConvertFrom-Json).components |
+              Where-Object id -eq 'cpython-embed-win'
+          $zip = "$env:RUNNER_TEMP/embedded.zip"
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' $entry.target_url -o $zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne $entry.sha256 -or
+              (Get-Item $zip).Length -ne $entry.size_bytes) { throw 'Embedded Python mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP/py"
+          Copy-Item windows/global.json tools/ai-harness/global.json
+      - name: Process fixtures only (no game)
+        run: |
+          & "$env:RUNNER_TEMP/py/python.exe" -X utf8 -B -m unittest discover -s tools/ai-harness -v
+          if ($LASTEXITCODE) { throw 'Process fixture failure' }
+      - name: Verify project packages and exact 4B-1C inputs
+        id: inventory
+        env:
+          REBORN_AI_HARNESS_INPUTS_URL: ${{ secrets.REBORN_AI_HARNESS_INPUTS_URL }}
+        run: |
+          & "$env:RUNNER_TEMP/py/python.exe" -X utf8 -B tools/ai-harness/windows_inputs.py
+          if ($LASTEXITCODE) { throw 'Input verification failure' }
+      - name: Real control match then six real matches
+        if: steps.inventory.outputs.status == 'ready'
+        run: |
+          $work = "$env:RUNNER_TEMP/proof-work"
+          & "$env:RUNNER_TEMP/py/python.exe" -X utf8 -B tools/ai-harness/proof.py "$work/inputs" evidence/matches --runtime "$work/runtime/dotnet.exe"
+          if ($LASTEXITCODE) { throw 'Real AI match proof failed' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always() && steps.inventory.outputs.status != ''
+        with:
+          name: W11-Windows-${{ steps.inventory.outputs.status }}
+          path: |
+            evidence/preflight.json
+            evidence/matches/matches.json
+            evidence/matches/matches.csv
+            evidence/matches/pilot/matches.json
+            evidence/matches/pilot/matches.csv
+          if-no-files-found: error
+      - name: Report missing private inputs
+        if: steps.inventory.outputs.status == 'blocked'
+        run: |
+          (Get-Content evidence/preflight.json -Raw | ConvertFrom-Json).missing.PSObject.Properties.Name
+          Write-Warning 'BLOCKED. No Windows game results. Inventory and process checks only.'
