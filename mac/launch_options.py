@@ -46,7 +46,7 @@ def overrides(speed, pace, display, width, height, work_areas="", desktop_width=
     return env
 
 
-def configure_game(source, display):
+def configure_game(source, display, *, lan=False):
     if display == "game":
         # Unity reads Screenmanager preferences from the active Wine prefix.
         # Bypass both the upstream flags and the optional geometry helper.
@@ -67,6 +67,20 @@ def configure_game(source, display):
         helper = os.environ.get("REBORN_MAC_WINDOW_HELPER")
         command = [wine, helper, wine_path(game_exe), *display] if helper else [wine, str(game_exe), *display]
         game = start("game", command, env, CLIENT)''')
+    # The game runs in a child Wine process. Forward only the validated local
+    # bridge credentials and never interpolate their values into the script.
+    anchor = '        game = start('
+    text = overlay.replace_once(text, anchor, f'''        env["GWENT_AI_CASUAL"] = "1"
+        for key in ("REBORN_LAN_HTTP", "REBORN_LAN_LOCAL_TOKEN"):
+            if {lan!r}:
+                if not os.environ.get(key):
+                    print("[Casual] wine_env_missing", flush=True)
+                    raise RuntimeError("Missing LAN game environment")
+                env[key] = os.environ[key]
+            else:
+                env.pop(key, None)
+        print("[Casual] wine_env_ok", flush=True)
+''' + anchor)
     ast.parse(text)
     return text
 
@@ -150,6 +164,7 @@ def lan_adapter(root, boundary, enabled):
     def remove_verified_copy(allow_previous=False):
         accepted = {digest}
         if allow_previous:
+            accepted.add("2e49e1c793bcd766ed4dd2852e02fef6fe486c91bdf90592e98cb0b3df465090")
             accepted.add("aa13b5fe72d6302a6d9c5734c09783b1c30ce782b372161b42e0fdfe633cd04e")
         if target.is_symlink() or (target.exists() and sha(target.read_bytes()) not in accepted):
             raise ValueError("A different RebornLan.dll is present. It was left untouched.")

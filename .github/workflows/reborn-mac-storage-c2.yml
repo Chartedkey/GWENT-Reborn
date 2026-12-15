@@ -1,178 +1,89 @@
-name: macOS Voice C.1.1 candidate
+name: Publish macOS LAN Casual test.23
 on:
   push:
-    branches: [exp/voice-c11-macos]
-    paths: ['mac/**', 'tools/*dependency_archive.py', 'tools/*storage_maintenance.py', 'dependencies/**', '.github/workflows/reborn-mac-storage-c2.yml']
+    branches:
+      - fix/m42-lan-casual-macos
+    paths:
+      - .github/workflows/reborn-mac-storage-c2.yml
   workflow_dispatch:
 permissions:
-  contents: read
+  actions: read
+  contents: write
+concurrency:
+  group: reborn-publish-macos-test23
+  cancel-in-progress: false
 jobs:
-  portable:
-    runs-on: macos-15
-    timeout-minutes: 30
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EXPECTED_SHA: ${{ github.sha }}
+      EXPECTED_BRANCH: fix/m42-lan-casual-macos
+      RELEASE_TAG: mac-v0.1.8-test.23
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Fetch and verify the accepted macOS test.20 package
+      - name: Wait for the macOS candidate CI on this exact commit
+        id: candidate
+        shell: bash
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
-          mkdir -p "$RUNNER_TEMP/profile-base/install"
-          zip="$RUNNER_TEMP/accepted.zip"
-          curl -fsSL --proto '=https' --proto-redir '=https' \
-            https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.20/GWENT-Reborn-macOS-Storage-arm64.zip -o "$zip"
-          printf '%s  %s\n' 4b6ce1f1a0996758fb78eb89d75971aedc4c46b31af77d79ef4b371efacfefdf "$zip" | shasum -a 256 -c
-          /usr/bin/ditto -x -k "$zip" "$RUNNER_TEMP/profile-base/install"
-          app="$RUNNER_TEMP/profile-base/install/GWENT Reborn/GWENT Reborn.app"
-          /usr/bin/codesign --verify --deep --strict "$app"
-          echo "BASE_RESOURCES=$app/Contents/Resources" >> "$GITHUB_ENV"
-      - name: Build signed macOS test.21 with unchanged runtime
+          for attempt in $(seq 1 180); do
+            response="$(gh api "repos/$GH_REPO/actions/workflows/reborn-mac-unified-profile.yml/runs?per_page=30&head_sha=$EXPECTED_SHA")"
+            row="$(jq -c --arg sha "$EXPECTED_SHA" --arg branch "$EXPECTED_BRANCH" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch)] | sort_by(.created_at) | last // empty' <<<"$response")"
+            if [[ -n "$row" && "$row" != "null" ]]; then
+              status="$(jq -r '.status' <<<"$row")"
+              conclusion="$(jq -r '.conclusion // ""' <<<"$row")"
+              if [[ "$status" == completed ]]; then
+                if [[ "$conclusion" != success ]]; then
+                  echo "macOS candidate CI ended with: $conclusion" >&2
+                  exit 1
+                fi
+                echo "run_id=$(jq -r '.id' <<<"$row")" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for macOS candidate CI." >&2
+          exit 1
+      - name: Download and verify the exact candidate artifact
+        shell: bash
+        env:
+          CANDIDATE_RUN: ${{ steps.candidate.outputs.run_id }}
         run: |
           set -euo pipefail
-          assets="$RUNNER_TEMP/lan-session-assets"
-          mkdir -p "$assets"
-          /usr/bin/ditto "$BASE_RESOURCES/mac/lan" "$assets/lan"
-          for file in RebornWindow.exe GwentAI.dll; do
-            cp "$BASE_RESOURCES/mac/session-assets/$file" "$assets/"
-          done
-          shared=f330cde45502c67510ee4701996d83554d40a20a
-          git fetch --depth=1 origin "$shared"
-          patch="$RUNNER_TEMP/gameplay-probe"
-          mkdir "$patch"
-          git archive "$shared" tools/lan-core tools/lan-b0 tools/diagnostic_export.py tools/test_diagnostic_export.py tools/voice-c1/RebornVoice.dll tools/voice_pilot.py tools/test_voice_pilot.py | tar -xf - -C "$patch"
-          cmp tools/diagnostic_export.py "$patch/tools/diagnostic_export.py"
-          cmp tools/voice_pilot.py "$patch/tools/voice_pilot.py"
-          cp "$patch/tools/voice-c1/RebornVoice.dll" "$assets/"
-          cp "$patch/tools/lan-core/client/RebornLan.dll" "$patch/tools/lan-core/client/RebornLan.sha256" "$assets/"
-          for file in wire.py gateway.py bridge.py pairing.py launcher_service.py; do
-            cp "$patch/tools/lan-core/$file" "$assets/lan/"
-          done
-          mac/app/build.sh "$BASE_RESOURCES/mac/support" "$BASE_RESOURCES/python" "$RUNNER_TEMP/voice-21" "0.1.8-test.21" "$assets"
-      - name: Verify the extracted app and macOS storage boundaries
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/Проверка с пробелами"
-          mkdir "$root"
-          /usr/bin/ditto -x -k "$RUNNER_TEMP/voice-21/GWENT-Reborn-macOS-Storage-arm64.zip" "$root"
-          test "$(find "$root" -mindepth 1 -maxdepth 1 -print | wc -l | tr -d ' ')" = 1
-          game="$root/GWENT Reborn"
-          app="$game/GWENT Reborn.app"
-          /usr/bin/codesign --verify --deep --strict "$app"
-          resources="$app/Contents/Resources"
-          cmp mac/profile_registration.py "$resources/mac/profile_registration.py"
-          for file in RebornWindow.exe GwentAI.dll; do
-            cmp "$BASE_RESOURCES/mac/session-assets/$file" "$resources/mac/session-assets/$file"
-          done
-          cmp "$RUNNER_TEMP/gameplay-probe/tools/lan-core/client/RebornLan.dll" "$resources/mac/session-assets/RebornLan.dll"
-          cmp "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$resources/mac/support/runtime.tar.xz"
-          diff -r -x wire.py -x gateway.py -x bridge.py -x pairing.py -x launcher_service.py "$BASE_RESOURCES/mac/lan" "$resources/mac/lan"
-          "$app/Contents/MacOS/GWENT Reborn" --reborn-ci-clipboard
-          "$resources/python/bin/python3" -E -s -B "$resources/mac/lan/launcher_service.py" --help
-          legacy="$HOME/Library/Application Support/GWENT-Reborn/Mac-0A-2"
-          test ! -e "$legacy"
-          mkdir -p "$legacy"
-          printf 'unchanged legacy data\n' > "$legacy/sentinel"
-          before="$(shasum -a 256 "$legacy/sentinel")"
-          "$resources/python/bin/python3" -E -s -B "$resources/mac/prototype.py" --portable --root "$game" init
-          REBORN_DIAGNOSTIC_MODULE="$resources/mac/diagnostic_export.py" \
-            "$resources/python/bin/python3" -E -s -B "$RUNNER_TEMP/gameplay-probe/tools/test_diagnostic_export.py" -v
-          "$resources/python/bin/python3" -E -s -B - "$resources" "$game" <<'PY_DIAGNOSTICS'
-          import fcntl
-          import json
+          dir="$RUNNER_TEMP/release-assets"
+          mkdir -p "$dir"
+          gh run download "$CANDIDATE_RUN" --repo "$GH_REPO" --name "GWENT-Reborn-macOS-LAN-Casual-test.23" --dir "$dir"
+          cd "$dir"
+          test -s GWENT-Reborn-macOS-Storage-arm64.zip
+          test -s GWENT-Reborn-macOS-Storage-arm64-app.zip
+          test -s GWENT-Reborn-macOS-Storage-update.json
+          test -s SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+          jq -e --arg tag "mac-v0.1.8-test.23" '.schema == 1 and .layout == 1 and .platform == "macos-arm64" and .tag == $tag and .min_macos == "15.0"' GWENT-Reborn-macOS-Storage-update.json >/dev/null
+          python3 - <<'PY'
           from pathlib import Path
-          import subprocess
-          import sys
-          import zipfile
-          resources, root = map(Path, sys.argv[1:])
-          (root / "Logs/macOS/launcher.log").write_text("22:01:00 INFO launcher ready fixture\n")
-          with (root / "Integrity/Locks/session.lock").open("a") as active:
-              fcntl.flock(active, fcntl.LOCK_EX | fcntl.LOCK_NB)
-              subprocess.run([sys.executable, "-E", "-s", "-B", str(resources / "mac/prototype.py"),
-                              "--portable", "--root", str(root), "export", "--version", "0.1.8-test.21"],
-                             check=True, timeout=30)
-          package, = (root / "Cache/DiagnosticExports").glob("*.zip")
-          with zipfile.ZipFile(package) as archive:
-              manifest = json.loads(archive.read("manifest.json"))
-              assert manifest["platform"] == "macOS" and manifest["version"] == "0.1.8-test.21"
-              assert any(archive.read(item["name"]).find(b"category=initialization") != -1 for item in manifest["files"])
-          print("PASS: packaged launcher export command completed while the game session lock was held.")
-          PY_DIAGNOSTICS
-          REBORN_VOICE_TOOLS="$resources/mac" "$resources/python/bin/python3" -B "$GITHUB_WORKSPACE/tools/test_voice_pilot.py" -v
-          cmp "$resources/mac/session-assets/RebornVoice.dll" "$RUNNER_TEMP/gameplay-probe/tools/voice-c1/RebornVoice.dll"
-          test -z "$(find "$resources" -type f \( -name '*.wem' -o -name '*.wav' \) -print -quit)"
-          "$app/Contents/MacOS/GWENT Reborn" --reborn-ci-settings
-          "$app/Contents/MacOS/GWENT Reborn" --reborn-ci-profiles
-          "$resources/python/bin/python3" -B -m unittest discover -s mac -p 'test_*.py' -v
-          "$resources/python/bin/python3" -B mac/ci_storage.py "$game" "$resources"
-          test "$(shasum -a 256 "$legacy/sentinel")" = "$before"
-          test "$(find "$legacy" -type f | wc -l | tr -d ' ')" = 1
-          /usr/bin/codesign --verify --deep --strict "$app"
-          cd "$game"
-          find . -maxdepth 3 -print | LC_ALL=C sort > "$RUNNER_TEMP/voice-21/Storage-C2-directory-tree.txt"
-          "$resources/python/bin/python3" -B -m unittest discover -s "$GITHUB_WORKSPACE/tools" -p test_storage_maintenance.py -v
-          "$resources/python/bin/python3" -B "$resources/mac/storage_maintenance.py" --platform macos --root "$game" backup "$root/backup.zip"
-          "$resources/python/bin/python3" -B "$resources/mac/storage_maintenance.py" --platform macos --root "$game" restore "$root/backup.zip"
-          "$resources/python/bin/python3" -B - "$resources/mac" "$game" "$RUNNER_TEMP/profile-base/install/GWENT Reborn" <<'PY_TEST'
-          import sys
-          from pathlib import Path
-          sys.path.insert(0, sys.argv[1])
-          import storage_maintenance as maintenance
-          active, old = map(lambda value: Path(value).resolve(), sys.argv[2:])
-          report = maintenance.classify(active, old, "macos")
-          assert report["safe"], report
-          key = maintenance.quarantine(active, old, "macos")
-          assert not old.exists()
-          maintenance.undo_quarantine(active, key)
-          assert maintenance.classify(active, old, "macos")["safe"]
-          print("PASS: verified old signed app quarantined and restored on Apple Silicon")
-          PY_TEST
-          "$resources/python/bin/python3" -B "$resources/mac/dependency_archive.py" --help
-          (cd "$RUNNER_TEMP/voice-21"; shasum -a 256 -c SHA256SUMS)
-      - name: Verify both roles for 120 seconds on private IPv4 in the signed Swift launcher
+          listed = {line.split("  ", 1)[1] for line in Path("SHA256SUMS").read_text().splitlines()}
+          actual = {p.name for p in Path(".").iterdir() if p.is_file() and p.name != "SHA256SUMS"}
+          assert listed == actual, (listed, actual)
+          PY
+      - name: Publish immutable macOS Test release for the installed updater
+        shell: bash
         run: |
           set -euo pipefail
-          game="$RUNNER_TEMP/Проверка с пробелами/GWENT Reborn"
-          app="$game/GWENT Reborn.app"
-          python="$app/Contents/Resources/python/bin/python3"
-          /usr/bin/xcrun swift mac/ci_lan_legacy_pipe.swift "$python"
-          source="$game/Runtime/macOS"
-          curl -fsSL --proto '=https' --proto-redir '=https' \
-            https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/gwent-ai-v0.5.0.zip -o "$RUNNER_TEMP/lan-source.zip"
-          printf '%s  %s\n' d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11 "$RUNNER_TEMP/lan-source.zip" | shasum -a 256 -c
-          unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/scripts/selfsigned.py' 'gwent-ai/server/deploy/relay.py' -d "$source"
-          "$python" -B mac/ci_lan_launcher.py "$app"
-          export REBORN_TEST_LAN_CORE="$app/Contents/Resources/mac/lan"
-          PYTHONPATH="$REBORN_TEST_LAN_CORE" "$python" -B "$RUNNER_TEMP/gameplay-probe/tools/lan-core/test_lan.py" "$source/gwent-ai"
-      - name: Verify complete update, component reuse, rollback and recovery
-        run: |
-          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/voice-21" mac-v0.1.8-test.20 mac-v0.1.8-test.21
-      - name: Run the pinned Wine and TLS smoke checks
-        run: |
-          set -euo pipefail
-          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
-          uv="$RUNNER_TEMP/c1-uv"
-          mkdir "$uv"
-          curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/astral-sh/uv/releases/download/0.10.9/uv-aarch64-apple-darwin.tar.gz -o "$uv/uv.tar.gz"
-          printf '%s  %s\n' a92f61e9ac9b0f29668c15f56152e4a60143fca148ff5bfadb86718472c3f376 "$uv/uv.tar.gz" | shasum -a 256 -c
-          tar -xzf "$uv/uv.tar.gz" -C "$uv" --strip-components=1
-          mkdir "$RUNNER_TEMP/wheelhouse"
-          wheel=websockets-15.0.1-cp312-cp312-macosx_11_0_arm64.whl
-          public="https://github.com/${{ github.repository }}/releases/download/deps-macos-v1"
-          curl -fsSL --proto '=https' --proto-redir '=https' "$public/$wheel" -o "$RUNNER_TEMP/wheelhouse/$wheel"
-          expected=$(python3 -c 'import json; print(next(x["sha256"] for x in json.load(open("dependencies/registry.json"))["components"] if x["id"] == "websockets-mac"))')
-          printf '%s  %s\n' "$expected" "$RUNNER_TEMP/wheelhouse/$wheel" | shasum -a 256 -c
-          export REBORN_CI_PROFILE_MODULE="$RUNNER_TEMP/Проверка с пробелами/GWENT Reborn/GWENT Reborn.app/Contents/Resources/mac/local_profiles.py"
-          export REBORN_CI_WHEEL="$RUNNER_TEMP/wheelhouse/$wheel"
-          export REBORN_CI_LAN_SERVICE="${REBORN_CI_PROFILE_MODULE%/*}/lan/launcher_service.py"
-          export REBORN_CI_LAN_TEST="$RUNNER_TEMP/gameplay-probe/tools/lan-core/test_launcher_service.py"
-          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_runtime.py "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$uv/uv"
-      - name: Upload checked LAN candidate
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: GWENT-Reborn-macOS-Voice-candidate-test.21
-          if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/voice-21/GWENT-Reborn-macOS-Storage-*.zip
-            ${{ runner.temp }}/voice-21/GWENT-Reborn-macOS-Storage-update.json
-            ${{ runner.temp }}/voice-21/SHA256SUMS
+          dir="$RUNNER_TEMP/release-assets"
+          if ! gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" "$dir"/* --repo "$GH_REPO" --target "$EXPECTED_SHA" \
+              --prerelease --title "GWENT Reborn macOS 0.1.8-test.23" \
+              --notes "macOS Test candidate. Built and verified by reborn-mac-unified-profile.yml. Commit: $EXPECTED_SHA"
+          fi
+          release="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")"
+          commit="$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)"
+          [[ "$commit" == "$EXPECTED_SHA" ]]
+          jq -e '.draft == false and .prerelease == true and .immutable == true' <<<"$release" >/dev/null
+          for name in GWENT-Reborn-macOS-Storage-arm64.zip GWENT-Reborn-macOS-Storage-arm64-app.zip GWENT-Reborn-macOS-Storage-update.json; do
+            jq -e --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded" and (.digest | startswith("sha256:")))' <<<"$release" >/dev/null
+          done
+          echo "Published and verified $RELEASE_TAG at $EXPECTED_SHA"
