@@ -25,8 +25,13 @@ from store import DATABASE
 
 def ui(root, *args, succeeds=True):
     env = {**os.environ, "REBORN_CC_TEST_ROOT": str(root)}
-    result = subprocess.run([EXE, "--ci", *map(str, args)], env=env, timeout=150,
-                            capture_output=True, text=True)
+    print("GUI:", args[0], flush=True)
+    try:
+        result = subprocess.run([EXE, "--ci", *map(str, args)], env=env,
+                                timeout=145 if args[0] in ("backup", "restore") else 35,
+                                capture_output=True, text=True)
+    except subprocess.TimeoutExpired as error:
+        raise AssertionError((args[0], error.stdout, error.stderr)) from error
     assert (result.returncode == 0) == succeeds, (args, result.stdout, result.stderr)
     return result.stdout.strip()
 
@@ -77,6 +82,7 @@ def fresh_install(root):
         started = state(root)
         assert started["running"] and started["healthy"] and started["metrics"]
         assert started["nasMount"] == str(mount)
+        assert ui(root, "nas") == "unavailable"
         wait_for(lambda: state(root)["snapshots"])
         player = profile(server)
         ui(root, "backup")

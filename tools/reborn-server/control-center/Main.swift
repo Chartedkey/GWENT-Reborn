@@ -34,6 +34,9 @@ import SwiftUI
                 try await model.readOverview()
                 guard let state = model.state else { exit(1) }
                 print(String(decoding: try JSONEncoder().encode(state), as: UTF8.self))
+            case "nas":
+                try await model.readOverview()
+                print(model.nas)
             case "screens":
                 guard args.count == 2 else { exit(2) }
                 try await model.readOverview()
@@ -57,7 +60,7 @@ import SwiftUI
                 if let message = model.message { print(message) }
             }
             fflush(stdout)
-            NSApplication.shared.terminate(nil)
+            _exit(EXIT_SUCCESS)
         } catch {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
             exit(1)

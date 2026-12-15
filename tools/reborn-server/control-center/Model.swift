@@ -89,12 +89,10 @@ enum Bridge {
             nas = "disabled"
         } else if !checkingNAS {
             checkingNAS = true
+            defer { checkingNAS = false }
             let expected = state?.nasPath
-            Task {
-                let status = (try? await Bridge.invoke(String.self, "nas")) ?? "unknown"
-                if state?.nasPath == expected { nas = status }
-                checkingNAS = false
-            }
+            let status = (try? await Bridge.invoke(String.self, "nas")) ?? "unknown"
+            if state?.nasPath == expected { nas = status }
         }
     }
 
