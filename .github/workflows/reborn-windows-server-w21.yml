@@ -1,144 +1,19 @@
-name: Reborn Server W2.3 device links
+name: Reborn Server W2.3 device links · macOS 26 proof
 on:
   push:
-    branches: [exp/m4-windows-devices-w23]
+    branches: [verify/server-devices-mac26]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  control-center:
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - name: Build setup and independent WPF panel
-        run: ./tools/reborn-server/windows-setup/build.ps1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate/*
-          if-no-files-found: error
-          compression-level: 0
-  installation:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate
-      - name: Install, exercise WPF and verify data after replacement
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_setup.py
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: Control-Center-UI
-          path: ${{ runner.temp }}/panel-proof/*.png
-          if-no-files-found: warn
-  windows-service:
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - name: Build and extract standalone x64 kit
-        run: ./tools/reborn-server/windows/build.ps1
-      - name: Test storage on embedded Python
-        run: |
-          & "$env:RUNNER_TEMP/Сервер W1/python/python.exe" -X utf8 -B tools/reborn-server/windows/test_core.py -v
-          if ($LASTEXITCODE) { throw 'Core tests failed' }
-      - name: Install and exercise real service with synthetic data
-        run: |
-          python -X utf8 -B tools/reborn-server/windows/test_service.py "$env:RUNNER_TEMP/Сервер W1"
-          if ($LASTEXITCODE) { throw 'SCM tests failed' }
-          if (git status --porcelain --untracked-files=no) { throw 'Tracked files modified' }
-  upgrade:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          path: original
-          ref: 3cd0b62329283464d6e0a1537850eca4237948b6
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate
-      - name: Build the unmodified W1 baseline
-        working-directory: original
-        run: ./tools/reborn-server/windows/build.ps1
-      - name: Force rollback, then update W1 in place
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_upgrade.py
-  installed-023:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate
-      - name: Verify the published 0.2.3 installer
-        run: |
-          New-Item -Type Directory original/candidate -Force
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.3/RebornServerSetup.exe" -o original/candidate/RebornServerSetup.exe
-          if ($LASTEXITCODE -or (Get-FileHash original/candidate/RebornServerSetup.exe).Hash -ne '7b75d6a7b0bd14aff9f2c0d4e9b7f6ea37a4bf4be985df9a422407d83b2ab6ae') { throw "Wrong baseline" }
-      - name: Update existing installation on its own drive
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_023.py
-  devices:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        with:
-          python-version: '3.13'
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate
-      - name: Two returning installations and unchanged LAN transport
-        run: |
-          $entry = (Get-Content dependencies/registry.json -Raw | ConvertFrom-Json).components | Where-Object id -eq 'python-win-websockets'
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' $entry.target_url -o $entry.file
-          if ($LASTEXITCODE -or (Get-FileHash $entry.file).Hash -ne $entry.sha256) { throw 'Unexpected wheel' }
-          python -m pip install --disable-pip-version-check --no-index --no-deps $entry.file
-          if ($LASTEXITCODE) { throw 'Websockets install failed' }
-          python -X utf8 -B tools/reborn-server/windows/test_devices.py
   mac-adapter-proof:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          ref: 8484cf464fc86f1bc48fb971c87abb8bce32959a
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
