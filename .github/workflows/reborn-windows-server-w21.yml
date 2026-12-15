@@ -1,117 +1,94 @@
-name: Reborn Server W2.2 Windows management
+name: Verify real WPF in-app update from Reborn Server 0.2.2
 on:
   push:
-    branches: [exp/m4-windows-management-w22]
-  workflow_dispatch:
+    branches: [verify/server-win-023]
+    paths: [.github/workflows/reborn-windows-server-w21.yml]
 permissions:
   contents: read
+  actions: read
 jobs:
-  control-center:
+  panel:
     runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - name: Build setup and independent WPF panel
-        run: ./tools/reborn-server/windows-setup/build.ps1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: Reborn-Server-0.2.3-Windows-x64
-          path: candidate/*
-          if-no-files-found: error
-          compression-level: 0
-  installation:
-    runs-on: windows-2025
-    needs: control-center
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.3-Windows-x64
-          path: candidate
-      - name: Install, exercise WPF and verify data after replacement
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_setup.py
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: Control-Center-UI
-          path: ${{ runner.temp }}/panel-proof/*.png
-          if-no-files-found: warn
-  windows-service:
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - name: Build and extract standalone x64 kit
-        run: ./tools/reborn-server/windows/build.ps1
-      - name: Test storage on embedded Python
+      - name: Install unmodified previous Actions candidate on disposable drive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          & "$env:RUNNER_TEMP/Сервер W1/python/python.exe" -X utf8 -B tools/reborn-server/windows/test_core.py -v
-          if ($LASTEXITCODE) { throw 'Core tests failed' }
-      - name: Install and exercise real service with synthetic data
+          gh api repos/Chartedkey/GWENT-Reborn/actions/artifacts/16931685100/zip > old.zip
+          if ((Get-FileHash old.zip).Hash -ne 'd76b7cfcfdad9c10a4e4b79fa6ba4eb011295c4c213ed20dff48cb4d86be95cc') { throw 'Old artifact differs' }
+          Expand-Archive old.zip
+          $env:REBORN_CI_VOLUME = [IO.Path]::GetPathRoot($env:RUNNER_TEMP)
+          $root = Join-Path $env:REBORN_CI_VOLUME 'Reborn Server'
+          if ((Test-Path $root) -or $root.StartsWith($env:SystemDrive)) { throw 'Expected empty test drive' }
+          if ((Start-Process .\old\RebornServerSetup.exe -ArgumentList '--ci' -Wait -PassThru).ExitCode -ne 0) { throw 'Install failed' }
+          if ((Get-Content "$root\App\server-version.txt") -ne '0.2.2.0') { throw 'Wrong baseline' }
+          echo "ROOT=$root" >> $env:GITHUB_ENV
+      - name: Discover public update anonymously and confirm inside the installed WPF panel
+        shell: powershell
         run: |
-          python -X utf8 -B tools/reborn-server/windows/test_service.py "$env:RUNNER_TEMP/Сервер W1"
-          if ($LASTEXITCODE) { throw 'SCM tests failed' }
-          if (git status --porcelain --untracked-files=no) { throw 'Tracked files modified' }
-  upgrade:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          path: original
-          ref: 3cd0b62329283464d6e0a1537850eca4237948b6
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.3-Windows-x64
-          path: candidate
-      - name: Build the unmodified W1 baseline
-        working-directory: original
-        run: ./tools/reborn-server/windows/build.ps1
-      - name: Force rollback, then update W1 in place
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_upgrade.py
-  installed-022:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          path: original
-          ref: be18b5f4770e657a5b6362ed39f6410813b2fce0
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.3-Windows-x64
-          path: candidate
-      - name: Build the unmodified 0.2.2 baseline
-        working-directory: original
-        run: ./tools/reborn-server/windows-setup/build.ps1
-      - name: Update existing installation on its own drive
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_022.py
+          $ErrorActionPreference='Stop'
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          $root=$env:ROOT
+          $cli="$root\App\RebornServer.exe"
+          $player = (& $cli profile-create ([guid]::NewGuid().ToString()) 30 Proof | ConvertFrom-Json).result
+          $backup = (& $cli backup | ConvertFrom-Json).result.name
+          if (!$player.id -or !$backup) { throw 'No test fixtures' }
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Dialog {
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string text);
+            [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr window, out int pid);
+            [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window,int id);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window,uint msg,int w,int l);
+          }
+          '@
+          $p=Start-Process "$root\App\ControlCenter\ControlCenter.exe" -PassThru
+          $until=(Get-Date).AddSeconds(90)
+          $cond=New-Object System.Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'Update')
+          $last=''
+          do {
+            Start-Sleep -Milliseconds 500
+            $p.Refresh()
+            if ($p.HasExited) { throw 'Panel exited early' }
+            if (!$p.MainWindowHandle.ToInt64()) { continue }
+            $window=[Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+            $btn=$window.FindFirst([Windows.Automation.TreeScope]::Descendants,$cond)
+            if (!$btn) { continue }
+            $label=$btn.Current.Name
+            if ($last -ne $label) { echo "Button: $label"; $last=$label }
+            if ($label -eq 'Установить 0.2.3') { break }
+          } while ((Get-Date) -lt $until)
+          if ($label -ne 'Установить 0.2.3') { throw "Update not discovered: $label" }
+          $btn.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          $until=(Get-Date).AddSeconds(15)
+          do {
+            Start-Sleep -Milliseconds 200
+            $dlg=[Dialog]::FindWindow('#32770','Обновление сервера')
+          } while ($dlg -eq [IntPtr]::Zero -and (Get-Date) -lt $until)
+          $owner=0
+          [void][Dialog]::GetWindowThreadProcessId($dlg,[ref]$owner)
+          $yes=[Dialog]::GetDlgItem($dlg,6)
+          if ($owner -ne $p.Id -or $yes -eq [IntPtr]::Zero) { throw 'No confirmation for panel update' }
+          if (![Dialog]::PostMessage($yes,245,0,0)) { throw 'Could not confirm' }
+          if (!$p.WaitForExit(180000)) { throw 'Old panel failed to exit' }
+          echo 'PASS discovered 0.2.3, clicked update, confirmed, downloaded and exited'
+          $until=(Get-Date).AddSeconds(120)
+          do {
+            Start-Sleep 2
+            $new=Get-Process ControlCenter -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowHandle.ToInt64() -ne 0 }
+          } while (!$new -and (Get-Date) -lt $until)
+          if (!$new -or (Get-Content "$root\App\server-version.txt") -ne '0.2.3.0') { throw 'Updated panel not open' }
+          if ((Get-Content "$root\Updates\App.previous\server-version.txt") -ne '0.2.2.0') { throw 'Missing rollback' }
+          $file=Get-ChildItem "$root\Updates\*.exe"
+          if ($file.Count -ne 1 -or (Get-FileHash $file.FullName).Hash -ne '7b75d6a7b0bd14aff9f2c0d4e9b7f6ea37a4bf4be985df9a422407d83b2ab6ae') { throw 'Unexpected installer' }
+          if ((& $cli health | ConvertFrom-Json).status -ne 'ok') { throw 'Service health' }
+          $players=(& $cli profile-list | ConvertFrom-Json).result
+          if ($players.Count -ne 1 -or $players[0].id -ne $player.id) { throw 'Profile changed' }
+          $valid=(& $cli backup-list | ConvertFrom-Json).result.items | Where-Object valid
+          if ($backup -notin $valid.name -or $valid.Count -lt 2) { throw 'Backup check failed' }
+          echo 'PASS real in-app update, SHA-256, version 0.2.3, panel reopened, health, test ID, backup and rollback folder'
+          & $cli uninstall
