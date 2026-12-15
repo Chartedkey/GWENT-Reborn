@@ -27,6 +27,9 @@ jobs:
           echo "ROOT=$root" >> $env:GITHUB_ENV
       - name: Discover public update anonymously and confirm inside the installed WPF panel
         shell: powershell
+        env:
+          INSTALL: Установить 0.2.3
+          TITLE: Обновление сервера
         run: |
           $ErrorActionPreference='Stop'
           [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -60,14 +63,14 @@ jobs:
             if (!$btn) { continue }
             $label=$btn.Current.Name
             if ($last -ne $label) { echo "Button: $label"; $last=$label }
-            if ($label -eq 'Установить 0.2.3') { break }
+            if ($label -eq $env:INSTALL) { break }
           } while ((Get-Date) -lt $until)
-          if ($label -ne 'Установить 0.2.3') { throw "Update not discovered: $label" }
+          if ($label -ne $env:INSTALL) { throw "Update not discovered: $label" }
           $btn.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
           $until=(Get-Date).AddSeconds(15)
           do {
             Start-Sleep -Milliseconds 200
-            $dlg=[Dialog]::FindWindow('#32770','Обновление сервера')
+            $dlg=[Dialog]::FindWindow('#32770',$env:TITLE)
           } while ($dlg -eq [IntPtr]::Zero -and (Get-Date) -lt $until)
           $owner=0
           [void][Dialog]::GetWindowThreadProcessId($dlg,[ref]$owner)
