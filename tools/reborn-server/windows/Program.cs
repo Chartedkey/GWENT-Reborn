@@ -167,8 +167,17 @@ internal static class Program
                 foreach (var file in new[] { "host.log", "core.log" })
                 {
                     var path = Path.Combine(State, file);
-                    if (File.Exists(path)) foreach (var line in File.ReadLines(path).TakeLast(60))
-                        Console.WriteLine(line);
+                    if (!File.Exists(path)) continue;
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream, Utf8);
+                    var tail = new Queue<string>(60);
+                    while (reader.ReadLine() is string line)
+                    {
+                        if (tail.Count == 60) tail.Dequeue();
+                        tail.Enqueue(line);
+                    }
+                    foreach (var line in tail) Console.WriteLine(line);
                 }
                 return 0;
             }
