@@ -3,7 +3,6 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import fcntl
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import logging
@@ -86,6 +85,7 @@ def validate_volume(state):
 
 @contextmanager
 def lock(state, name, *, shared=False):
+    import fcntl  # POSIX entry point only. Windows uses a separate state lock.
     path = ordinary(state / name)
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     with os.fdopen(fd, "r+") as handle:

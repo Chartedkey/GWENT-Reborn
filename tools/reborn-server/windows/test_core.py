@@ -1,0 +1,116 @@
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core import Config, Core, exclusive, local_root, prepare
+from backups import manifest_for
+from store import connection, create_profile, initialize, record_receipt
+
+
+class WindowsCore(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.state = self.root / "Server Данные"
+        self.state.mkdir()
+        self.config = Config(local_root(self.state))
+        self.db = self.config.database
+        self.core = Core(self.config)
+
+    def send(self, action, **args):
+        return self.core.command(dict(version=1, action=action, args=args))
+
+    def legacy(self):
+        initialize(self.db)
+        with connection(self.db) as db:
+            self.a, self.b = [create_profile(db, str(uuid4()), 42, "Synthetic") for _ in range(2)]
+            self.receipt = dict(origin_id=str(uuid4()), match_id=str(uuid4()), reporter=self.a["id"],
+                                p1=self.a["id"], p2=self.b["id"],
+                                outcome=dict(winner="draw", rounds=[1, 1], reason="completed"))
+            record_receipt(db, **self.receipt)
+
+    def test_exclusive_and_reopen(self):
+        with exclusive(self.state):
+            with self.assertRaises(ValueError), exclusive(self.state):
+                pass
+        with exclusive(self.state):
+            prepare(self.config)
+
+    def test_upgrade_and_repeated_start(self):
+        self.legacy()
+        for _ in range(2):
+            prepare(self.config)
+            self.assertEqual(self.send("profile-show", id=self.a["id"]), self.a)
+            self.assertEqual(len(self.send("history", id=self.a["id"])), 1)
+        before, = (self.state / "pre-migration").iterdir()
+        manifest_for(before)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.send("receipt", **(self.receipt | {"origin_id": str(uuid4())}))
+
+    def test_conflicting_upgrade_is_atomic(self):
+        self.legacy()
+        with connection(self.db) as db:
+            record_receipt(db, **(self.receipt | {"origin_id": str(uuid4())}))
+        with self.assertRaises(sqlite3.IntegrityError):
+            prepare(self.config)
+        with connection(self.db) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM receipt").fetchone()[0], 2)
+            self.assertFalse(db.execute("SELECT name FROM sqlite_master WHERE name='server_revision'").fetchone())
+
+    def test_reject_unknown_versions(self):
+        prepare(self.config)
+        with connection(self.db) as db, db:
+            db.execute("UPDATE server_revision SET revision=80")
+        with self.assertRaises(ValueError):
+            prepare(self.config)
+        with connection(self.db) as db:
+            db.execute("PRAGMA user_version=99")
+        with self.assertRaises(ValueError):
+            prepare(self.config)
+
+    def test_live_wal_restore_and_corruption(self):
+        prepare(self.config)
+        with connection(self.db) as db:
+            profile = create_profile(db, str(uuid4()), 123, "Committed")
+            db.execute("INSERT INTO profile VALUES ('partial','temp',2,'Uncommitted')")
+            self.assertGreater(Path(str(self.db) + "-wal").stat().st_size, 0)
+            name = self.send("backup")["name"]
+            db.rollback()
+        target = Path(self.send("restore", name=name)["database"])
+        with connection(target, read_only=True) as db:
+            self.assertEqual([row[0] for row in db.execute("SELECT id FROM profile")], [profile["id"]])
+        bad = self.send("backup")["name"]
+        (self.state / "snapshots" / bad / self.db.name).write_bytes(b"corrupt")
+        with self.assertRaises(ValueError):
+            self.send("restore", name=bad)
+        with self.assertRaises(ValueError):
+            self.send("restore", name="../" + name)
+
+    def test_retention_and_foreign_files(self):
+        prepare(self.config)
+        self.core.daily()
+        parent = self.state / "snapshots"
+        marker = parent / "reborn-not-owned"
+        marker.write_bytes(b"safe")
+        self.core.daily()
+        for _ in range(7):
+            self.send("backup")
+        self.assertEqual(len(list(parent.glob("*-manual-*"))), 5)
+        self.assertEqual(len(list(parent.iterdir())), 7)
+        self.assertEqual(marker.read_bytes(), b"safe")
+
+    @unittest.skipUnless(os.name == "nt", "Windows volumes")
+    def test_unc_rejected_before_access(self):
+        with self.assertRaises(ValueError):
+            local_root(Path(r"\\invalid.example\share\data"))
+
+
+if __name__ == "__main__":
+    unittest.main()
