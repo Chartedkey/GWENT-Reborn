@@ -10,6 +10,7 @@ from zipfile import ZipFile
 sys.path.insert(0, sys.argv[1])
 import prototype
 import overlay
+import launch_options
 
 
 def probe(root):
@@ -23,6 +24,11 @@ def probe(root):
     with ZipFile(sys.argv[2]) as source:
         for name in ("scripts/lib/playtest-env.sh", "dist/session_net.dylib"):
             (ai / name).write_bytes(source.read("gwent-ai/" + name))
+        stock = source.read("gwent-ai/dist/GwentAI.dll")
+        for name in launch_options.AI_PATHS:
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(stock)
         launcher = source.read("gwent-ai/scripts/run-local.sh").decode()
         (scripts / "run-local.sh").write_text(overlay.configure_launcher(launcher))
         original = overlay.configure_session(source.read("gwent-ai/scripts/local_session.py").decode())
@@ -74,7 +80,19 @@ run()
             expected = os.environ[key] if lan else ""
             checks.append(f'if not "%{key}%"=="{expected}" exit /b 12')
         (client / "probe.bat").write_bytes(("\r\n".join(checks) + "\r\nexit /b 0\r\n").encode())
-        prototype.session(root, False, 0, "wine-env", display="game", lan=lan)
+        lan_mod = client / "Mods/RebornLan.dll"
+        assets = launch_options.RESOURCES
+        with launch_options.lan_adapter(root, root, lan), launch_options.patched_ai(root):
+            for name in launch_options.AI_PATHS:
+                assert (root / name).read_bytes() == (assets / "GwentAI.dll").read_bytes()
+            assert lan_mod.exists() == lan
+            if lan:
+                assert lan_mod.read_bytes() == (assets / "RebornLan.dll").read_bytes()
+            prototype.session(root, False, 0, "wine-env", display="game", lan=lan)
+        assert all((root / name).read_bytes() == stock for name in launch_options.AI_PATHS)
+        assert not lan_mod.exists()
+        assert not any(os.environ["REBORN_LAN_LOCAL_TOKEN"] in log.read_text(errors="replace")
+                       for log in (ai / ".runtime/reborn-logs").rglob("*.log"))
         print("PASS: Wine child environment", "LAN" if lan else "offline", flush=True)
 
 
