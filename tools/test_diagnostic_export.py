@@ -45,6 +45,15 @@ class ExportTests(unittest.TestCase):
         self.assertNotIn("PRIVATE KEY", payload)
         return archive, manifest, payload
 
+    def test_pre_match_without_melon_log(self):
+        self.create("Logs/macOS/Sessions/lan/lan-client.log",
+                    f"2026-12-15T18:24:16.0000000Z [Casual] poll_menu\n[Casual] poll_transport\n"
+                    f"[Casual] poll_error /{SECRET}/control\n")
+        _, _, data = self.snapshot("macOS", "0.1.8-test.24")
+        self.assertIn("source=casual event=poll_menu", data)
+        self.assertIn("source=casual event=poll_transport", data)
+        self.assertNotIn("poll_error", data)
+
     def test_casual_events_are_enumerated(self):
         self.create("Game/Client/MelonLoader/Latest.log",
                     f"[12:01:02.000] [GwentAI] [Casual] ui_hooks_ok\n[Casual] {SECRET}\n"

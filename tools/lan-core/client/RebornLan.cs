@@ -28,7 +28,14 @@ namespace RebornLan
         private static bool? acknowledged;
         private static float validUntil;
         private static bool inMenu;
-        private static string lastReason;
+        private static string lastReason, lastFailure, pollFailure;
+        private static bool? sentMenu;
+
+        private static void Trace(string code)
+        {
+            MatchTrace.Casual(code);
+            MelonLogger.Msg("[Casual] " + code);
+        }
         private static volatile JObject receipt;
         private static volatile bool installed;
         private static string endpoint;
@@ -40,16 +47,17 @@ namespace RebornLan
 
         public override void OnInitializeMelon()
         {
-            MelonLogger.Msg("[Casual] lan_loaded");
+            MatchTrace.OpenLog();
+            Trace("lan_loaded");
             int port;
             string token = Environment.GetEnvironmentVariable("REBORN_LAN_LOCAL_TOKEN");
             if (!int.TryParse(Environment.GetEnvironmentVariable("REBORN_LAN_HTTP"), out port) ||
                 port < 1 || port > 65535 || token == null || token.Length != 64)
-                return;
+            { Trace("lan_env_missing"); return; }
             foreach (char c in token)
-                if (!Uri.IsHexDigit(c)) return;
+                if (!Uri.IsHexDigit(c)) { Trace("lan_env_missing"); return; }
 
-            MelonLogger.Msg("[Casual] lan_env_ok");
+            Trace("lan_env_ok");
             var harmony = new HarmonyLib.Harmony("com.chartedkey.gwent-reborn.lan");
             try
             {
@@ -67,10 +75,11 @@ namespace RebornLan
                 Patch(harmony, typeof(AppMainMenuStateV2), "PrepareState", null, "MenuPrepared");
                 Patch(harmony, typeof(AppMainMenuStateV2), "OnLeaveState", "MenuLeaving", null);
                 installed = true;
-                MelonLogger.Msg("[Casual] lan_hooks_ok");
+                Trace("lan_hooks_ok");
             }
             catch (Exception error)
             {
+                MatchTrace.Casual("adapter_not_installed");
                 MelonLogger.Error("[Casual] adapter_not_installed");
                 harmony.UnpatchSelf();
                 MelonLogger.Error("LAN core unavailable: " + error.GetType().Name);
@@ -86,8 +95,8 @@ namespace RebornLan
                 postfix == null ? null : new HarmonyMethod(AccessTools.DeclaredMethod(typeof(Client), postfix)));
         }
 
-        private static void MenuPrepared() { inMenu = true; MelonLogger.Msg("[Casual] menu_enter"); }
-        private static void MenuLeaving() { inMenu = false; Invalidate(); MelonLogger.Msg("[Casual] menu_leave"); }
+        private static void MenuPrepared() { inMenu = true; Trace("menu_enter"); }
+        private static void MenuLeaving() { inMenu = false; Invalidate(); Trace("menu_leave"); }
 
         private static void Invalidate()
         {
@@ -126,23 +135,39 @@ namespace RebornLan
                     if (acknowledged != confirmed)
                     {
                         acknowledged = confirmed;
-                        MelonLogger.Msg(confirmed ? "[Casual] presence_ack" : "[Casual] presence_failed");
+                        Trace(confirmed ? "presence_ack" : "presence_failed");
+                    }
+                    if (lastFailure != pollFailure)
+                    {
+                        lastFailure = pollFailure;
+                        if (lastFailure != null) Trace(lastFailure);
                     }
                 }
                 responseGeneration = -1;
                 pendingStatus = null;
+                pollFailure = null;
                 if (now >= nextPoll)
                 {
                     nextPoll = now + 1f;
                     Interlocked.Exchange(ref polling, 1);
-                    ThreadPool.QueueUserWorkItem(Poll, new object[] { generation, menu });
+                    if (sentMenu != menu)
+                    {
+                        sentMenu = menu;
+                        Trace(menu ? "poll_menu" : "poll_busy");
+                    }
+                    if (!ThreadPool.QueueUserWorkItem(Poll, new object[] { generation, menu }))
+                    {
+                        responseGeneration = generation;
+                        pollFailure = "poll_queue_failed";
+                        Interlocked.Exchange(ref polling, 0);
+                    }
                 }
             }
             string reason = InviteStatus();
             if (lastReason != reason)
             {
                 lastReason = reason;
-                MelonLogger.Msg("[Casual] " + reason);
+                Trace(reason);
             }
         }
 
@@ -167,9 +192,17 @@ namespace RebornLan
                         receipt = null;
                 }
             }
-            catch
+            catch (Exception error)
             {
-                // An unconfirmed poll clears readiness. A failed receipt stays queued.
+                // Never serialize a WebException or its URI (the URL contains a credential).
+                if (pendingStatus == null)
+                {
+                    var web = error as WebException;
+                    pollFailure = web == null ? (error is InvalidDataException ? "poll_invalid" : "poll_error")
+                        : web.Status == WebExceptionStatus.Timeout ? "poll_timeout"
+                        : web.Status == WebExceptionStatus.ProtocolError ? "poll_rejected" : "poll_transport";
+                    if (web != null && web.Response != null) web.Response.Close();
+                }
             }
             finally { Interlocked.Exchange(ref polling, 0); }
         }
@@ -195,7 +228,7 @@ namespace RebornLan
             Invalidate();
             manager.FriendToInvite = peer;
             manager.OnPlayWithFriend.Invoke();
-            MelonLogger.Msg("[Casual] invite_dispatched");
+            Trace("invite_dispatched");
             return true;
         }
 
@@ -255,6 +288,10 @@ namespace RebornLan
             var request = (HttpWebRequest)WebRequest.Create(endpoint);
             request.Method = "POST";
             request.Proxy = null;
+            // The local BaseHTTPRequestHandler closes each HTTP/1.0 response.
+            // Do not wait for 100-continue or reuse a stale socket in Unity Mono.
+            request.ProtocolVersion = HttpVersion.Version10;
+            request.KeepAlive = false;
             request.AllowAutoRedirect = false;
             request.Timeout = 4000;
             request.ReadWriteTimeout = 4000;
@@ -281,7 +318,6 @@ namespace RebornLan
         internal static void Install()
         {
             var harmony = new HarmonyLib.Harmony("com.chartedkey.gwent-reborn.lan-diagnostics");
-            logFile = Environment.GetEnvironmentVariable("REBORN_LAN_CLIENT_LOG");
             Add(harmony, typeof(OnlineNetworkConnector), "SendCommand", "Sending", null, null);
             Add(harmony, typeof(RedLobbyManager), "ProcessBundle", "Bundle", "BundleResult", null);
             Add(harmony, typeof(ANetworkConnector), "ExecuteCommand", "Execute", null, "Executed");
@@ -331,10 +367,21 @@ namespace RebornLan
             Write("outcome winner=" + (int)winner + " reason=" + (int)reason);
         }
 
+        internal static void OpenLog()
+        {
+            logFile = Environment.GetEnvironmentVariable("REBORN_LAN_CLIENT_LOG");
+        }
+
+        internal static void Casual(string code) { Append("[Casual] " + code); }
+
         private static void Write(string detail)
         {
             var id = match;
-            if (id == null) return;
+            if (id != null) Append("match=" + id + " " + detail);
+        }
+
+        private static void Append(string line)
+        {
             try
             {
                 lock (Gate)
@@ -348,7 +395,7 @@ namespace RebornLan
                         if (File.Exists(previous)) File.Delete(previous);
                         File.Move(logFile, previous);
                     }
-                    File.AppendAllText(logFile, DateTime.UtcNow.ToString("o") + " match=" + id + " " + detail + "\n");
+                    File.AppendAllText(logFile, DateTime.UtcNow.ToString("o") + " " + line + "\n");
                 }
             }
             catch (Exception) { }
