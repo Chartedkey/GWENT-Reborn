@@ -1,0 +1,83 @@
+"""Run the packaged session overlay with a real Wine child, without a game or profiles."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile
+
+sys.path.insert(0, sys.argv[1])
+import prototype
+import overlay
+
+
+def probe(root):
+    ai = root / "gwent-ai"
+    client = root / "client"
+    scripts = ai / "scripts"
+    for folder in (client, scripts / "lib", ai / ".venv/bin", ai / ".runtime/home", ai / "dist"):
+        folder.mkdir(parents=True)
+    (ai / ".venv/bin/python").symlink_to(sys.executable)
+    prototype.verify(Path(sys.argv[2]), prototype.AI[1])
+    with ZipFile(sys.argv[2]) as source:
+        for name in ("scripts/lib/playtest-env.sh", "dist/session_net.dylib"):
+            (ai / name).write_bytes(source.read("gwent-ai/" + name))
+        launcher = source.read("gwent-ai/scripts/run-local.sh").decode()
+        (scripts / "run-local.sh").write_text(overlay.configure_launcher(launcher))
+        original = overlay.configure_session(source.read("gwent-ai/scripts/local_session.py").decode())
+
+    # Keep the actual game start call. Replace backend setup and the Windows
+    # executable only. The command interpreter checks the inherited environment
+    # in Windows, not the values in the parent launching Wine.
+    call = original[original.index("        game = start("):original.index('        print(\n            f"Launching Gwent')]
+    fixture = r'''import os, subprocess
+from pathlib import Path
+CLIENT = Path.cwd().parent / "client"
+wine = str(Path(os.environ["GWENT_WINE_ROOT"]) / "bin/wine")
+def wine_path(path):
+    return "Z:" + str(path).replace("/", chr(92))
+def start(name, command, env, cwd):
+    assert command == [wine, str(CLIENT / "Gwent.exe")]
+    return subprocess.Popen([wine, "cmd.exe", "/d", "/c", "probe.bat"],
+                            cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def run():
+    if False:
+            profile = session_profile(RUNTIME, args.username)
+            start(name, command, env)
+    if False:
+        session.game_environment(args, env)
+        session.finish(args)
+    else:
+        env = os.environ.copy()
+        env["WINEDEBUG"] = "-all"
+        env["WINEDLLOVERRIDES"] = "mscoree,mshtml,winemenubuilder=d"
+''' + call + '''
+        if game.wait(timeout=100) != 0:
+            raise RuntimeError("Wine environment check failed")
+run()
+'''
+    (scripts / "local_session.py").write_text(fixture)
+    registry = json.loads((Path(sys.argv[1]) / "preservation-registry.json").read_bytes())
+    component = next(c for c in registry["components"] if c["id"] == "mac-dxvk-wine")
+    package = root / component["file"]
+    prototype.fetch(component["source_url"], component["sha256"], package, prototype.launch_env())
+    wine = ai / ".local/wine-macos"
+    wine.mkdir(parents=True)
+    subprocess.run(["tar", "-xJf", package, "-C", wine, "--strip-components=4",
+                    "Wine Stable.app/Contents/Resources/wine"], check=True)
+    # Deliberately keep synthetic credentials in the parent for the offline case.
+    os.environ.update(REBORN_LAN_HTTP="48777", REBORN_LAN_LOCAL_TOKEN="a" * 64)
+    for lan in (False, True):
+        checks = ['@echo off', 'if not "%GWENT_AI_CASUAL%"=="1" exit /b 11']
+        for key in ("REBORN_LAN_HTTP", "REBORN_LAN_LOCAL_TOKEN"):
+            expected = os.environ[key] if lan else ""
+            checks.append(f'if not "%{key}%"=="{expected}" exit /b 12')
+        (client / "probe.bat").write_bytes(("\r\n".join(checks) + "\r\nexit /b 0\r\n").encode())
+        prototype.session(root, False, 0, "wine-env", display="game", lan=lan)
+        print("PASS: Wine child environment", "LAN" if lan else "offline", flush=True)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="Wine Casual ") as folder:
+        probe(Path(folder).resolve())

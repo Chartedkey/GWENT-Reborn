@@ -287,7 +287,7 @@ def session(root, check, workers, stage, difficulty="hard", renderer="dxvk",
         if display in ("windowed", "maximized"):
             command.append("--windowed")
         def transform(source):
-            return launch_options.configure_game(configure_profiles(source, storage), display)
+            return launch_options.configure_game(configure_profiles(source, storage), display, lan=lan)
     if lan:
         base_transform = transform
         if not check and create_profile is None:

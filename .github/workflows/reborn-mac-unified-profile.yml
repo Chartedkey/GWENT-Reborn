@@ -1,7 +1,7 @@
-name: macOS unified profile candidate
+name: macOS Casual and Wine candidate
 on:
   push:
-    branches: [exp/m4-unified-macos]
+    branches: [fix/m42-lan-casual-macos]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +13,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.404'
       - name: Build the signed Apple Silicon candidate using pinned runtime assets
         run: |
           set -euo pipefail
@@ -20,18 +23,18 @@ jobs:
           base="$RUNNER_TEMP/profile-base"
           assets="$RUNNER_TEMP/session-assets"
           mkdir -p "$base/install" "$assets"
-          curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.21/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
-          printf '%s  %s\n' b79a93f30f087fdfcad0bfe94803f478c4e2c85df7e81b3b358b024f2598f903 "$base.zip" | shasum -a 256 -c
+          curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.22/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
+          printf '%s  %s\n' 726f7a75b885f80a4a1914ca8da3e76d3f8069e2fe6adac904287bacd2863f80 "$base.zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$base.zip" "$base/install"
           app="$base/install/GWENT Reborn/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
           resources="$app/Contents/Resources"
           /usr/bin/ditto "$resources/mac/lan" "$assets/lan"
-          for file in RebornWindow.exe GwentAI.dll RebornLan.dll RebornVoice.dll; do
+          for file in RebornWindow.exe RebornVoice.dll; do
             cp "$resources/mac/session-assets/$file" "$assets/"
           done
-          shasum -a 256 "$assets/RebornLan.dll" | cut -d ' ' -f 1 > "$assets/RebornLan.sha256"
-          mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/candidate" 0.1.8-test.22 "$assets"
+          REBORN_ADAPTER_WORK="$RUNNER_TEMP/adapter" bash mac/build-ai-session.sh "$assets" "$resources/mac/session-assets"
+          mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/candidate" 0.1.8-test.23 "$assets"
           echo "BASE_RESOURCES=$resources" >> "$GITHUB_ENV"
       - name: Check signed package, profile copy, Storage E and LAN roles
         run: |
@@ -44,7 +47,13 @@ jobs:
           resources="$app/Contents/Resources"
           python="$resources/python/bin/python3"
           /usr/bin/codesign --verify --deep --strict "$app"
-          diff -r "$BASE_RESOURCES/mac/session-assets" "$resources/mac/session-assets"
+          for file in RebornWindow.exe RebornVoice.dll; do
+            cmp "$BASE_RESOURCES/mac/session-assets/$file" "$resources/mac/session-assets/$file"
+          done
+          for file in RebornLan.dll GwentAI.dll; do
+            cmp "$RUNNER_TEMP/session-assets/$file" "$resources/mac/session-assets/$file"
+          done
+          REBORN_DIAGNOSTIC_MODULE="$resources/mac/diagnostic_export.py" "$python" -B "$RUNNER_TEMP/adapter/tools/test_diagnostic_export.py" -v
           diff -r "$BASE_RESOURCES/mac/lan" "$resources/mac/lan"
           cmp "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$resources/mac/support/runtime.tar.xz"
           "$app/Contents/MacOS/GWENT Reborn" --reborn-ci-profiles
@@ -68,14 +77,17 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/gwent-ai-v0.5.0.zip -o "$RUNNER_TEMP/lan-source.zip"
           printf '%s  %s\n' d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11 "$RUNNER_TEMP/lan-source.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/scripts/selfsigned.py' 'gwent-ai/server/deploy/relay.py' -d "$source"
+          PYTHONPATH="$resources/mac/lan" REBORN_TEST_LAN_CORE="$resources/mac/lan" "$python" -B "$RUNNER_TEMP/adapter/tools/lan-core/test_lan.py" "$source/gwent-ai"
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          "$python" -B mac/ci_wine_casual.py "$resources/mac" "$RUNNER_TEMP/lan-source.zip"
           "$python" -B mac/ci_lan_launcher.py "$app"
       - name: Verify signed full and component updates, rollback and recovery
         run: |
-          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/candidate" mac-v0.1.8-test.21 mac-v0.1.8-test.22
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/candidate" mac-v0.1.8-test.22 mac-v0.1.8-test.23
           (cd "$RUNNER_TEMP/candidate"; shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: GWENT-Reborn-macOS-Unified-Profile-test.22
+          name: GWENT-Reborn-macOS-LAN-Casual-test.23
           if-no-files-found: error
           compression-level: 0
           path: |
