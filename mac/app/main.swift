@@ -913,7 +913,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
                 let dialog = NSAlert()
                 dialog.messageText = "Reborn Server · " + player.username
-                dialog.informativeText = "Сервер получит никнейм и ID \(player.id). Вставьте карточку из раздела «Компьютеры» своего сервера. Для повторного входа оставьте поле пустым."
+                dialog.informativeText = "Сервер получит никнейм, ID \(player.id), статус, фракции и итоги Friend Match. Вставьте карточку из раздела «Компьютеры» своего сервера. Для повторного входа оставьте поле пустым."
                 let field = InputField(frame: .zero)
                 field.placeholderString = "RS1 …"
                 field.widthAnchor.constraint(equalToConstant: 270).isActive = true

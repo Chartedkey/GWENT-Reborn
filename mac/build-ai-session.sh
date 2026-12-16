@@ -2,7 +2,7 @@
 # Reuse the published Windows patcher at its exact revision. Preserve the
 # full card-definition guard, because macOS provides a localized manifest.
 set -euo pipefail
-windows_sha=dcd13dc7b688da138711481a02d95f5f51e98e0f
+windows_sha=99c7909c733dc7a4d07cb59417868280a939f0fb
 output="$1"
 work="${REBORN_ADAPTER_WORK:-$(mktemp -d)}"
 if [[ -z "${REBORN_ADAPTER_WORK:-}" ]]; then trap 'rm -rf "$work"' EXIT; else mkdir "$work"; fi
@@ -42,7 +42,7 @@ cp "$work/dist/GwentAI.dll" "$output/"
 
 cp "$work/tools/lan-core/client/RebornLan.dll" "$work/tools/lan-core/client/RebornLan.sha256" "$output/"
 if [[ -n "${2:-}" ]]; then
-  cp "$work/tools/lan-core/"{launcher_service,linked}.py "$output/lan/"
+  cp "$work/tools/lan-core/"{launcher_service,linked,core,wire}.py "$output/lan/"
   cmp "$work/tools/diagnostic_export.py" "$(dirname "$0")/../tools/diagnostic_export.py"
   exit 0
 fi
