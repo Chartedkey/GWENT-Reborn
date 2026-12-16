@@ -3,11 +3,13 @@ using System.Windows.Controls;
 
 namespace Reborn.Panel;
 
-internal record DeviceRow(string id,string name,string player,string nickname,bool online)
+internal record DeviceRow(string id,string name,string player,string nickname,bool online,string installation,string activity)
 {
     public string Caption=>$"{nickname} · {name} · ID {player}";
     public string Fingerprint=>id[..16].ToUpperInvariant();
-    public string Presence=>online?"На связи":"Нет связи";
+    public string Presence=>!online?"Не в сети":activity switch {
+        "menu"=>"В меню", "playing"=>"В матче", "busy"=>"Занят", _=>"В сети"
+    };
 }
 internal record NetworkView(string address,bool enabled,bool active,bool awaitingAddress,bool damaged,int port,string[] addresses,
                             DeviceRow[] devices,string? card,DeviceRow? pending,long seconds);

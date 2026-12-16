@@ -54,7 +54,7 @@ public partial class MainWindow
             Capture("profiles");
             showingHistory=true;
             await RenderDetails();
-            Check(Info.Text.Contains("Согласован"),"history");
+            Check(Results.Items.OfType<Match>().Any(m=>m.status=="agreed"),"history");
             Capture("history");
             Check(tray?.Visible==true&&trayStop?.Enabled==true&&trayStart?.Enabled==false,"tray installed");
             Close();

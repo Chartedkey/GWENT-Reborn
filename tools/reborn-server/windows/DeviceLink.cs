@@ -12,14 +12,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Logging;
 
-// The only network-facing state is enrollment and a short-lived rendezvous for
-// two launchers. No reference to the profile store or administrative dispatcher.
-internal sealed class DeviceLink(Action<string> log)
+// No remote administrative commands or profile reads. Only a typed, write-only
+// report whose sender and both profile bindings come from this device registry.
+internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? save=null)
 {
     const int Port=18766;
     record Device(string id,string name,string player,string nickname,string installation);
     record Config(string address,bool enabled,Device[] devices);
-    record Seen(string player,string address,long tick);
+    record Seen(string player,string address,long tick,string activity);
     record Offer(string invitation,long tick);
     readonly object gate=new();
     readonly string file=Path.Combine(Program.State,"devices-v1.json");
@@ -269,7 +269,8 @@ internal sealed class DeviceLink(Action<string> log)
                 return JsonSerializer.Serialize(new {ok=true,result=new {
                     state.address,state.enabled,active=app!=null,awaitingAddress,damaged,port=Port,
                     addresses=Interfaces().Select(i=>i.Address.ToString()).Distinct().ToArray(),
-                    devices=state.devices.Select(d=>new {d.id,d.name,d.player,d.nickname,online=online.ContainsKey(d.id)}).ToArray(),
+                    devices=state.devices.Select(d=>new {d.id,d.name,d.player,d.nickname,d.installation,online=online.ContainsKey(d.id),
+                        activity=online.GetValueOrDefault(d.id)?.activity??"offline"}).ToArray(),
                     card,pending,seconds=Math.Max(0,(deadline-Environment.TickCount64+999)/1000)
                 }});
             }
@@ -313,11 +314,39 @@ internal sealed class DeviceLink(Action<string> log)
                 result=Dispatch(req.Path.Value,auth[7..],peer.ToString(),doc.RootElement);
             }
             if(result==null)return;
+            if(req.Path.Value=="/v1/result")
+            {
+                if(save==null||!await save(result)){res.StatusCode=503;return;}
+                result=new {status="stored"};
+            }
             res.StatusCode=200;
             await res.WriteAsJsonAsync(result,timeout.Token);
         }
         catch(JsonException){}
         catch(OperationCanceledException){ctx.Abort();}
+    }
+
+    string PairId()=>Convert.ToHexStringLower(SHA256.HashData(
+        System.Text.Encoding.ASCII.GetBytes(state.devices[0].id+state.devices[1].id)));
+
+    object? Report(Device sender, JsonElement body)
+    {
+        if(state.devices.Length!=2||Field(body,"pair")!=PairId())return null;
+        var first=state.devices.SingleOrDefault(d=>d.player==Field(body,"p1"));
+        var second=state.devices.SingleOrDefault(d=>d.player==Field(body,"p2"));
+        var match_id=Field(body,"match_id");
+        if(first==null||second==null||first==second||!Guid.TryParseExact(match_id,"D",out var match)
+            ||match==Guid.Empty||match.ToString()!=match_id)return null;
+        int Number(string key)=>body.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.Number
+            &&v.TryGetInt32(out var n)?n:-1;
+        int a=Number("a"),b=Number("b"),seconds=Number("seconds"),f1=Number("f1"),f2=Number("f2");
+        string winner=Field(body,"winner"),reason=Field(body,"reason");
+        if(a is <0 or >2||b is <0 or >2||seconds is <0 or >86400||
+           f1 is not (0 or 2 or 4 or 8 or 16 or 32)||f2 is not (0 or 2 or 4 or 8 or 16 or 32)||
+           winner is not ("p1" or "p2" or "draw")||reason is not ("completed" or "conceded"))return null;
+        return new {match_id,first=new {first.installation,first.player},
+            second=new {second.installation,second.player},side=sender==first?1:2,
+            winner,reason,a,b,seconds,f1,f2};
     }
 
     object? Dispatch(string? path,string token,string remote,JsonElement body)
@@ -352,6 +381,7 @@ internal sealed class DeviceLink(Action<string> log)
             online.Remove(id);Expire();
             return new {status="offline"};
         }
+        if(path=="/v1/result")return Report(device,body);
         if(path!="/v1/presence")return null;
         var player=Field(body,"player");
         if(!Regex.IsMatch(player,@"\A[1-9][0-9]{0,18}\z")||!long.TryParse(player,out _))return null;
@@ -371,10 +401,12 @@ internal sealed class DeviceLink(Action<string> log)
             else return null;
         }
         if(changed){session=null;offer=null;}
-        online[id]=new Seen(player,remote,Environment.TickCount64);
+        var activity=Field(body,"activity");
+        online[id]=new Seen(player,remote,Environment.TickCount64,
+            activity is "menu" or "playing" or "busy" ? activity : "online");
         if(other==null)return new {status="waiting"};
         session??=Guid.NewGuid().ToString("D");
-        return new {status="paired",session,role=host?"host":"join",peer=other.player,
+        return new {status="paired",session,pair=PairId(),role=host?"host":"join",peer=other.player,
             address=host?remote:other.address,invitation=host?null:offer?.invitation};
     }
 }

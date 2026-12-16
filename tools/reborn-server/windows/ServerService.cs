@@ -11,12 +11,15 @@ internal sealed class ServerService : ServiceBase
     readonly CancellationTokenSource stop = new();
     readonly Process child = new();
     Task? commands;
-    readonly DeviceLink devices=new(Log);
+    readonly DeviceLink devices;
+    readonly SemaphoreSlim channel=new(1,1);
+    readonly SemaphoreSlim submissions=new(2,2);
     static readonly UTF8Encoding Utf8 = new(false);
     static readonly object Gate = new();
 
     public ServerService()
     {
+        devices=new(Log,SaveResult);
         ServiceName = Program.Name;
         CanShutdown = true;
         AutoLog = false;
@@ -88,12 +91,43 @@ internal sealed class ServerService : ServiceBase
         Environment.Exit(1);
     }
 
+    // A command and its response must be indivisible across HTTP and pipe callers.
+    async Task<string> Core(string line)
+    {
+        await channel.WaitAsync(stop.Token);
+        try
+        {
+            await child.StandardInput.WriteLineAsync(line);
+            return await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(40))
+                ?? throw new IOException("Core closed");
+        }
+        catch
+        {
+            // Never let a delayed response be consumed by another request.
+            if(!stop.IsCancellationRequested&&!child.HasExited)child.Kill(true);
+            throw;
+        }
+        finally { channel.Release(); }
+    }
+
+    async Task<bool> SaveResult(object args)
+    {
+        if(!submissions.Wait(0))return false;
+        try
+        {
+            var command=JsonSerializer.Serialize(new {version=1,action="friend-result",args});
+            using var reply=JsonDocument.Parse(await Core(command));
+            return reply.RootElement.GetProperty("ok").GetBoolean();
+        }
+        catch(Exception ex){Log("Result unavailable "+ex.GetType().Name);return false;}
+        finally { submissions.Release(); }
+    }
+
     async Task Register(string installation,long player,string nickname)
     {
         var command=JsonSerializer.Serialize(new {version=1,action="profile-create",
             args=new {installation_id=installation,local_id=player,nickname}});
-        await child.StandardInput.WriteLineAsync(command);
-        using var doc=JsonDocument.Parse(await child.StandardOutput.ReadLineAsync()??throw new IOException());
+        using var doc=JsonDocument.Parse(await Core(command));
         if(!doc.RootElement.GetProperty("ok").GetBoolean())throw new InvalidOperationException();
     }
 
@@ -171,12 +205,7 @@ internal sealed class ServerService : ServiceBase
             string response;
             if (request.RootElement.GetProperty("action").GetString()=="devices")
                 response = await devices.Local(request.RootElement.GetProperty("args"),Register);
-            else
-            {
-                await child.StandardInput.WriteLineAsync(line);
-                response = await child.StandardOutput.ReadLineAsync()
-                    .WaitAsync(TimeSpan.FromSeconds(40)) ?? throw new IOException("Core closed");
-            }
+            else response=await Core(line);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             await pipe.WriteAsync(Utf8.GetBytes(response + "\n"), timeout.Token);
             await pipe.FlushAsync(timeout.Token);

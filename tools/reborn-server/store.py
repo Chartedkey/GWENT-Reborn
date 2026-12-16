@@ -126,7 +126,13 @@ def get_profile(db, uid):
     return dict(row)
 
 
-def record_receipt(db, *, origin_id, match_id, p1, p2, reporter, outcome):
+def record_receipt(db, **fields):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        return insert_receipt(db, **fields)
+
+
+def insert_receipt(db, *, origin_id, match_id, p1, p2, reporter, outcome):
     key = uuid_text(origin_id), uuid_text(match_id)
     participants = uuid_text(p1), uuid_text(p2)
     if p1 == p2 or reporter not in participants:
@@ -143,26 +149,26 @@ def record_receipt(db, *, origin_id, match_id, p1, p2, reporter, outcome):
     ):
         raise ValueError("Invalid match outcome")
     payload = json.dumps(outcome, sort_keys=True, separators=(",", ":"))
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT p1,p2 FROM match WHERE origin_id=? AND match_id=?", key).fetchone()
-        if row is not None and tuple(row) != participants:
-            raise Conflict("Match identity is already bound to different participants")
-        if row is None:
-            for uid in participants:
-                get_profile(db, uid)
-            db.execute("INSERT INTO match VALUES (?, ?, ?, ?, 'pending')", (*key, *participants))
-        db.execute("INSERT INTO receipt VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", (*key, reporter, payload))
-        reports, variants = db.execute(
-            "SELECT count(DISTINCT reporter), count(DISTINCT payload) FROM receipt WHERE origin_id=? AND match_id=?",
-            key,
-        ).fetchone()
-        status = "pending"
-        if variants > 1:
-            status = "conflicted"
-        elif reports == 2:
-            status = "agreed" if winner is not None else "aborted"
-        db.execute("UPDATE match SET status=? WHERE origin_id=? AND match_id=?", (status, *key))
+    if not db.in_transaction:
+        raise ValueError("Receipt requires a transaction")
+    row = db.execute("SELECT p1,p2 FROM match WHERE origin_id=? AND match_id=?", key).fetchone()
+    if row is not None and tuple(row) != participants:
+        raise Conflict("Match identity is already bound to different participants")
+    if row is None:
+        for uid in participants:
+            get_profile(db, uid)
+        db.execute("INSERT INTO match VALUES (?, ?, ?, ?, 'pending')", (*key, *participants))
+    db.execute("INSERT INTO receipt VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", (*key, reporter, payload))
+    reports, variants = db.execute(
+        "SELECT count(DISTINCT reporter), count(DISTINCT payload) FROM receipt WHERE origin_id=? AND match_id=?",
+        key,
+    ).fetchone()
+    status = "pending"
+    if variants > 1:
+        status = "conflicted"
+    elif reports == 2:
+        status = "agreed" if winner is not None else "aborted"
+    db.execute("UPDATE match SET status=? WHERE origin_id=? AND match_id=?", (status, *key))
     return {"origin_id": origin_id, "match_id": match_id, "status": status}
 
 

@@ -162,9 +162,28 @@
       <Border Grid.Column="1" Style="{StaticResource Card}" Margin="15,0,0,0">
        <StackPanel>
         <TextBlock x:Name="PlayerName" TextWrapping="Wrap" Style="{StaticResource Heading}"/>
-        <TextBlock Text="Только просмотр" Style="{StaticResource Caption}"/>
+        <TextBlock x:Name="PresenceLabel" Style="{StaticResource Caption}" Margin="0,4,0,10"/>
+        <Border Background="#17201D" Padding="13,10" CornerRadius="6">
+         <StackPanel>
+          <TextBlock Text="FRIEND MATCH   ·   ПОДТВЕРЖДЁННЫЕ МАТЧИ" FontSize="12" FontFamily="Segoe UI" Foreground="{StaticResource Gold}"/>
+          <TextBlock x:Name="RecordLine" TextWrapping="Wrap" Margin="0,6,0,0"/>
+         </StackPanel>
+        </Border>
         <WrapPanel Margin="0,14"><Button Content="Профиль" Tag="id" Click="Details"/><Button Content="История" Tag="history" Click="Details"/><Button Content="Прогрессия" IsEnabled="False" ToolTip="Пока недоступно"/></WrapPanel>
         <TextBox x:Name="Info" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" FontSize="17" MinHeight="214" Padding="0,10" VerticalScrollBarVisibility="Auto" MaxHeight="460"/>
+        <ListBox x:Name="Results" Visibility="Collapsed" Background="Transparent" Foreground="#F6E8CA" BorderThickness="0"
+                 MaxHeight="390" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+         <ListBox.ItemTemplate><DataTemplate>
+          <Border BorderBrush="#493D2A" BorderThickness="0,0,0,1" Padding="2,7,2,12" ToolTip="{Binding match_id}">
+           <StackPanel>
+            <WrapPanel><TextBlock Text="{Binding Label}" Foreground="{Binding Tint}" Margin="0,0,15,0"/>
+             <TextBlock Text="{Binding Stamp}" Style="{StaticResource Caption}"/></WrapPanel>
+            <TextBlock Text="{Binding Pair}" Margin="0,6" TextWrapping="Wrap" FontSize="19"/>
+            <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+           </StackPanel>
+          </Border>
+         </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
         <TextBlock Style="{StaticResource Caption}" Text="Постоянный ID принадлежит серверу. Локальный ID уникален только в пределах установки."/>
        </StackPanel>
       </Border>

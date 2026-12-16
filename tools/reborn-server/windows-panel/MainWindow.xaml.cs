@@ -126,12 +126,13 @@ public partial class MainWindow : Window
                 }
                 lastBackup=data.backup_utc;
                 if(Preferences.IsVisible)Paths();
-                if(Computers.IsVisible)await ReadDevices();
+                if(Computers.IsVisible||People.IsVisible)await ReadDevices();
                 if(People.IsVisible)
                 {
                     var list=await Server.Query<Player[]>("profile-list");
+                    list=list.Select(x=>x with {Presence=DeviceFor(x)?.Presence??(network==null?"Нет данных":"Не привязан")}).ToArray();
                     if(force||!players.SequenceEqual(list)){players=list;BindPlayers();}
-                    else if(showingHistory)await RenderDetails();
+                    await RenderDetails();
                 }
             }
             await ReadLog();
@@ -197,18 +198,28 @@ public partial class MainWindow : Window
     async void Manage(object sender,RoutedEventArgs e)=>
         await ManageService(sender==Restart?"restart":running?"stop":"start");
     async void Reload(object sender,RoutedEventArgs e)=>await Refresh(true);
-    void Filter(object sender,TextChangedEventArgs e)=>BindPlayers();
+    async void Filter(object sender,TextChangedEventArgs e)
+    {
+        BindPlayers();
+        await RenderDetails();
+    }
+    DeviceRow? DeviceFor(Player p)=>network?.devices.FirstOrDefault(d=>d.installation==p.installation_id&&d.player==p.local_id.ToString());
+    bool binding;
     void BindPlayers()
     {
         var old=Players.SelectedItem as Player;
         var list=players.Where(x=>x.Matches(Search.Text.Trim())).ToArray();
         Found.Text=list.Length==0?(players.Length==0?"Профилей пока нет":"Совпадений нет"):"Найдено · "+list.Length;
+        binding=true;
         Players.ItemsSource=list;
         Players.SelectedItem=list.FirstOrDefault(x=>x.id==old?.id)??list.FirstOrDefault();
-        if(list.Length==0){PlayerName.Text="Нет выбранного игрока";Info.Text="";}
+        binding=false;
+        if(old?.id!=(Players.SelectedItem as Player)?.id)showingHistory=false;
+        _=RenderDetails(false);
     }
     async void Selection(object sender,SelectionChangedEventArgs e)
     {
+        if(binding)return;
         showingHistory=false;
         await RenderDetails();
     }
@@ -217,24 +228,51 @@ public partial class MainWindow : Window
         showingHistory=((Button)sender).Tag.ToString()=="history";
         await RenderDetails();
     }
-    async Task RenderDetails()
+    string? shown;
+    async Task RenderDetails(bool fetch=true)
     {
         int id=++request;
-        if(Players.SelectedItem is not Player player){Info.Text="";return;}
-        PlayerName.Text=player.nickname;
-        if(!showingHistory)
+        var player=Players.SelectedItem as Player;
+        if(shown!=player?.id||player==null)
         {
-            Info.Text=$"Постоянный ID\n{player.id}\n\nУстановка\n{player.installation_id}\n\nЛокальный ID\n{player.local_id}";
-            return;
+            shown=player?.id;
+            Results.ItemsSource=null;
+            RecordLine.Text="—";
+            Info.Text="";
+            PresenceLabel.Text="";
         }
-        Info.Text="Загрузка истории…";
+        bool rows=player!=null&&showingHistory;
+        Results.Visibility=rows?Visibility.Visible:Visibility.Collapsed;
+        Info.Visibility=rows?Visibility.Collapsed:Visibility.Visible;
+        PlayerName.Text=player?.nickname??"Нет выбранного игрока";
+        if(player==null)return;
+        var device=DeviceFor(player);
+        PresenceLabel.Text=device==null?player.Presence:device.Presence+"  ·  "+device.name;
+        if(!rows)Info.Text=$"Постоянный ID\n{player.id}\n\nУстановка\n{player.installation_id}\n\nЛокальный ID\n{player.local_id}";
+        if(!fetch)return;
         try
         {
             var history=await Server.Query<Match[]>("history",player.id);
             if(id!=request)return;
-            Info.Text=history.Length==0?"Сыгранных матчей пока нет.":string.Join("\n\n",history.Select(m=>$"{m.Label}\n{m.match_id}"));
+            var valid=history.Where(m=>m.Confirmed).ToArray();
+            int wins=valid.Count(m=>m.Won), draws=valid.Count(m=>m.winner=="draw");
+            RecordLine.Text=$"Матчей {valid.Length}   ·   Побед {wins}   ·   Поражений {valid.Length-wins-draws}   ·   Ничьих {draws}";
+            if(!rows)return;
+            Results.ItemsSource=history;
+            if(history.Length==0)
+            {
+                Results.Visibility=Visibility.Collapsed;
+                Info.Visibility=Visibility.Visible;
+                Info.Text="Сыгранных матчей пока нет.";
+            }
         }
-        catch(Exception ex){if(id==request)Info.Text="История недоступна. "+ex.Message;}
+        catch(Exception ex)
+        {
+            if(id!=request)return;
+            RecordLine.Text="История недоступна";
+            Results.ItemsSource=null;
+            if(rows){Results.Visibility=Visibility.Collapsed;Info.Visibility=Visibility.Visible;Info.Text=ex.Message;}
+        }
     }
     void Folder(object sender,RoutedEventArgs e)
     {

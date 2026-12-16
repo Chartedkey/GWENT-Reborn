@@ -209,7 +209,7 @@ def check():
         one.request('enroll',ticket='0'*64,name='Test',denied=True)
     assert not admin('status')['card']
     one.enroll('Windows')
-    if sys.argv[1:] == ['--upgrade-024']:
+    if sys.argv[1:] == ['--upgrade-025']:
         assert one.request()['status'] == 'waiting'
         before = json.loads(run('profile-list'))['result']
         assert len(before) == 1
@@ -220,9 +220,9 @@ def check():
         assert state['active'] and not state['card'] and state['address'] == addr
         assert json.loads(run('profile-list'))['result'] == before
         assert one.request()['status'] == 'waiting'
-        print('PASS 0.2.4 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
+        print('PASS 0.2.5 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
     two.enroll('Mac')
-    if sys.argv[1:] == ['--upgrade-024']:
+    if sys.argv[1:] == ['--upgrade-025']:
         assert two.request()['peer'] == one.player
         # The upgrade check advertised Windows presence. Exercise departure
         # before the existing guest-first startup and access checks.
@@ -245,6 +245,21 @@ def check():
     assert two.request()['peer']==one.player
     session=two.request()['session']
     two.request(player=two.player,session=session,invitation='',denied=True)
+    if not proof:
+        pair = two.request(player=two.player, activity='menu')['pair']
+        one.request(player=one.player, activity='playing')
+        assert [d['activity'] for d in admin('status')['devices']]==['playing','menu']
+        report = dict(pair=pair, match_id=str(uuid.uuid4()), p1=two.player, p2=one.player,
+                      winner='p2', a=1, b=2, f1=2, f2=8, seconds=90, reason='completed')
+        one.request('result',player=two.player,denied=True,**report)
+        one.request('result',player=one.player,denied=True,**(report|dict(pair='0'*64)))
+        for client in [one,one,two]:
+            assert client.request('result', player=client.player, **report)=={'status':'stored'}
+            for profile in json.loads(run('profile-list'))['result']:
+                item, = json.loads(run('history',profile['id']))['result']
+                assert item['status']==('agreed' if client is two else 'pending')
+                assert item.get('rounds')==([1,2] if client is two else None)
+        print('PASS presence and two independently authenticated results, reverse P1, replay and identity checks')
     print('PASS certificate pin, enrollment, wrong code, replay, explicit approval, private routes and role isolation',flush=True)
     assert two.request()['session']==session
     if addr!='127.0.0.1':
@@ -309,7 +324,7 @@ root = Path(volume) / 'Reborn Server'
 assert volume.lower() != Path(os.environ['SystemRoot']).anchor.lower() and not root.exists()
 cli = root / 'App/RebornServer.exe'
 try:
-    base = Path('original') if sys.argv[1:] == ['--upgrade-024'] else Path('.')
+    base = Path('original') if sys.argv[1:] == ['--upgrade-025'] else Path('.')
     subprocess.run([str((base/'candidate/RebornServerSetup.exe').resolve()),'--ci'],
                    env=dict(os.environ, REBORN_CI_VOLUME=volume), check=True,timeout=140)
     check()

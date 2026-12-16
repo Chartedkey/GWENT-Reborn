@@ -16,7 +16,7 @@ from server import Config, HealthHandler, HealthServer, backup_worker
 from backups import BackupCycle, check_database, manifest_for, restore, snapshot
 from dependency_archive import ordinary
 from store import (DATABASE, SCHEMA_VERSION, connection, create_profile, get_profile,
-                   initialize, profile_history, record_receipt)
+                   initialize, insert_receipt, record_receipt, uuid_text)
 
 # Keep the Foundation v1 file/backup ABI. Windows-only additive migrations
 # have their own monotonic revision, independent of PRAGMA user_version.
@@ -84,8 +84,71 @@ def prepare(config):
                 db.execute("INSERT INTO server_revision VALUES (?)", (REVISION,))
                 verify_revision(db)
             logging.info("Applied Windows schema revision %d", REVISION)
+        # Optional extension. W1 files and snapshots stay readable in both directions.
+        db.execute("""CREATE TABLE IF NOT EXISTS friend_v1 (
+            match_id TEXT PRIMARY KEY NOT NULL REFERENCES match(match_id),
+            received TEXT NOT NULL, seconds INTEGER NOT NULL, f1 INTEGER NOT NULL,
+            f2 INTEGER NOT NULL, disputed INTEGER NOT NULL DEFAULT 0)""")
         if db.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
             raise ValueError("WAL unavailable")
+
+
+def friend_result(db, *, match_id, first, second, side, winner, reason, a, b, f1, f2, seconds):
+    # first / second are resolved from approved devices in the service, never from the packet.
+    uuid_text(match_id)
+    if (type(side) is not int or side not in (1, 2) or
+            any(type(f) is not int or f not in (0, 2, 4, 8, 16, 32) for f in (f1, f2)) or
+            type(seconds) is not int or not 0 <= seconds <= 86400 or
+            reason not in ("completed", "conceded") or
+            any(type(v) is not int or not 0 <= v <= 2 for v in (a, b)) or
+            (reason == "completed" and (max(a, b) != 2 or
+                winner != ("draw" if a == b else "p1" if a > b else "p2"))) or
+            (reason == "conceded" and winner not in ("p1", "p2"))):
+        raise ValueError("Invalid Friend Match")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        players = []
+        for device in (first, second):
+            row = db.execute("SELECT id FROM profile WHERE installation_id=? AND local_id=?",
+                             (uuid_text(device["installation"]), device["player"])).fetchone()
+            if not row:
+                raise ValueError("Unbound participant")
+            players.append(row[0])
+        if db.execute("""SELECT 1 FROM match LEFT JOIN friend_v1 USING(match_id)
+                         WHERE match.match_id=? AND friend_v1.match_id IS NULL""", (match_id,)).fetchone():
+            raise ValueError("Legacy match")
+        result = insert_receipt(db, origin_id=first["installation"], match_id=match_id,
+                                p1=players[0], p2=players[1], reporter=players[side-1],
+                                outcome=dict(winner=winner, rounds=[a,b], reason=reason))
+        db.execute("""INSERT INTO friend_v1(match_id, received, seconds, f1, f2)
+                      VALUES(?,?,?,?,?) ON CONFLICT(match_id) DO UPDATE SET disputed=1
+                      WHERE seconds<>excluded.seconds OR f1<>excluded.f1 OR f2<>excluded.f2""",
+                   (match_id, datetime.now(timezone.utc).isoformat(), seconds, f1, f2))
+        if db.execute("SELECT disputed FROM friend_v1 WHERE match_id=?", (match_id,)).fetchone()[0]:
+            db.execute("UPDATE match SET status='conflicted' WHERE match_id=?", (match_id,))
+            result["status"] = "conflicted"
+    return result
+
+
+def history(db, uid):
+    get_profile(db, uid)
+    rows = db.execute("""
+        SELECT m.match_id, m.origin_id, m.status, x.nickname AS p1, y.nickname AS p2,
+               CASE WHEN m.p1=? THEN 1 ELSE 2 END AS side, d.received, d.seconds, d.f1, d.f2,
+               CASE WHEN m.status='agreed' THEN
+                  (SELECT payload FROM receipt r WHERE r.match_id=m.match_id AND r.origin_id=m.origin_id LIMIT 1)
+               END AS payload
+        FROM match m JOIN profile x ON x.id=m.p1 JOIN profile y ON y.id=m.p2
+        LEFT JOIN friend_v1 d ON d.match_id=m.match_id
+        WHERE m.p1=? OR m.p2=? ORDER BY d.received DESC,m.match_id""", (uid, uid, uid))
+    matches = []
+    for row in rows:
+        item = dict(row)
+        payload = item.pop("payload")
+        if payload:
+            item.update(json.loads(payload))
+        matches.append(item)
+    return matches
 
 
 def prune(parent):
@@ -203,7 +266,9 @@ class Core:
             if action == "profile-show":
                 return get_profile(db, args["id"])
             if action == "history":
-                return profile_history(db, args["id"])
+                return history(db, args["id"])
+            if action == "friend-result":
+                return friend_result(db, **args)
             if action == "receipt":
                 return record_receipt(db, **args)
             if action == "probe":

@@ -36,6 +36,41 @@ class WindowsCore(unittest.TestCase):
                                 outcome=dict(winner="draw", rounds=[1, 1], reason="completed"))
             record_receipt(db, **self.receipt)
 
+    def test_friend_history(self):
+        prepare(self.config)
+        first, second = [dict(installation=str(uuid4()), player=str(i)) for i in (11, 22)]
+        a,b = [self.send("profile-create", installation_id=d["installation"],
+                         local_id=int(d["player"]), nickname="Same") for d in (first, second)]
+        args = dict(match_id=str(uuid4()), first=first, second=second, winner="p1", reason="completed",
+                    a=2, b=1, seconds=73, f1=4, f2=32)
+        def report(side, **changes):
+            return self.send("friend-result", side=side, **(args|changes))["status"]
+        for invalid in [dict(winner="p2"),dict(reason="disconnect"),dict(a=True),dict(seconds=-1),
+                        dict(f1=7),dict(first=second),dict(first=dict(first, player="22"))]:
+            with self.assertRaises(ValueError):
+                report(1, **invalid)
+        self.assertEqual(report(2), "pending")
+        self.assertEqual(report(2), "pending")
+        self.assertNotIn("winner", self.send("history",id=a["id"])[0])
+        prepare(self.config)
+        self.assertEqual(report(1), "agreed")
+        self.assertEqual(report(2), "agreed")
+        for side,player in enumerate((a,b),1):
+            row, = self.send("history",id=player["id"])
+            self.assertEqual((row["side"],row["rounds"],row["seconds"],row["f2"]), (side,[2,1],73,32))
+        name = self.send("backup")["name"]
+        restored = Path(self.send("restore", name=name)["database"])
+        with connection(restored, read_only=True) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM friend_v1").fetchone()[0], 1)
+        self.assertEqual(report(2, f1=8), "conflicted")
+        self.assertEqual(report(2), "conflicted")
+        self.assertNotIn("winner", self.send("history",id=a["id"])[0])
+        args.update(match_id=str(uuid4()), a=0, b=0, reason="conceded", winner="p2")
+        self.assertEqual(report(1),"pending")
+        self.assertEqual(report(2),"agreed")
+        self.assertEqual(report(1,winner="p1"),"conflicted")
+        self.assertEqual(len(self.send("history",id=a["id"])),2)
+
     def test_dashboard_read_only(self):
         prepare(self.config)
         self.assertEqual(self.send("profile-list"), [])
