@@ -57,6 +57,16 @@ def diagnostic_action(frame):
     return 0
 
 
+def faction(deck):
+    value = json.loads(deck).get("FactionId")
+    if type(value) is int and value in (2, 4, 8, 16, 32):
+        return value
+    if type(value) is str:
+        return {"monsters":2, "nilfgaard":4, "northernrealms":8, "scoiatael":16,
+                "skellige":32, "2":2, "4":4, "8":8, "16":16, "32":32}.get(value.lower(), 0)
+    return 0
+
+
 async def run_room(session, room, wire, trace=lambda *_: None):
     sockets = [room.sockets[player] for player in room.players]
     counters = [1, 1]
@@ -68,6 +78,7 @@ async def run_room(session, room, wire, trace=lambda *_: None):
     authority_traffic = asyncio.Event()
     last_authority_send = 0.0
     notified = set()
+    started = None
     stage = "setup"
     reason = "gateway_stopped"
     end_slot = 0
@@ -82,7 +93,7 @@ async def run_room(session, room, wire, trace=lambda *_: None):
             await sockets[index].send(build(counters[index]))
 
     async def initialize():
-        nonlocal stage
+        nonlocal stage, started
         stage = "initializing"
         for slot in (1, 2):
             await send(slot, lambda seq: wire.build_broadcast_event(wire.LOBBY_EVENT_PLAYER_READY, bundle_id=seq))
@@ -98,6 +109,7 @@ async def run_room(session, room, wire, trace=lambda *_: None):
                 wire.LOBBY_EVENT_LOBBY_INITIALIZED, bundle_id=seq))
             record("lobby_initialized", slot)
         stage = "playing"
+        started = time.monotonic()
         ready.set()
 
     async def pipe(slot, socket):
@@ -224,6 +236,13 @@ async def run_room(session, room, wire, trace=lambda *_: None):
                     await send(slot, lambda seq: wire.build_game_finished(str(room.alias), seq))
                     notified.add(slot)
                     record("game_finished", slot, "status=0")
+                # Only after both normal GameFinished sends. Never copy deck contents.
+                if session.summaries is not None and started is not None:
+                    if len(session.summaries) >= 32:
+                        session.summaries.pop(next(iter(session.summaries)))
+                    session.summaries[room.uuid] = dict(p1=room.owner, p2=room.guest,
+                        f1=faction(initialized[1]["Deck"]), f2=faction(initialized[2]["Deck"]),
+                        seconds=int(time.monotonic()-started))
         except TimeoutError:
             return "finalization_timeout"
         except ConnectionClosed:

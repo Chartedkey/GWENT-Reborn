@@ -137,6 +137,15 @@ class Link:
         self.local_token = secrets.token_hex(32)
         self.remote = None
         self.games = set()
+        self.last_presence = 0
+        self.activity = 'online'
+        self.pair_id = None
+        self.outbox = None
+
+    def presence(self, remote):
+        if (remote or {}).get('room') and remote['room']['phase']=='playing':
+            return 'playing'
+        return self.activity if time.monotonic()-self.last_presence < 12 else 'online'
 
     async def handler(self, local):
         if self.remote is None:
@@ -159,8 +168,17 @@ class Link:
             await asyncio.wait(tuple(self.games))
 
     async def request(self, data):
+        if isinstance(data,dict) and data.get('op')=='presence' and data.get('state') in ('menu','busy'):
+            self.activity, self.last_presence = data['state'], time.monotonic()
         if self.remote is not None:
-            return await self.remote.request(data)
+            pair_id = self.pair_id
+            response = await self.remote.request(data)
+            if isinstance(data,dict) and data.get('op')=='receipt' and 'status' in response:
+                summary = response.pop('summary', None)
+                if pair_id and summary and self.outbox:
+                    # Local LAN validation already required a finished match and its participant.
+                    await self.outbox.queue(pair_id, data, summary)
+            return response
         return {'error':'peer_offline','peer_state':'offline','room':None,'peer_connected':False}
 
 
@@ -193,6 +211,7 @@ async def pair(stack, args, scratch, config, link, state, trace):
                     raise OSError('Wrong peer')
                 await publish('')
                 enrollment.decide(pending[0], True)
+                enrollment.gateway.session.summaries = {}
         except BaseException:
             with suppress(Exception):
                 await publish('')
@@ -235,7 +254,7 @@ async def monitor(args, config, scratch, link, emit, trace):
                         else:
                             lost=None
                     try:
-                        state = await asyncio.to_thread(request,config,'presence',{})
+                        state = await asyncio.to_thread(request,config,'presence',{'activity':link.presence(remote)})
                     except CertificateMismatch:
                         status('pin')
                         await link.drain()
@@ -254,6 +273,7 @@ async def monitor(args, config, scratch, link, emit, trace):
                         status('connected' if lost is None else 'waiting')
                     elif state.get('session') and (state['role']=='host' or state.get('invitation')):
                         session=state['session']
+                        link.pair_id=state.get('pair')
                         link.remote=await pair(stack,args,scratch,config,link,state,trace)
                         continue
                     else:
@@ -264,6 +284,71 @@ async def monitor(args, config, scratch, link, emit, trace):
             finally:
                 link.remote=None
         await asyncio.sleep(2)
+
+
+class ResultOutbox:
+    """Small per-device retry journal, independent of the game socket and local receipts."""
+    def __init__(self, state, config, trace):
+        self.folder = state/'PendingResults'
+        self.config, self.trace = config, trace
+        self.wake = asyncio.Event()
+        self.prefix = sha256(bytes.fromhex(config['token'])).hexdigest()[:16]+'-'
+
+    def save(self, payload):
+        physical(self.folder)
+        self.folder.mkdir(mode=0o700, exist_ok=True)
+        name = self.prefix+sha256(payload).hexdigest()+'.json'
+        path = self.folder/name
+        temp = self.folder/str(uuid4())
+        try:
+            with temp.open('xb') as out:
+                out.write(payload)
+                out.flush()
+                os.fsync(out.fileno())
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    async def queue(self, pair, data, summary):
+        try:
+            outcome = data['outcome']
+            a,b = outcome['rounds']
+            record = dict(pair=pair, match_id=data['match_id'], winner=outcome['winner'],
+                          reason=outcome['reason'], a=a, b=b,
+                          **{k:summary[k] for k in ('p1','p2','seconds','f1','f2')})
+            await asyncio.to_thread(self.save, json.dumps(record, sort_keys=True).encode())
+            self.wake.set()
+        except (ValueError, OSError, KeyError, TypeError):
+            self.trace(data['match_id'],0,'result_unavailable','')
+
+    def flush(self):
+        physical(self.folder)
+        for path in self.folder.glob(self.prefix+'*.json'):
+            physical(path)
+            if path.stat().st_size>960:
+                continue
+            payload = path.read_bytes()
+            if path.name!=self.prefix+sha256(payload).hexdigest()+'.json':
+                continue
+            body = json.loads(payload)
+            try:
+                reply = request(self.config,'result',body)
+            except Rejected:
+                # A revoked/changed pair cannot submit to its successor.
+                path.rename(path.with_suffix('.rejected'))
+                continue
+            if reply.get('status')=='stored':
+                path.unlink(missing_ok=True)
+                self.trace(body['match_id'],0,'result_stored','')
+
+    async def run(self):
+        while True:
+            self.wake.clear()
+            try:
+                await asyncio.to_thread(self.flush)
+                await self.wake.wait()
+            except (OSError, ValueError, KeyError, http.client.HTTPException):
+                await asyncio.sleep(8)
 
 
 async def linked(args, data, inbox, scratch, emit, local_bridge, trace):
@@ -278,7 +363,13 @@ async def linked(args, data, inbox, scratch, emit, local_bridge, trace):
         link=Link()
         async with local_bridge(None,None,None,None,data['player'],bridge=link) as (_,environment):
             emit('ready',linked=True,**environment)
-            await monitor(args,config,scratch,link,emit,trace)
+            link.outbox=ResultOutbox(args.state,config,trace)
+            sender=asyncio.create_task(link.outbox.run())
+            try:
+                await monitor(args,config,scratch,link,emit,trace)
+            finally:
+                sender.cancel()
+                await asyncio.gather(sender,return_exceptions=True)
     task=asyncio.create_task(work())
     stop=asyncio.create_task(inbox.get())
     try:

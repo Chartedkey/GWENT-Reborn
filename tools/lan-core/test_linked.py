@@ -95,7 +95,7 @@ def exercise(a,b):
         assert first.control('cancel',match_id=match)['room'] is None
 
 
-async def check_revoke(host, guest):
+async def check_game(host, guest, finish=False):
     sys.path[:0] = [str(service.parent), str(Path(__file__).resolve().parents[1]/"lan-b0")]
     from relay_probe import bundle_join
     from wire import load_wire
@@ -123,6 +123,26 @@ async def check_revoke(host, guest):
             frame = await asyncio.wait_for(ws.recv(), 4)
             assert frame[:2] == bytes((255, wire.CMD_SETUP_PLAYERS))
         assert host.control('status')['room']['phase'] == 'playing'
+        if finish:
+            sys.path.append(str(Path(__file__).parent))
+            from test_lan import gameplay, finalization
+            # The second computer invited first. Its socket is P1 regardless of host role.
+            players = {host.uid:sockets[0], guest.uid:sockets[1]}
+            for client, faction in ((guest,"Nilfgaard"), (host,32)):
+                metadata=wire.build_player_initialized_payload("Fixture",9,{
+                    "Deck":json.dumps({"FactionId":faction,"private":"NEVER_FORWARD"}),
+                    "PlayerInfo":"{}"})
+                await players[client.uid].send(wire.build_red_bundle(wire.CMD_PLAYER_INITIALIZED,metadata))
+            for ws in sockets:
+                for _ in range(7):
+                    frame=await asyncio.wait_for(ws.recv(),5)
+                assert wire.get_seq(frame)==8
+            await gameplay(players,wire,guest.uid,host.uid)
+            await finalization(players,wire,guest.uid,host.uid,room["game_id"],True)
+            outcome=dict(winner="p1",rounds=[2,1],reason="conceded")
+            for client,status in [(guest,'pending'),(guest,'pending'),(host,'agreed')]:
+                assert client.control("receipt",match_id=match,outcome=outcome)=={"status":status}
+            return match
         admin('revoke', next(d['id'] for d in admin('status')['devices'] if d['player']==host.uid))
         await asyncio.to_thread(host.expect,'link_state','revoked')
         assert host.control('invite').get('error') == 'peer_offline'
@@ -155,7 +175,34 @@ try:
         a.start(False)
         exercise(a,b)
         print('PASS rejoin with unchanged local bridge, reverse startup, persisted device keys',flush=True)
-        asyncio.run(check_revoke(a,b))
+        mid=asyncio.run(check_game(a,b,True))
+        for _ in range(60):
+            if proof:
+                reports=admin('reports')
+                if {r['side'] for r in reports}=={1,2}:
+                    assert all(r['match_id']==mid and r['f1']==4 and r['f2']==32 and
+                               r['a']==2 and r['b']==1 and r['winner']=='p1' for r in reports)
+                    break
+            else:
+                profiles=json.loads(subprocess.check_output([admin_path,'profile-list']))['result']
+                histories=[json.loads(subprocess.check_output([admin_path,'history',p['id']]))['result'] for p in profiles]
+                if all(len(h)==1 and h[0]['status']=='agreed' for h in histories):
+                    for profile, (row,) in zip(profiles,histories):
+                        assert row['match_id']==mid and row['seconds']>=0 and row['received']
+                        assert (row['f1'],row['f2'],row['winner'],row['rounds'],row['reason'])==(4,32,'p1',[2,1],'conceded')
+                        assert row['side']==(1 if profile['local_id']==2202 else 2)
+                        assert "NEVER_FORWARD" not in str(row)
+                    break
+            time.sleep(.25)
+        else:
+            raise AssertionError("Two packaged results not received")
+        print('PASS synthetic Friend Match: two authenticated reports, reverse P1, 2-1, factions, replay',flush=True)
+        for _ in range(35):
+            if a.control('status')['room'] is None: break
+            time.sleep(.2)
+        for client in (a,b):
+            client.control('presence',state='menu')
+        asyncio.run(check_game(a,b))
         b.close()
         if not proof:
             profiles=json.loads(subprocess.check_output([admin_path,'profile-list']))['result']

@@ -50,6 +50,7 @@ class Session:
         self.id = str(uuid4())
         self.presence = {}
         self.launchers = {}
+        self.summaries = None  # opt-in only for linked Reborn Server sessions
         self.room = None
         self.last_decline = None
         self.db = sqlite3.connect(path)
@@ -138,7 +139,10 @@ class Session:
             else:
                 raise Refused("not_choosing")
         elif op == "receipt":
-            return {"status": self.record(player, body)}
+            result = {"status": self.record(player, body)}
+            if self.summaries is not None and body["match_id"] in self.summaries:
+                result["summary"] = self.summaries[body["match_id"]]
+            return result
         elif op != "status":
             raise Refused("unknown_operation")
         return {"session": self.id, "peer": peer, "peer_state": self.presence_of(peer),
