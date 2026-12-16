@@ -191,6 +191,22 @@ def test(folder):
                                       digest=encode(stale,uid)[1]))["status"] == "conflict"
     assert read()["head"][0] == 4
     assert sync(b,two) == "current"
+    assert sync(a,one,transport=lambda *_: original) == "diverged"
+    race = folder/"race"
+    assert sync(race,one,"restore") == "restored"
+    edit(race,experience=5010)
+
+    def concurrent_edit(*args):
+        response = request(*args)
+        if args[2]["op"] == "publish":
+            edit(race,experience=5020)
+        return response
+
+    assert sync(race,one,transport=concurrent_edit) == "local-changed"
+    assert load(race)["experience"] == 5020 and sync(race,one) == "conflict"
+    assert read()["data"]["experience"] == 5010
+    assert sync(a,one) == "downloaded"
+    print("PASS older server state and racing local write do not replace local progress")
     new, device = enroll(uid,first)
     rejects(Rejected,request,one,"profile",{"op":"read"})
     assert request(new,"profile",{"op":"read"})["profile"] == original["profile"]
@@ -212,7 +228,10 @@ def test(folder):
 
 with TemporaryDirectory() as tmp:
     if host.suffix == ".dll":
+        # macOS aliases /var to /private/var. Give the proof host a canonical
+        # temporary parent without weakening the core's symlink guard.
         proof = subprocess.Popen(["dotnet",host,sys.executable,here/"core.py"], stdin=subprocess.PIPE,
+                                 env=dict(os.environ, TMPDIR=str(Path(tmp).resolve())),
                                  stdout=subprocess.PIPE, encoding="utf8", text=True)
     else:
         assert os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true"
