@@ -121,6 +121,15 @@ def sync(root, config, intent="sync", transport=None, expected=None):
         if marker and marker[2:] == tuple(head):
             return "current"
         outcome = "acknowledged"
+    elif intent == "server":
+        replace, outcome = True, "downloaded"
+    elif intent == "local":
+        # Keep a verified copy of the losing server revision before overwriting it.
+        archive = path_at(root, f"Backups/ProfileSync/{uuid4()}/server.json")
+        archive.parent.mkdir(parents=True, exist_ok=False)
+        atomic_json(archive, remote)
+        require(parse(archive.read_bytes()) == remote)
+        outcome = "published"
     elif not marker:
         if revision or intent != "adopt":
             return "conflict"

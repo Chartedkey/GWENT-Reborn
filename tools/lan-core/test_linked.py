@@ -16,7 +16,8 @@ assert os.environ.get("GITHUB_ACTIONS")=="true"
 service, source, admin_path = map(lambda s: Path(s).resolve(strict=True), sys.argv[1:])
 proof = None
 if admin_path.suffix == '.dll':
-    proof=subprocess.Popen(['dotnet',admin_path],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+    proof=subprocess.Popen(['dotnet',admin_path,sys.executable,os.environ["REBORN_PROFILE_CORE"]],
+                           env=dict(os.environ,TMPDIR=str(Path(tempfile.gettempdir()).resolve())),stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                            encoding="utf8",text=True)
 
 
@@ -88,7 +89,8 @@ def transfer(client):
     tools = service.parent.parent
     sys.path.insert(0,str(tools))
     from unified_profiles import database, connect, barrier
-    root = client.folder/"transfer"
+    root = client.folder.resolve()/"transfer"
+    (root/"Integrity/Locks").mkdir(parents=True)
     (root/"Settings").mkdir(parents=True)
     shutil.copytree(client.folder/"LAN",root/"Settings/LAN")
     uid = int(client.uid)
@@ -102,8 +104,10 @@ def transfer(client):
             db.execute("INSERT INTO users(id,username,created_date,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
                        (uid,"Игрок "+client.uid,"test",json.dumps(data)))
     def invoke(intent,*stamp):
-        return json.loads(subprocess.check_output([sys.executable,"-X","utf8","-B",tools/"profile_sync.py",
-                                                   root,client.uid,intent,*stamp],timeout=25))
+        command = ([tools/"prototype.py","--portable","--root",root,"profile-sync"] if proof
+                   else [tools/"profile_sync.py",root])
+        return json.loads(subprocess.check_output([sys.executable,"-E","-s","-X","utf8","-B",
+                                                   *command,client.uid,intent,*stamp],timeout=25))
     save()
     assert invoke("sync")["code"]=="consent-required"
     assert invoke("preview")["code"]=="disabled"
@@ -129,6 +133,14 @@ def transfer(client):
     assert invoke("server",choice["stamp"])["code"]=="downloaded"
     with connect(path,read_only=True) as db:
         assert json.loads(db.execute("SELECT data FROM users").fetchone()[0])["level"]==3
+    shutil.copyfile(root/"base",path)
+    data["experience"]=55
+    save()
+    choice=invoke("preview")
+    assert choice["code"]=="choose"
+    assert invoke("local",choice["stamp"])["code"]=="published"
+    archive, = (root/"Backups/ProfileSync").glob("*/server.json")
+    assert json.loads(archive.read_bytes())["data"]["experience"]==40
     path.rename(root/"saved")
     assert invoke("restore",invoke("preview")["stamp"])["code"]=="restored"
     assert invoke("sync")["code"]=="current"
@@ -214,8 +226,7 @@ try:
         a.start(True)
         a.expect('link_state','waiting')
         assert a.control('status')['peer_state']=='offline'
-        if not proof:
-            transfer(a)
+        transfer(a)
         b.start(True)
         exercise(a,b)
         print('PASS two packaged linked services and both invitations',flush=True)
