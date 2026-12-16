@@ -94,9 +94,15 @@ def request(config, op, body):
         with conn.getresponse() as result:
             if result.status == 403:
                 raise Rejected()
+            if result.status == 422 and op == 'profile':
+                raise ValueError('Invalid profile')
             if result.status != 200:
                 raise OSError('Server unavailable')
-            response = json.loads(result.read(4096))
+            limit = 2_000_000 if op == 'profile' else 4096
+            raw = result.read(limit + 1)
+            if len(raw) > limit:
+                raise ValueError('Oversized response')
+            response = json.loads(raw)
             if not isinstance(response, dict):
                 raise ValueError()
             return response
@@ -125,7 +131,9 @@ async def enroll(state, data, emit):
     async with asyncio.timeout(182):
         while True:
             await asyncio.sleep(2)
-            if (await asyncio.to_thread(request, config, 'check', {}))['status']=='linked':
+            check = await asyncio.to_thread(request, config, 'check', {})
+            if check['status']=='linked':
+                config['installation'] = str(UUID(check.get('installation', installation)))
                 break
     await asyncio.to_thread(vault, path, json.dumps(config).encode())
     return config
