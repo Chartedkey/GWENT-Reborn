@@ -51,10 +51,13 @@ public partial class MainWindow
             Check(Players.Items.Count==1&&Info.Text.Contains(long.MaxValue.ToString()),"search");
             Search.Text="";
             Check(Players.Items.Count==2,"list");
+            await RenderDetails();
+            Check(RecordLine.Text.Contains("Матчей 1"),"exclude archived rows from Friend Match statistics");
             Capture("profiles");
             showingHistory=true;
             await RenderDetails();
-            Check(Results.Items.OfType<Match>().Any(m=>m.status=="agreed"),"history");
+            Check(Results.Items.OfType<Match>().Any(m=>m.Confirmed&&m.Pair.Contains("2 : 1")
+                &&m.Detail.Contains("Нильфгаард")&&m.Stamp.Contains("00:06:04")),"history");
             Capture("history");
             Check(tray?.Visible==true&&trayStop?.Enabled==true&&trayStart?.Enabled==false,"tray installed");
             Close();

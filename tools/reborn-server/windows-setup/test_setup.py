@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from uuid import uuid4
 
 assert os.name == 'nt' and os.environ.get('GITHUB_ACTIONS') == 'true'
@@ -69,6 +70,15 @@ try:
         match.write_text(json.dumps(dict(origin_id=origin,match_id=mid,p1=a['id'],p2=b['id'],reporter=p['id'],
             outcome=dict(winner='p1',rounds=[2,1],reason='completed'))))
         result('receipt',match)
+    # Populate the isolated WPF screenshot fixture through the same storage operation.
+    sys.path.insert(0,str((home/'tools/reborn-server/windows').resolve()))
+    from core import connection, friend_result
+    first,second = [dict(installation=p['installation_id'],player=str(p['local_id'])) for p in (a,b)]
+    mid = str(uuid4())
+    with connection(state/'reborn-server.sqlite3') as db:
+        for side in (1,2):
+            friend_result(db,match_id=mid,first=first,second=second,side=side,winner='p1',
+                          reason='completed',a=2,b=1,f1=4,f2=32,seconds=364)
     before = result('profile-list')
     assert len(before)==2
     saved = result('backup')
