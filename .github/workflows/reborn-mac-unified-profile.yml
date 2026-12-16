@@ -92,7 +92,7 @@ jobs:
           dotnet build "$RUNNER_TEMP/proof-src/tools/reborn-server/proof-link/Test.csproj" -c Release -o "$RUNNER_TEMP/proof"
           REBORN_PROFILE_CORE="$RUNNER_TEMP/proof-src/tools/reborn-server/windows/core.py" "$python" -B "$RUNNER_TEMP/adapter/tools/lan-core/test_linked.py" "$resources/mac/lan/launcher_service.py" "$source/gwent-ai" "$RUNNER_TEMP/proof/Test.dll"
           unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/server/deploy/db.py' 'gwent-ai/server/deploy/server.py' -d "$source"
-          PYTHONPATH="$resources/mac/lan" "$python" -B "$RUNNER_TEMP/proof-src/tools/reborn-server/windows/test_sync.py" "$resources/mac" "$RUNNER_TEMP/proof/Test.dll" "$source/gwent-ai/server/deploy"
+          PYTHONPATH="$resources/mac/lan" "$python" -P -B "$RUNNER_TEMP/proof-src/tools/reborn-server/windows/test_sync.py" "$resources/mac" "$RUNNER_TEMP/proof/Test.dll" "$source/gwent-ai/server/deploy"
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           bash mac/ci_wine_loader.sh "$RUNNER_TEMP"
           echo "Wine environment control using signed test.26"
