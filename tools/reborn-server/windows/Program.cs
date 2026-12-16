@@ -192,10 +192,20 @@ internal static class Program
             {
                 using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
                     { Timeout = TimeSpan.FromSeconds(4) };
-                using var response = await http.GetAsync("http://127.0.0.1:18765/healthz");
-                response.EnsureSuccessStatusCode();
-                Console.WriteLine(await response.Content.ReadAsStringAsync());
-                return 0;
+                try
+                {
+                    using var response = await http.GetAsync("http://127.0.0.1:18765/healthz");
+                    response.EnsureSuccessStatusCode();
+                    Console.WriteLine(await response.Content.ReadAsStringAsync());
+                    return 0;
+                }
+                catch (Exception e) when (e is HttpRequestException { StatusCode: null } or TaskCanceledException)
+                {
+                    // CLI and setup still fail closed. Only the local panel can
+                    // distinguish an unreachable listener from a database error.
+                    Console.Error.WriteLine("Local health transport unavailable: " + e.GetType().Name);
+                    return 3;
+                }
             }
             if (service == null) throw new InvalidOperationException("Run install first");
             switch (args)

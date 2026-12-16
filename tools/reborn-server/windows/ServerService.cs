@@ -59,15 +59,7 @@ internal sealed class ServerService : ServiceBase
                 .GetAwaiter().GetResult() ?? throw new IOException("No startup acknowledgement");
             using var ready = JsonDocument.Parse(line);
             if (!ready.RootElement.GetProperty("ok").GetBoolean()) throw new IOException("Startup failed");
-            var acl = new PipeSecurity();
-            acl.SetAccessRuleProtection(true, false);
-            acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier("S-1-5-2"),
-                PipeAccessRights.FullControl, AccessControlType.Deny));
-            foreach (var id in new[] { WindowsIdentity.GetCurrent().User!, Program.Admins, Program.SystemAccount })
-                acl.AddAccessRule(new PipeAccessRule(id, PipeAccessRights.FullControl, AccessControlType.Allow));
-            var pipe = NamedPipeServerStreamAcl.Create(Program.Pipe, PipeDirection.InOut, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance,
-                4096, 4096, acl);
+            var pipe = OpenControlPipe();
             Log($"Ready host={Environment.ProcessId} python={child.Id}");
             devices.Start().GetAwaiter().GetResult();
             commands = Serve(pipe);
@@ -105,49 +97,94 @@ internal sealed class ServerService : ServiceBase
         if(!doc.RootElement.GetProperty("ok").GetBoolean())throw new InvalidOperationException();
     }
 
+    static NamedPipeServerStream OpenControlPipe()
+    {
+        var acl = new PipeSecurity();
+        acl.SetAccessRuleProtection(true, false);
+        acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier("S-1-5-2"),
+            PipeAccessRights.FullControl, AccessControlType.Deny));
+        foreach (var id in new[] { WindowsIdentity.GetCurrent().User!, Program.Admins, Program.SystemAccount })
+            acl.AddAccessRule(new PipeAccessRule(id, PipeAccessRights.FullControl, AccessControlType.Allow));
+        return NamedPipeServerStreamAcl.Create(Program.Pipe, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance,
+            4096, 4096, acl);
+    }
+
     async Task Serve(NamedPipeServerStream pipe)
     {
-        using (pipe)
+        try
         {
             while (!stop.IsCancellationRequested)
             {
-                var connection=pipe.WaitForConnectionAsync(stop.Token);
-                while(devices.Waiting&&!connection.IsCompleted)
-                {
-                    await Task.WhenAny(connection,Task.Delay(5000,stop.Token));
-                    if(stop.IsCancellationRequested)return;
-                    await devices.Resume();
-                }
-                await connection;
                 try
                 {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                    timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                    using var reader = new StreamReader(pipe, Utf8, leaveOpen: true);
-                    var line = await reader.ReadLineAsync(timeout.Token);
-                    if (line == null || line.Length > 32768 || !Valid(line)) continue;
-                    // Finish exactly one exchange even if the CLI disconnects.
-                    using var request = JsonDocument.Parse(line);
-                    string response;
-                    if (request.RootElement.GetProperty("action").GetString()=="devices")
-                        response = await devices.Local(request.RootElement.GetProperty("args"),Register);
-                    else
-                    {
-                        await child.StandardInput.WriteLineAsync(line);
-                        response = await child.StandardOutput.ReadLineAsync()
-                            .WaitAsync(TimeSpan.FromSeconds(40)) ?? throw new IOException("Core closed");
-                    }
-                    timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                    await pipe.WriteAsync(Utf8.GetBytes(response + "\n"), timeout.Token);
-                    await pipe.FlushAsync(timeout.Token);
-                    // Wait until the client has read the response before Disconnect discards buffers.
-                    await reader.ReadLineAsync(timeout.Token);
+                    await Accept(pipe);
                 }
-                catch (OperationCanceledException) { }
-                catch (IOException) when (!child.HasExited) { Log("Local client disconnected"); }
-                finally { if (pipe.IsConnected) pipe.Disconnect(); }
+                catch (IOException e) when (e.HResult is unchecked((int)0x800700E8) or unchecked((int)0x8007006D) or unchecked((int)0x800700E9))
+                {
+                    // A client may already have left before Windows completes ConnectNamedPipe.
+                    Log($"Control client left during accept hr={e.HResult:X8}");
+                    pipe.Dispose();
+                    if (stop.IsCancellationRequested) return;
+                    pipe = OpenControlPipe();
+                    continue;
+                }
+                await Exchange(pipe);
+                // Windows marks the pipe Broken on EOF. IsConnected then returns
+                // false, but Disconnect is still required before the next accept.
+                try { pipe.Disconnect(); }
+                catch (IOException e)
+                {
+                    Log($"Control channel reset hr={e.HResult:X8}");
+                    pipe.Dispose();
+                    if (stop.IsCancellationRequested) return;
+                    pipe = OpenControlPipe();
+                }
             }
         }
+        finally { pipe.Dispose(); }
+    }
+
+    async Task Accept(NamedPipeServerStream pipe)
+    {
+        var connection=pipe.WaitForConnectionAsync(stop.Token);
+        while(devices.Waiting&&!connection.IsCompleted)
+        {
+            await Task.WhenAny(connection,Task.Delay(5000,stop.Token));
+            if(stop.IsCancellationRequested)break;
+            await devices.Resume();
+        }
+        await connection;
+    }
+
+    async Task Exchange(NamedPipeServerStream pipe)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var reader = new StreamReader(pipe, Utf8, leaveOpen: true);
+            var line = await reader.ReadLineAsync(timeout.Token);
+            if (line == null || line.Length > 32768 || !Valid(line)) return;
+            // Finish exactly one exchange even if the CLI disconnects.
+            using var request = JsonDocument.Parse(line);
+            string response;
+            if (request.RootElement.GetProperty("action").GetString()=="devices")
+                response = await devices.Local(request.RootElement.GetProperty("args"),Register);
+            else
+            {
+                await child.StandardInput.WriteLineAsync(line);
+                response = await child.StandardOutput.ReadLineAsync()
+                    .WaitAsync(TimeSpan.FromSeconds(40)) ?? throw new IOException("Core closed");
+            }
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            await pipe.WriteAsync(Utf8.GetBytes(response + "\n"), timeout.Token);
+            await pipe.FlushAsync(timeout.Token);
+            // Wait until the client has read the response before Disconnect discards buffers.
+            await reader.ReadLineAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) when (!child.HasExited) { Log("Local client disconnected"); }
     }
 
     static bool Valid(string line)

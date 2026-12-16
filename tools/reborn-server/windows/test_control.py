@@ -22,7 +22,8 @@ def devices(op, *args):
 
 
 def check():
-    pid = run('probe')['result']['pid']
+    before = run('overview')['result']
+    pid = before['pid']
     address = (devices('status')['addresses'] or ['127.0.0.1'])[0]
     assert devices('enable', address)['active']
     card = devices('invite')['card']
@@ -38,6 +39,7 @@ def check():
             time.sleep(.15)
             assert devices('status')['card'] == card
         assert run('probe')['result']['pid'] == pid
+        assert run('overview')['result']['host_pid'] == before['host_pid']
         assert run('health')['status'] == 'ok'
         print('PASS same enrollment, core and service after', mode, flush=True)
 

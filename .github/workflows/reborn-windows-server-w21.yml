@@ -1,7 +1,7 @@
-name: Reborn Server W2.4 profile links
+name: Reborn Server 0.2.5 control channel and device links
 on:
   push:
-    branches: [exp/w24-linked-server]
+    branches: [fix/server-control-025]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
         run: ./tools/reborn-server/windows-setup/build.ps1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: Reborn-Server-0.2.4-Windows-x64
+          name: Reborn-Server-0.2.5-Windows-x64
           path: candidate/*
           if-no-files-found: error
           compression-level: 0
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: Reborn-Server-0.2.4-Windows-x64
+          name: Reborn-Server-0.2.5-Windows-x64
           path: candidate
       - name: Install, exercise WPF and verify data after replacement
         run: python -X utf8 -B tools/reborn-server/windows-setup/test_setup.py
@@ -83,14 +83,14 @@ jobs:
           global-json-file: windows/global.json
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: Reborn-Server-0.2.4-Windows-x64
+          name: Reborn-Server-0.2.5-Windows-x64
           path: candidate
       - name: Build the unmodified W1 baseline
         working-directory: original
         run: ./tools/reborn-server/windows/build.ps1
       - name: Force rollback, then update W1 in place
         run: python -X utf8 -B tools/reborn-server/windows-setup/test_upgrade.py
-  installed-023:
+  installed-024:
     runs-on: windows-2025
     needs: control-center
     timeout-minutes: 12
@@ -100,15 +100,29 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: Reborn-Server-0.2.4-Windows-x64
+          name: Reborn-Server-0.2.5-Windows-x64
           path: candidate
-      - name: Verify the published 0.2.3 installer
+      - name: Verify the published 0.2.4 installer
         run: |
           New-Item -Type Directory original/candidate -Force
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.3/RebornServerSetup.exe" -o original/candidate/RebornServerSetup.exe
-          if ($LASTEXITCODE -or (Get-FileHash original/candidate/RebornServerSetup.exe).Hash -ne '7b75d6a7b0bd14aff9f2c0d4e9b7f6ea37a4bf4be985df9a422407d83b2ab6ae') { throw "Wrong baseline" }
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.4/RebornServerSetup.exe" -o original/candidate/RebornServerSetup.exe
+          if ($LASTEXITCODE -or (Get-FileHash original/candidate/RebornServerSetup.exe).Hash -ne 'cfba9fbc139499ff17cd847e9f9404afeb81f3ca7d6a9b6a7ab7da319a4810a7') { throw "Wrong baseline" }
       - name: Update existing installation on its own drive
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_023.py
+        run: python -X utf8 -B tools/reborn-server/windows-setup/test_024.py
+  control:
+    runs-on: windows-2025
+    needs: control-center
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: Reborn-Server-0.2.5-Windows-x64
+          path: candidate
+      - name: Keep the same enrollment and Python PID after local disconnects
+        run: python -B -X utf8 tools/reborn-server/windows/test_control.py
   devices:
     runs-on: windows-2025
     needs: control-center
@@ -122,8 +136,13 @@ jobs:
           python-version: '3.13'
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: Reborn-Server-0.2.4-Windows-x64
+          name: Reborn-Server-0.2.5-Windows-x64
           path: candidate
+      - name: Check approved device continuity from the released Windows service
+        run: |
+          New-Item -Type Directory original/candidate -Force
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.4/RebornServerSetup.exe" -o original/candidate/RebornServerSetup.exe
+          if ($LASTEXITCODE -or (Get-FileHash original/candidate/RebornServerSetup.exe).Hash -ne 'cfba9fbc139499ff17cd847e9f9404afeb81f3ca7d6a9b6a7ab7da319a4810a7') { throw 'Incorrect installed version' }
       - name: Two returning installations and unchanged LAN transport
         run: |
           $entry = (Get-Content dependencies/registry.json -Raw | ConvertFrom-Json).components | Where-Object id -eq 'python-win-websockets'
@@ -131,7 +150,7 @@ jobs:
           if ($LASTEXITCODE -or (Get-FileHash $entry.file).Hash -ne $entry.sha256) { throw 'Unexpected wheel' }
           python -m pip install --disable-pip-version-check --no-index --no-deps $entry.file
           if ($LASTEXITCODE) { throw 'Websockets install failed' }
-          python -X utf8 -B tools/reborn-server/windows/test_devices.py
+          python -X utf8 -B tools/reborn-server/windows/test_devices.py --upgrade-024
   mac-adapter-proof:
     runs-on: macos-26
     timeout-minutes: 10

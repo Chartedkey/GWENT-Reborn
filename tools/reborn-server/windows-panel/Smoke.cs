@@ -72,6 +72,13 @@ public partial class MainWindow
             Check(network is {enabled:false,devices.Length:0}&&!MakeCard.IsEnabled,"devices disabled");
             await Command("devices","enable","127.0.0.1");
             Check(network is {active:true}&&MakeCard.IsEnabled,"device listener");
+            await Refresh(true,()=>Task.FromException(new System.Net.Http.HttpRequestException()));
+            Check(healthy&&MakeCard.IsEnabled&&Count.Content.ToString()=="2"&&
+                Warning.Text.Contains("healthz")&&!Stats.Text.Contains("healthz 200"),"transport fallback");
+            await Refresh(true,()=>Task.FromException(new IOException("HTTP 503")));
+            Check(!healthy&&!MakeCard.IsEnabled,"explicit health failure");
+            await Refresh(true);
+            Check(healthy&&MakeCard.IsEnabled&&Stats.Text.Contains("healthz 200"),"health recovered");
             await Command("devices","invite");
             Check(network?.card!=null&&CopyCard.IsVisible,"one-time enrollment");
             await Command("devices","cancel");

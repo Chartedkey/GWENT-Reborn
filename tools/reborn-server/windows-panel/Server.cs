@@ -74,6 +74,8 @@ internal static class Server
         var error = p.StandardError.ReadToEndAsync();
         try { await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(args[0]=="restart"?100:55)); }
         catch(TimeoutException) { if(!p.HasExited)p.Kill(); throw; }
+        if (p.ExitCode==3 && args is ["health"])
+            throw new System.Net.Http.HttpRequestException("Локальная HTTP-проверка недоступна.");
         if (p.ExitCode!=0)
         {
             string message=(await error).Trim();

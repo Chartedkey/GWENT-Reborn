@@ -333,6 +333,8 @@ internal sealed class DeviceLink(Action<string> log)
                !Label(name)||state.devices.Any(d=>d.id==id||d.player==selected||d.installation==installation)||!Hex(Field(body,"ticket"))||
                !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(ticket),Convert.FromHexString(Field(body,"ticket"))))
             {
+                // Only classify requests while a ticket is live (five attempts maximum).
+                log("Device enrollment rejected: invalid ticket, profile or duplicate device");
                 if(--attempts==0){Cancel();log("Device enrollment attempts exhausted");}
                 return null;
             }

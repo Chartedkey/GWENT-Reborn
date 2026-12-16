@@ -1,4 +1,4 @@
-"""Upgrade the released-for-testing 0.2.3 layout on a clean Windows Actions runner."""
+"""Upgrade the released-for-testing 0.2.4 layout on a clean Windows Actions runner."""
 import json
 import os
 from pathlib import Path
@@ -25,18 +25,18 @@ try:
     os.environ["REBORN_CI_VOLUME"] = volume
     run(Path("original/candidate/RebornServerSetup.exe").resolve(), "--ci")
     version = root / "App/server-version.txt"
-    assert version.read_text().strip() == "0.2.3.0"
+    assert version.read_text().strip() == "0.2.4.0"
     account = result("profile-create", str(uuid4()), "28", "До обновления")
     name = result("backup")["name"]
     del os.environ["REBORN_CI_VOLUME"]
     run(Path("candidate/RebornServerSetup.exe").resolve(), "--ci")
-    assert version.read_text().strip() == "0.2.4.0"
+    assert version.read_text().strip() == "0.2.5.0"
     assert result("profile-list") == [account]
     assert any(i["name"] == name and i["valid"] for i in result("backup-list")["items"])
     assert json.loads(run(cli, "health"))["status"] == "ok"
     assert (root / "Reborn Server.lnk").is_file()
     assert not (Path(os.environ["ProgramData"]) / "RebornServerW1").exists()
-    print("PASS 0.2.3 -> 0.2.4, original drive, startup, profile, verified backup and shortcut")
+    print("PASS 0.2.4 -> 0.2.5, original drive, startup, profile, verified backup and shortcut")
 finally:
     if cli.exists():
         run(cli, "uninstall")

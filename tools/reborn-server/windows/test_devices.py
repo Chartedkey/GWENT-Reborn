@@ -209,6 +209,18 @@ def check():
         one.request('enroll',ticket='0'*64,name='Test',denied=True)
     assert not admin('status')['card']
     one.enroll('Windows')
+    if sys.argv[1:] == ['--upgrade-024']:
+        assert one.request()['status'] == 'waiting'
+        before = json.loads(run('profile-list'))['result']
+        assert len(before) == 1
+        admin('invite')
+        subprocess.run([str(Path('candidate/RebornServerSetup.exe').resolve()),'--ci'],
+                       env=dict(os.environ, REBORN_CI_VOLUME=volume), check=True, timeout=160)
+        state = admin('status')
+        assert state['active'] and not state['card'] and state['address'] == addr
+        assert json.loads(run('profile-list'))['result'] == before
+        assert one.request()['status'] == 'waiting'
+        print('PASS 0.2.4 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
     two.enroll('Mac')
     run('devices','invite',fail=True)
     pin,one.pin=one.pin,'0'*64
@@ -292,7 +304,8 @@ root = Path(volume) / 'Reborn Server'
 assert volume.lower() != Path(os.environ['SystemRoot']).anchor.lower() and not root.exists()
 cli = root / 'App/RebornServer.exe'
 try:
-    subprocess.run([str(Path('candidate/RebornServerSetup.exe').resolve()),'--ci'],
+    base = Path('original') if sys.argv[1:] == ['--upgrade-024'] else Path('.')
+    subprocess.run([str((base/'candidate/RebornServerSetup.exe').resolve()),'--ci'],
                    env=dict(os.environ, REBORN_CI_VOLUME=volume), check=True,timeout=140)
     check()
 finally:

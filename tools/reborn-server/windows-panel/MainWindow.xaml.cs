@@ -69,7 +69,13 @@ public partial class MainWindow : Window
         Found.Text="Данные недоступны";
         PlayerName.Text="Профили недоступны";
     }
-    async Task Refresh(bool force=false)
+    static async Task CheckHealth()
+    {
+        var health=await Server.Query<System.Text.Json.JsonElement>("health");
+        if(health.GetProperty("status").GetString()!="ok")throw new IOException("База недоступна");
+    }
+
+    async Task Refresh(bool force=false, Func<Task>? checkHealth=null)
     {
         if(!await gate.WaitAsync(force?Timeout.Infinite:0))return;
         try
@@ -87,14 +93,16 @@ public partial class MainWindow : Window
             if(!running)ClearData();
             else
             {
-                try
+                bool localOnly=false;
+                try { await (checkHealth ?? CheckHealth)(); }
+                catch(System.Net.Http.HttpRequestException)
                 {
-                    var health=await Server.Query<System.Text.Json.JsonElement>("health");
-                    if(health.GetProperty("status").GetString()!="ok")throw new IOException("База недоступна");
+                    // overview verifies the schema revision and reads the profile table via the admin pipe.
+                    localOnly=true;
                 }
                 catch(Exception ex)
                 {
-                    State.Text="Сбой проверки базы";
+                    State.Text="Сбой проверки сервера";
                     Stats.Text="Служба запущена   ·   /healthz недоступен";
                     Warning.Text=ex.Message;
                     Orb.Fill=Brushes.Coral;
@@ -105,8 +113,9 @@ public partial class MainWindow : Window
                 var data=await Server.Query<OverviewData>("overview");
                 healthy=true;
                 State.Text="Сервер работает";
-                Orb.Fill=Brushes.LimeGreen;
-                Stats.Text="127.0.0.1:18765   ·   healthz 200    "+Server.Metrics(data);
+                Orb.Fill=localOnly?Brushes.Goldenrod:Brushes.LimeGreen;
+                if(localOnly)Warning.Text="Проверка /healthz недоступна. База проверена через локальный канал службы.";
+                Stats.Text=(localOnly?"Локальный канал   ·   ":"127.0.0.1:18765   ·   healthz 200    ")+Server.Metrics(data);
                 Count.Content=data.profiles.ToString();
                 Database.Content=$"{data.database_bytes/1048576.0:N2} МБ";
                 Backup.Content=data.backup_utc?.ToLocalTime().ToString("dd.MM  HH:mm")??"Нет данных";
