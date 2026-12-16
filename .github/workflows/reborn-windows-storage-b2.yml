@@ -1,95 +1,100 @@
-name: Publish Windows LAN Casual test.29
+name: Publish Windows profile sync test.33
 on:
   push:
-    branches:
-      - fix/m42-lan-casual-windows
-    paths:
-      - .github/workflows/reborn-windows-storage-b2.yml
+    branches: [publish/lan-windows-test33]
+    paths: [.github/workflows/reborn-windows-storage-b2.yml]
   workflow_dispatch:
 permissions:
   actions: read
   contents: write
 concurrency:
-  group: reborn-publish-windows-test29
+  group: reborn-publish-windows-test33
   cancel-in-progress: false
 jobs:
   publish:
+    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/publish/lan-windows-test33'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      EXPECTED_SHA: ${{ github.sha }}
-      EXPECTED_BRANCH: fix/m42-lan-casual-windows
-      RELEASE_TAG: v0.3.3-test.29
+      RELEASE_TAG: v0.3.3-test.33
+      PRIOR: v0.3.3-test.32
+      BUILD: c9ed0935bf0a66df76df994ba8e62dcc13934202
+      RUN: '49924574495'
+      ARTIFACT: '17057821917'
+      DIGEST: c31043bfe60bd856874c396d8ca09b42097a930ea84674d7f2424824d10c077e
     steps:
-      - name: Wait for the Windows candidate CI on this exact commit
-        id: candidate
+      - name: Verify build provenance and workflow-only tag commit
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 180); do
-            response="$(gh api "repos/$GH_REPO/actions/workflows/reborn-windows-unified-profile.yml/runs?per_page=30&head_sha=$EXPECTED_SHA")"
-            row="$(jq -c --arg sha "$EXPECTED_SHA" --arg branch "$EXPECTED_BRANCH" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch)] | sort_by(.created_at) | last // empty' <<<"$response")"
-            if [[ -n "$row" && "$row" != "null" ]]; then
-              status="$(jq -r '.status' <<<"$row")"
-              conclusion="$(jq -r '.conclusion // ""' <<<"$row")"
-              if [[ "$status" == completed ]]; then
-                if [[ "$conclusion" != success ]]; then
-                  echo "Windows candidate CI ended with: $conclusion" >&2
-                  exit 1
-                fi
-                echo "run_id=$(jq -r '.id' <<<"$row")" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-            fi
-            sleep 10
-          done
-          echo "Timed out waiting for Windows candidate CI." >&2
-          exit 1
-      - name: Download and verify the exact candidate artifact
-        shell: bash
-        env:
-          CANDIDATE_RUN: ${{ steps.candidate.outputs.run_id }}
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/release-assets"
-          mkdir -p "$dir"
-          gh run download "$CANDIDATE_RUN" --repo "$GH_REPO" --name "GWENT-Reborn-Windows-LAN-Casual-test.29" --dir "$dir"
-          cd "$dir"
-          test -s GWENT-Reborn-Storage-Windows-x64.zip
-          test -s REBORN-STORAGE-UPDATE.json
-          test -s UPDATE-SHA256SUMS
-          jq -e --arg version "0.3.3-test.29" '.schema == 1 and .version == $version' REBORN-STORAGE-UPDATE.json >/dev/null
-          sha256sum --check UPDATE-SHA256SUMS
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          from zipfile import ZipFile
-          root = Path(".")
-          manifest = json.loads((root / "REBORN-STORAGE-UPDATE.json").read_text())
-          with ZipFile(root / "GWENT-Reborn-Storage-Windows-x64.zip") as archive:
-              assert archive.read("SHA256SUMS").decode("ascii") == manifest["sums"]
-              assert archive.read("REBORN-VERSION").decode("ascii").strip() == "0.3.3-test.29"
-          listed = {line.split("  ", 1)[1] for line in (root / "UPDATE-SHA256SUMS").read_text().splitlines()}
-          actual = {p.name for p in root.iterdir() if p.is_file() and p.name != "UPDATE-SHA256SUMS"}
-          assert listed == actual, (listed, actual)
-          PY
-      - name: Publish immutable Windows Test release for the installed updater
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA" | jq -e --arg build "$BUILD" '
+            [.parents[].sha] == [$build] and [.files[].filename] == [".github/workflows/reborn-windows-storage-b2.yml"]'
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg build "$BUILD" '
+            .head_sha == $build and .head_branch == "exp/w28-profile-win" and
+            .path == ".github/workflows/reborn-windows-unified-profile.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" | jq -e --arg build "$BUILD" --argjson run "$RUN" --arg hash "$DIGEST" '
+            .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $build and
+            .name == "GWENT-Reborn-Windows-LAN-Casual-test.33" and .digest == ("sha256:" + $hash)'
+          gh api "repos/$GH_REPO/releases/tags/server-win-v0.2.7" | jq -e '.immutable and (.draft|not) and (.prerelease|not) and .target_commitish=="7f32fc7331c2ca1a2849cd8bf83f4f2b5a6dd195"'
+          gh api "repos/$GH_REPO/releases/tags/$PRIOR" | jq -e '.immutable and .prerelease'
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG" | jq -e --arg tag "refs/tags/$RELEASE_TAG" 'all(.[]; .ref != $tag)'
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -se --arg tag "$RELEASE_TAG" 'all(.[][]; .tag_name != $tag)'
+      - name: Verify the original CI archive and updater files without rebuilding
         shell: bash
         run: |
           set -euo pipefail
-          dir="$RUNNER_TEMP/release-assets"
-          if ! gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" "$dir"/* --repo "$GH_REPO" --target "$EXPECTED_SHA" \
-              --prerelease --title "GWENT Reborn 0.3.3-test.29" \
-              --notes "Windows Test candidate. Built and verified by reborn-windows-unified-profile.yml. Commit: $EXPECTED_SHA"
-          fi
-          release="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")"
-          commit="$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)"
-          [[ "$commit" == "$EXPECTED_SHA" ]]
-          jq -e '.draft == false and .prerelease == true and .immutable == true' <<<"$release" >/dev/null
-          for name in GWENT-Reborn-Storage-Windows-x64.zip REBORN-STORAGE-UPDATE.json component-launcher.zip component-ai-engine.zip component-python.zip component-dotnet.zip component-runtime.zip component-ai-dependencies.zip; do
-            jq -e --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded" and (.digest | startswith("sha256:")))' <<<"$release" >/dev/null
-          done
-          echo "Published and verified $RELEASE_TAG at $EXPECTED_SHA"
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$DIGEST" | sha256sum -c -
+          mkdir assets
+          diff -u <(printf '%s\n' GWENT-Reborn-Storage-Windows-x64.zip REBORN-STORAGE-UPDATE.json UPDATE-SHA256SUMS component-ai-dependencies.zip component-ai-engine.zip component-dotnet.zip component-launcher.zip component-python.zip component-runtime.zip | sort) <(unzip -Z1 candidate.zip | sort)
+          unzip -q candidate.zip -d assets
+          cd assets
+          sha256sum -c UPDATE-SHA256SUMS
+          python3 - <<'PY_VERIFY'
+          import hashlib, json, os, pathlib, zipfile
+          tag = os.environ['RELEASE_TAG']
+          def digest(path):
+              with path.open('rb') as f:
+                  return hashlib.file_digest(f, 'sha256').hexdigest()
+          files = {p.name: digest(p) for p in pathlib.Path('.').iterdir()}
+          m = json.loads(pathlib.Path('REBORN-STORAGE-UPDATE.json').read_bytes())
+          assert m['schema'] == 1 and 'v' + m['version'] == tag
+          assert set(m['components']) == {n for n in files if n.startswith('component-')}
+          with zipfile.ZipFile('GWENT-Reborn-Storage-Windows-x64.zip') as z:
+              assert z.read('SHA256SUMS').decode('ascii') == m['sums']
+              assert z.read('REBORN-VERSION').decode().strip() == m['version']
+          sums = 'UPDATE-SHA256SUMS'
+          listed = dict(line.split('  ', 1)[::-1] for line in pathlib.Path(sums).read_text().splitlines())
+          assert listed == {key: value for key, value in files.items() if key != sums}
+          pathlib.Path('../hashes.json').write_text(json.dumps(files))
+          print(json.dumps(files, indent=2))
+          PY_VERIFY
+      - name: Compare every uploaded digest before publishing the immutable pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          Обновите Reborn Server до 0.2.7, затем игровые лаунчеры до Windows test.33 и macOS test.27. В разделе «Компьютеры» разрешите синхронизацию для выбранного устройства. В лаунчере с активным режимом Reborn Server нажмите «Синхронизация» и подтвердите перенос. До подтверждения профиль остаётся локальным. Автоматическая сверка выполняется перед игрой и после завершения сеанса. В случае конфликта выберите одну версию. Коллекции и ресурсы не суммируются. Резервные копии находятся в Backups/ProfileSync. Для переноса на пустой компьютер используйте «Заменить» и карточку RS2. Не передавайте карточку посторонним.
+
+          Обновление через тестовый канал лаунчера с $PRIOR. Повторный импорт клиента не требуется.
+          Проверка Friend Match на двух игровых клиентах ожидает пользовательской приёмки.
+
+          [Сборка и CI](https://github.com/$GH_REPO/actions/runs/$RUN) · $BUILD
+          [Публикация](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID) · $GITHUB_SHA
+          Файлы перенесены без пересборки. Коммит тега меняет только сценарий публикации.
+          EOF
+          gh release create "$RELEASE_TAG" assets/* --target "$GITHUB_SHA" --draft --prerelease \
+            --title "GWENT Reborn Windows 0.3.3-test.33" --notes-file notes.md
+          id=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -er --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag and .draft) | .id')
+          verify() {
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg commit "$GITHUB_SHA" --slurpfile sums hashes.json --arg tag "$RELEASE_TAG" --argjson draft "$1" '
+              .target_commitish == $commit and .tag_name == $tag and .draft == $draft and .prerelease and ($draft or .immutable) and
+              all(.assets[]; .state == "uploaded") and
+              ([.assets[] | {key:.name, value:.digest}] | from_entries) == ($sums[0] | with_entries(.value = ("sha256:" + .value)))'
+          }
+          verify true
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --silent
+          verify false
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
