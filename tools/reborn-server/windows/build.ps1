@@ -3,7 +3,7 @@ $kit = Join-Path $env:RUNNER_TEMP 'W1-Publish'
 $python = Join-Path $env:RUNNER_TEMP 'embedded.zip'
 $entry = (Get-Content dependencies/registry.json -Raw | ConvertFrom-Json).components |
     Where-Object id -eq 'cpython-embed-win'
-curl.exe -fsSL --proto '=https' --proto-redir '=https' $entry.target_url -o $python
+curl.exe -fsSL --retry 2 --proto '=https' --proto-redir '=https' $entry.target_url -o $python
 if ($LASTEXITCODE -or (Get-FileHash $python).Hash -ne $entry.sha256 -or
     (Get-Item $python).Length -ne $entry.size_bytes) { throw 'Embedded Python mismatch' }
 dotnet publish "$PSScriptRoot/RebornServer.csproj" -c Release -r win-x64 --self-contained true -o $kit
