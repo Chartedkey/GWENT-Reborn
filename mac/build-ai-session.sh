@@ -2,7 +2,7 @@
 # Reuse the published Windows patcher at its exact revision. Preserve the
 # full card-definition guard, because macOS provides a localized manifest.
 set -euo pipefail
-windows_sha=1bfc9054c76d6ed3fc779560522b4fac985af277
+windows_sha=c9ed0935bf0a66df76df994ba8e62dcc13934202
 output="$1"
 work="${REBORN_ADAPTER_WORK:-$(mktemp -d)}"
 if [[ -z "${REBORN_ADAPTER_WORK:-}" ]]; then trap 'rm -rf "$work"' EXIT; else mkdir "$work"; fi
