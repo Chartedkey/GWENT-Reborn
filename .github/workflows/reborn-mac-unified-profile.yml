@@ -84,6 +84,7 @@ jobs:
           curl --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/deps-common-v1/gwent-ai-v0.5.0.zip -o "$RUNNER_TEMP/lan-source.zip"
           printf '%s  %s\n' d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11 "$RUNNER_TEMP/lan-source.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/scripts/selfsigned.py' 'gwent-ai/server/deploy/relay.py' -d "$source"
+          REBORN_TEST_LAN_CORE="$resources/mac/lan" "$python" -B "$RUNNER_TEMP/adapter/tools/lan-core/test_history.py"
           PYTHONPATH="$resources/mac/lan" REBORN_TEST_LAN_CORE="$resources/mac/lan" "$python" -B "$RUNNER_TEMP/adapter/tools/lan-core/test_lan.py" "$source/gwent-ai"
           git fetch --depth=1 https://github.com/Chartedkey/GWENT-Reborn.git b4218253c3d4902b0e9dc3047a504d0e691f6eed
           mkdir "$RUNNER_TEMP/proof-src"
