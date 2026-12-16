@@ -11,8 +11,8 @@ if ($LASTEXITCODE) { throw 'Windows host build failed' }
 Expand-Archive -LiteralPath $python -DestinationPath "$kit/python"
 $server = "$kit/tools/reborn-server"
 New-Item -ItemType Directory -Path "$server/windows" -Force | Out-Null
-Copy-Item tools/storage_maintenance.py,tools/dependency_archive.py "$kit/tools/"
-Copy-Item tools/reborn-server/store.py,tools/reborn-server/server.py,tools/reborn-server/backups.py $server
+Copy-Item tools/profile_contract.py,tools/storage_maintenance.py,tools/dependency_archive.py "$kit/tools/"
+Copy-Item tools/reborn-server/profile_data.py,tools/reborn-server/store.py,tools/reborn-server/server.py,tools/reborn-server/backups.py $server
 Copy-Item "$PSScriptRoot/core.py" "$server/windows/"
 Copy-Item "$PSScriptRoot/README.md" $kit
 $env:GITHUB_SHA | Set-Content "$kit/commit.txt" -Encoding ascii

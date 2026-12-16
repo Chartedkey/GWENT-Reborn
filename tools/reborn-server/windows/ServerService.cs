@@ -19,7 +19,7 @@ internal sealed class ServerService : ServiceBase
 
     public ServerService()
     {
-        devices=new(Log,SaveResult);
+        devices=new(Log,SaveResult,SyncProfile);
         ServiceName = Program.Name;
         CanShutdown = true;
         AutoLog = false;
@@ -108,6 +108,12 @@ internal sealed class ServerService : ServiceBase
             throw;
         }
         finally { channel.Release(); }
+    }
+
+    async Task<JsonElement> SyncProfile(object args)
+    {
+        var command=JsonSerializer.Serialize(new {version=1,action="profile-sync",args});
+        return JsonSerializer.Deserialize<JsonElement>(await Core(command));
     }
 
     async Task<bool> SaveResult(object args)

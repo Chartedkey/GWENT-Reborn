@@ -1,0 +1,74 @@
+name: Experimental profile transfer
+on:
+  push:
+    branches: [exp/w27-profile-sync]
+permissions:
+  contents: read
+jobs:
+  profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            python: '3.13'
+            wheel: python-win-websockets
+          - os: macos-15
+            python: '3.12'
+            wheel: websockets-mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: aa94eaa6371954e1725e285bf6992135d967dc91
+          path: adapter
+          sparse-checkout: tools/lan-core
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - name: Pinned client dependency
+        shell: python
+        run: |
+          import json, hashlib, urllib.request, sys, subprocess, pathlib
+          entry = next(e for e in json.load(open('dependencies/registry.json', encoding='utf8'))['components']
+                       if e['id']=='${{ matrix.wheel }}')
+          raw = urllib.request.urlopen(entry['target_url'], timeout=60).read()
+          assert hashlib.sha256(raw).hexdigest()==entry['sha256']
+          pathlib.Path(entry['file']).write_bytes(raw)
+          subprocess.run([sys.executable,'-m','pip','install','--no-index','--no-deps',entry['file']],check=True)
+      - run: python -X utf8 -B tools/reborn-server/windows/test_core.py
+      # Foundation's standalone CLI intentionally rejects Windows. SCM is tested below.
+      - run: python -X utf8 -B tools/reborn-server/test_server.py
+        if: runner.os == 'macOS'
+      - name: Pinned backend schema and starter deck references
+        shell: python
+        run: |
+          import json, hashlib, urllib.request, pathlib, zipfile, io
+          entry = next(e for e in json.load(open('dependencies/registry.json', encoding='utf8'))['components']
+                       if e['id']=='gwent-ai')
+          raw = urllib.request.urlopen(entry['target_url'], timeout=60).read()
+          assert hashlib.sha256(raw).hexdigest()=='d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11'
+          with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+              pathlib.Path("schema").mkdir()
+              for name in ("db.py","server.py"):
+                  member, = [m for m in archive.namelist() if m.endswith("server/deploy/"+name)]
+                  pathlib.Path("schema",name).write_bytes(archive.read(member))
+      - name: Windows service and real embedded core on disposable runner
+        if: runner.os == 'Windows'
+        run: |
+          ./tools/reborn-server/windows/build.ps1
+          python -X utf8 -B tools/reborn-server/windows/test_sync.py adapter/tools "$env:RUNNER_TEMP/W1-Publish/RebornServer.exe" schema
+      - name: Apple Silicon adapter with the same TLS listener and core
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          dotnet build tools/reborn-server/proof-link/Test.csproj -c Release -o "$RUNNER_TEMP/proof"
+          python -X utf8 -B tools/reborn-server/windows/test_sync.py adapter/tools "$RUNNER_TEMP/proof/Test.dll" schema

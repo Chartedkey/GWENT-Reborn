@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server import Config, HealthHandler, HealthServer, backup_worker
 from backups import BackupCycle, check_database, manifest_for, restore, snapshot
 from dependency_archive import ordinary
+from profile_data import exchange, prepare_profiles
 from store import (DATABASE, SCHEMA_VERSION, connection, create_profile, get_profile,
                    initialize, insert_receipt, record_receipt, uuid_text)
 
@@ -89,6 +90,7 @@ def prepare(config):
             match_id TEXT PRIMARY KEY NOT NULL REFERENCES match(match_id),
             received TEXT NOT NULL, seconds INTEGER NOT NULL, f1 INTEGER NOT NULL,
             f2 INTEGER NOT NULL, disputed INTEGER NOT NULL DEFAULT 0)""")
+        prepare_profiles(db)
         if db.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
             raise ValueError("WAL unavailable")
 
@@ -261,6 +263,8 @@ class Core:
                         "backup_utc": self.last_verified, "pid": os.getpid(), "host_pid": os.getppid(),
                         "schema": SCHEMA_VERSION, "revision": REVISION}
         with connection(self.config.database) as db:
+            if action == "profile-sync":
+                return exchange(db, **args)
             if action == "profile-create":
                 return create_profile(db, args["installation_id"], args["local_id"], args["nickname"])
             if action == "profile-show":

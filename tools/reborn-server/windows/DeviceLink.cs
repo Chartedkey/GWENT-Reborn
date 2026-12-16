@@ -12,12 +12,15 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Logging;
 
-// No remote administrative commands or profile reads. Only a typed, write-only
-// report whose sender and both profile bindings come from this device registry.
-internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? save=null)
+// Remote commands are typed and bound to the approved device. Profile transfer
+// additionally requires a local administrator to opt in this particular device.
+internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? save=null,
+    Func<object,Task<JsonElement>>? sync=null)
 {
     const int Port=18766;
-    record Device(string id,string name,string player,string nickname,string installation);
+    record Device(string id,string name,string player,string nickname,string installation,bool profiles=false);
+    Device? replacement;
+    readonly HashSet<string> transfers=new();
     record Config(string address,bool enabled,Device[] devices);
     record Seen(string player,string address,long tick,string activity);
     record Offer(string invitation,long tick);
@@ -195,7 +198,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         identity=null;
     }
 
-    void Cancel(){pending=null;ticket=null;deadline=0;}
+    void Cancel(){replacement=null;pending=null;ticket=null;deadline=0;}
     void Expire()
     {
         long now=Environment.TickCount64;
@@ -225,13 +228,13 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 await Stop();
                 log("Device listener disabled");
             }
-            if(op=="approve")
+            if(op is "approve" or "approve-replacement")
             {
                 Device selected;
                 lock(gate)
                 {
                     Expire();
-                    if(pending==null||pending.id!=value)throw new InvalidOperationException();
+                    if(pending==null||pending.id!=value||(replacement!=null)!=(op=="approve-replacement"))throw new InvalidOperationException();
                     selected=pending;
                 }
                 // Only a local administrator can reach this serialized command.
@@ -239,7 +242,15 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 await register(selected.installation,long.Parse(selected.player),selected.nickname);
                 lock(gate)
                 {
-                    Commit(state with {devices=[..state.devices,selected]});
+                    Expire();
+                    if(pending!=selected)throw new InvalidOperationException();
+                    if(replacement is {} old)
+                    {
+                        if(transfers.Contains(old.id)||!state.devices.Contains(old))throw new InvalidOperationException();
+                        Commit(state with {devices=state.devices.Select(d=>d==old?selected:d).ToArray()});
+                        online.Clear();session=null;offer=null;
+                    }
+                    else Commit(state with {devices=[..state.devices,selected]});
                     Cancel();
                     log("Device approved "+value[..12]);
                 }
@@ -250,16 +261,22 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 switch(op)
                 {
                     case "enable" or "disable" or "status": break;
+                    case "sync-on" or "sync-off" when !transfers.Contains(value)&&state.devices.Any(d=>d.id==value):
+                        Commit(state with {devices=state.devices.Select(d=>d.id==value?d with {profiles=op=="sync-on"}:d).ToArray()});
+                        Cancel();
+                        log("Profile transfer "+op);break;
+                    case "replace" when app!=null&&state.devices.Any(d=>d.id==value&&d.profiles):
                     case "invite" when app!=null&&state.devices.Length<2:
                         Cancel();
+                        if(op=="replace")replacement=state.devices.Single(d=>d.id==value);
                         ticket=Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
                         attempts=5;
                         deadline=Environment.TickCount64+180_000;
                         log("Device enrollment opened");break;
                     case "cancel":
                         Cancel();log("Device enrollment cancelled");break;
-                    case "approve": break;
-                    case "revoke" when state.devices.Any(d=>d.id==value):
+                    case "approve" or "approve-replacement": break;
+                    case "revoke" when !transfers.Contains(value)&&state.devices.Any(d=>d.id==value):
                         Commit(state with {devices=state.devices.Where(d=>d.id!=value).ToArray()});
                         online.Clear();session=null;offer=null;Cancel();
                         log("Device revoked "+value[..12]);break;
@@ -269,9 +286,9 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 return JsonSerializer.Serialize(new {ok=true,result=new {
                     state.address,state.enabled,active=app!=null,awaitingAddress,damaged,port=Port,
                     addresses=Interfaces().Select(i=>i.Address.ToString()).Distinct().ToArray(),
-                    devices=state.devices.Select(d=>new {d.id,d.name,d.player,d.nickname,d.installation,online=online.ContainsKey(d.id),
+                    devices=state.devices.Select(d=>new {d.id,d.name,d.player,d.nickname,d.installation,d.profiles,online=online.ContainsKey(d.id),
                         activity=online.GetValueOrDefault(d.id)?.activity??"offline"}).ToArray(),
-                    card,pending,seconds=Math.Max(0,(deadline-Environment.TickCount64+999)/1000)
+                    card,pending,replacing=replacement?.id,seconds=Math.Max(0,(deadline-Environment.TickCount64+999)/1000)
                 }});
             }
         }
@@ -291,15 +308,47 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
     {
         var req=ctx.Request;
         var res=ctx.Response;
+        bool profile=req.Path.Value=="/v1/profile";
         res.StatusCode=403;
         res.Headers.CacheControl="no-store";
         res.Headers.Connection="close";
         if(!req.IsHttps||ctx.Connection.LocalIpAddress?.ToString()!=state.address||ctx.Connection.LocalPort!=Port||
            req.Method!="POST"||req.QueryString.HasValue||req.Headers.ContainsKey("Origin")||
-           req.ContentLength is not (>0 and <=1024)||req.ContentType!="application/json"||
+           req.ContentLength is not >0||req.ContentLength>(profile?2_000_000:1024)||req.ContentType!="application/json"||
            ctx.Connection.RemoteIpAddress is not {} peer||!LocalPeer(state.address,peer))return;
         var auth=req.Headers.Authorization.ToString();
         if(!auth.StartsWith("Bearer ",StringComparison.Ordinal)||!Hex(auth[7..]))return;
+        if(profile)
+        {
+            if(sync==null)return;
+            var id=Convert.ToHexStringLower(SHA256.HashData(Convert.FromHexString(auth[7..])));
+            Device? owner;
+            lock(gate)
+            {
+                owner=state.devices.SingleOrDefault(d=>d.id==id&&d.profiles);
+                if(owner==null||app==null||!state.enabled||!transfers.Add(id))return;
+            }
+            try
+            {
+                var feature=ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+                if(feature==null||feature.IsReadOnly)return;
+                feature.MaxRequestBodySize=2_000_000;
+                using var limit=CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                limit.CancelAfter(10000);
+                using var packet=await JsonDocument.ParseAsync(req.Body,new JsonDocumentOptions{MaxDepth=10},limit.Token);
+                var body=packet.RootElement;
+                if(body.ValueKind!=JsonValueKind.Object||Field(body,"player")!=owner.player)return;
+                lock(gate)if(app==null||!state.enabled||!state.devices.Contains(owner))return;
+                var reply=await sync(new {owner.installation,owner.player,body});
+                if(!reply.GetProperty("ok").GetBoolean()){res.StatusCode=422;return;}
+                res.StatusCode=200;
+                await res.WriteAsJsonAsync(reply.GetProperty("result"),limit.Token);
+            }
+            catch(JsonException){ctx.Abort();}
+            catch(Exception e){log("Profile transfer unavailable "+e.GetType().Name);ctx.Abort();}
+            finally{lock(gate)transfers.Remove(id);}
+            return;
+        }
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
         timeout.CancelAfter(5000);
         try
@@ -359,7 +408,8 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
             string selected=Field(body,"player"), nickname=Field(body,"nickname").Trim(), installation=Field(body,"installation");
             if(!ValidPlayer(selected)||nickname.Length is <1 or >40||nickname.Any(char.IsControl)||
                !Guid.TryParseExact(installation,"D",out var guid)||guid.ToString()!=installation||
-               !Label(name)||state.devices.Any(d=>d.id==id||d.player==selected||d.installation==installation)||!Hex(Field(body,"ticket"))||
+               !Label(name)||state.devices.Any(d=>d.id==id||(d!=replacement&&(d.player==selected||d.installation==installation)))||
+               (replacement!=null&&replacement.player!=selected)||!Hex(Field(body,"ticket"))||
                !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(ticket),Convert.FromHexString(Field(body,"ticket"))))
             {
                 // Only classify requests while a ticket is live (five attempts maximum).
@@ -368,14 +418,15 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 return null;
             }
             ticket=null;
-            pending=new Device(id,name,selected,nickname,installation);
+            pending=replacement is {} original ? original with {id=id,name=name}
+                : new Device(id,name,selected,nickname,installation);
             log("Device pending "+id[..12]);
             return new {status="pending",id};
         }
         if(path=="/v1/check"&&pending?.id==id)return new {status="pending"};
         var device=state.devices.SingleOrDefault(d=>d.id==id);
         if(device==null||Field(body,"player")!=device.player)return null;
-        if(path=="/v1/check")return new {status="linked"};
+        if(path=="/v1/check")return new {status="linked",device.installation};
         if(path=="/v1/leave")
         {
             online.Remove(id);Expire();
