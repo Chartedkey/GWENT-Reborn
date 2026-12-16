@@ -1,11 +1,19 @@
-"""Experimental launcher adapter. Caller holds the session lock, game/backend closed."""
+"""Shared launcher adapter. Caller holds the session lock, game/backend closed."""
 from datetime import datetime, timezone
 from http.client import HTTPException
 import json
 from uuid import UUID, uuid4
 
+import sys
+from pathlib import Path
+from hashlib import sha256
+
+tools = Path(__file__).resolve().parent
+sys.path.insert(0, str(tools))
+
+import io
 from profile_contract import FIELDS, encode, number, parse, project, require, text
-from storage_maintenance import path_at, sqlite_snapshot
+from storage_maintenance import atomic_json, path_at, sqlite_snapshot
 from unified_profiles import PENDING, TABLES, connect, database, migration_id, users
 
 
@@ -26,9 +34,9 @@ def backup(root, path, uid, expected):
         require(local(db, uid) == expected)
 
 
-def sync(root, config, intent="sync", transport=None):
+def sync(root, config, intent="sync", transport=None, expected=None):
     """No UI hooks. 'adopt' seeds an empty server. 'restore' requires an unused ID."""
-    require(intent in ("sync", "adopt", "restore"))
+    require(intent in ("sync", "adopt", "restore", "preview", "local", "server"))
     if transport is None:
         from linked import request as transport
     uid = number(int(config["player"]), 1)
@@ -46,7 +54,7 @@ def sync(root, config, intent="sync", transport=None):
         return "wrong-server"
     if intent == "restore" and (row or marker):
         return "occupied"
-    if intent != "restore" and not row:
+    if intent not in ("restore", "preview") and not row:
         return "restore-required"
     if intent == "sync" and not marker:
         return "consent-required"
@@ -71,6 +79,39 @@ def sync(root, config, intent="sync", transport=None):
         return "diverged"
     if row and row[0] != remote["nickname"]:
         return "identity-conflict"
+    # Bind consent to BOTH snapshots shown in the dialog, including the remote
+    # revision. Never apply an old choice to a profile that changed in the meantime.
+    stamp = sha256(json.dumps([config["pin"], uid, profile, remote["nickname"], head,
+                               marker, digest]).encode()).hexdigest()
+    if intent == "preview":
+        if not row and not revision:
+            return "empty"
+        if marker and digest == head[1] and marker[2:] == tuple(head):
+            return "current"
+        if not row:
+            choice = "restore"
+        elif not revision or digest == head[1]:
+            choice = "adopt"
+        elif marker and marker[3] == digest:
+            choice = "server"
+        elif marker and marker[2:] == tuple(head):
+            choice = "local"
+        else:
+            choice = "choose"
+        def summary(item):
+            if item is None:
+                return ""
+            return (f'{sum(not c["card_definition"]["is_deleted"] for c in item["cards"])} / '
+                    f'{len(item["decks"])} / {item.get("level",1)} / {item.get("experience",0)}'
+                    + ' / ' + ' / '.join(str(c["amount"]) for c in sorted(item["currencies"],
+                                                      key=lambda c: c["currency"]["id"]))
+                    + ' / ' + str(item["inventory"].get("1",0)))
+        return dict(code=choice, stamp=stamp, name=remote["nickname"],
+                    here=summary(outgoing), there=summary(remote["data"]))
+    if expected is not None and expected != stamp:
+        return "local-changed"
+    if intent in ("local","server"):
+        require(expected == stamp and revision and row)
     replace = False
     if intent == "restore":
         if not revision:
@@ -131,3 +172,38 @@ def sync(root, config, intent="sync", transport=None):
             DO UPDATE SET revision=excluded.revision, digest=excluded.digest""",
                    (uid, config["pin"], profile, *head))
     return outcome
+
+
+def command(root, player, intent="sync", stamp=None):
+    """Run under the launcher's exclusive lock. Only return bounded UI data."""
+    try:
+        require(intent in ("preview","sync") or (type(stamp) is str and len(stamp)==64))
+        sys.path.insert(0, str(tools / ("lan" if (tools/"lan").is_dir() else "lan-core")))
+        from linked import vault, Rejected, CertificateMismatch
+        import local_profiles
+        state = path_at(root, "Settings/LAN/Device.v1")
+        if not state.is_file():
+            return {"code":"unlinked"}
+        config = parse(vault(state))
+        if config["player"] != str(player):
+            return {"code":"identity-conflict"}
+        runtime = path_at(root, "Profiles")
+        catalog = local_profiles.catalog(runtime)
+        if catalog["profiles"] and str(catalog["active_id"]) != str(player):
+            return {"code":"identity-conflict"}
+        try:
+            status = sync(root, config, intent, expected=stamp)
+        except Rejected:
+            return {"code":"disabled"}
+        except CertificateMismatch:
+            return {"code":"wrong-server"}
+        if status == "restored":
+            local_profiles.select(runtime, int(player))
+        return status if isinstance(status,dict) else {"code":status}
+    except Exception:
+        # Do not send tokens, path names, usernames or JSON from errors to logs.
+        return {"code":"invalid"}
+
+
+if __name__ == "__main__":
+    print(json.dumps(command(Path(sys.argv[1]), *sys.argv[2:])))

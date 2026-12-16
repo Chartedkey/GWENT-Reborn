@@ -83,6 +83,58 @@ class Launcher:
         assert self.proc.wait(15)==0
 
 
+def transfer(client):
+    import shutil
+    tools = service.parent.parent
+    sys.path.insert(0,str(tools))
+    from unified_profiles import database, connect, barrier
+    root = client.folder/"transfer"
+    (root/"Settings").mkdir(parents=True)
+    shutil.copytree(client.folder/"LAN",root/"Settings/LAN")
+    uid = int(client.uid)
+    path = database(root,"offline")
+    data = dict(cards=[],decks=[],inventory={"1":6},next_card_id=100001,level=2,experience=30,
+                currencies=[dict(currency=dict(id=i,name=name),amount=99999,expiration=[])
+                            for i,name in enumerate(["Gold","Scraps","Powder"],1)])
+    def save():
+        with connect(path) as db,db:
+            barrier(db,False)
+            db.execute("INSERT INTO users(id,username,created_date,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+                       (uid,"Игрок "+client.uid,"test",json.dumps(data)))
+    def invoke(intent,*stamp):
+        return json.loads(subprocess.check_output([sys.executable,"-X","utf8","-B",tools/"profile_sync.py",
+                                                   root,client.uid,intent,*stamp],timeout=25))
+    save()
+    assert invoke("sync")["code"]=="consent-required"
+    assert invoke("preview")["code"]=="disabled"
+    device=next(d["id"] for d in admin("status")["devices"] if d["player"]==client.uid)
+    admin("sync-on",device)
+    original=path.read_bytes()
+    preview=invoke("preview")
+    assert preview["code"]=="adopt" and original==path.read_bytes(),preview["code"]
+    data["experience"]=40
+    save()
+    assert invoke("adopt",preview["stamp"])["code"]=="local-changed"
+    assert invoke("adopt",invoke("preview")["stamp"])["code"]=="published"
+    shutil.copyfile(path,root/"base")
+    data["level"]=3
+    save()
+    assert invoke("sync")["code"]=="published"
+    shutil.copyfile(root/"base",path)
+    data["experience"]=50
+    save()
+    assert invoke("sync")["code"]=="conflict"
+    choice=invoke("preview")
+    assert choice["code"]=="choose"
+    assert invoke("server",choice["stamp"])["code"]=="downloaded"
+    with connect(path,read_only=True) as db:
+        assert json.loads(db.execute("SELECT data FROM users").fetchone()[0])["level"]==3
+    path.rename(root/"saved")
+    assert invoke("restore",invoke("preview")["stamp"])["code"]=="restored"
+    assert invoke("sync")["code"]=="current"
+    print("PASS packaged credential store, consent, stale preview, automatic upload, conflict and restore",flush=True)
+
+
 def exercise(a,b):
     for client in (a,b):
         client.expect('link_state','connected')
@@ -162,6 +214,8 @@ try:
         a.start(True)
         a.expect('link_state','waiting')
         assert a.control('status')['peer_state']=='offline'
+        if not proof:
+            transfer(a)
         b.start(True)
         exercise(a,b)
         print('PASS two packaged linked services and both invitations',flush=True)

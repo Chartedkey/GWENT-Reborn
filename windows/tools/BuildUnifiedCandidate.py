@@ -20,7 +20,9 @@ changes = {
     "REBORN-VERSION": (version + "\r\n").encode("ascii"),
 }
 if sys.argv[4:] == ["--presence"]:
-    version = "0.3.3-test.32"
+    version = "0.3.3-test.33"
+    for file in ("profile_sync.py","profile_contract.py"):
+        changes["tools/"+file] = (tools/file).read_bytes()
     changes["REBORN-VERSION"] = (version + "\r\n").encode("ascii")
     changes["tools/diagnostic_export.py"] = (tools / "diagnostic_export.py").read_bytes()
     for filename in ("linked.py", "launcher_service.py", "core.py", "wire.py"):

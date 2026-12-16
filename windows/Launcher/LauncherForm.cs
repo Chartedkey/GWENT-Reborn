@@ -286,6 +286,7 @@ internal sealed partial class LauncherForm : Form
             table.Controls.Add(lanCode);
             table.Controls.Add(lanTrust);
             table.Controls.Add(lanStatus);
+            AddButton("Синхронизация…", "Sync profile…", SyncProfile);
         }
         if (storageB2)
         {
@@ -483,10 +484,12 @@ internal sealed partial class LauncherForm : Form
                 registration.CancelAfter(TimeSpan.FromMinutes(2));
                 offline.CreateProfileAsync(AppContext.BaseDirectory, username, registration.Token).GetAwaiter().GetResult();
             }
+            string? sync=null;
+            bool linked=preferences.LinkedPlayer is long saved && connection!=null && lanPlayer==saved;
             var results = runtime.PlayAsync(AppContext.BaseDirectory, preferences.Difficulty, preferences.Deck,
                 preferences.Windowed, session.Token, CardText, ResolveSearchWorkers(), preferences.Speed,
-                preferences.Pace, RebornUiMode.Off, preferences.Russian, connection, preferences.VoicePilot).GetAwaiter().GetResult();
-            return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.");
+                preferences.Pace, RebornUiMode.Off, preferences.Russian, connection, preferences.VoicePilot,linked ? code=>sync=code : null).GetAwaiter().GetResult();
+            return T($"Сеанс завершён. Новых записей: {results}.", $"Session ended. New match records: {results}.")+(sync==null?"":" "+SyncNotice(sync));
         });
     }
 

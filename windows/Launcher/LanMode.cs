@@ -91,7 +91,7 @@ internal sealed partial class LauncherForm
                 2 => IsLanAddress(host.Text.Trim()) && (IsLanCode(invitation.Text.Trim()) ||
                     Regex.IsMatch(invitation.Text.Trim(), @"\AR1-[0-9a-f]{64}-[0-9a-f]{32}\z")),
                 3 => card.Text.Trim().Length == 0 ? File.Exists(storage.PathFor("Settings/LAN/Device.v1")) :
-                    Regex.IsMatch(card.Text.Trim(), @"\ARS1 [0-9.]{7,15} [a-f0-9]{64} [a-f0-9]{64}\z"),
+                    Regex.IsMatch(card.Text.Trim(), @"\A(?:RS1|RS2 [1-9][0-9]{0,18}) [0-9.]{7,15} [a-f0-9]{64} [a-f0-9]{64}\z"),
                 _ => true,
             };
         }
@@ -137,6 +137,20 @@ internal sealed partial class LauncherForm
         {
             if (linked)
             {
+                if(card.Text.Trim().StartsWith("RS2 ",StringComparison.Ordinal))
+                {
+                    var fields=card.Text.Trim().Split(' ');
+                    if(catalog.Profiles.Length!=0 || !long.TryParse(fields[1],out var restoring))
+                    {
+                        MessageBox.Show(this,T("Для восстановления требуется пустая установка без профилей.","Restoration requires an empty installation."));
+                        return;
+                    }
+                    if(MessageBox.Show(this,T($"Восстановить ID {restoring}? После одобрения прежний компьютер потеряет доступ. Затем нажмите «Синхронизация».",
+                        $"Recover ID {restoring}? Approval revokes the old computer. Then select Sync profile."),"Reborn Server",
+                        MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
+                        StartLan("linked","","RS1 "+string.Join(" ",fields.Skip(2)),"",false,restoring,"Restore");
+                    return;
+                }
                 var profile = catalog.Profiles.FirstOrDefault(p => p.Id == catalog.ActiveId);
                 if (profile == null)
                 {

@@ -75,7 +75,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
     public async Task<int> PlayAsync(string package, int difficulty, int deal, bool windowed, CancellationToken token,
         CardTextOptions? cardTexts = null, int searchWorkers = SearchWorkers.Default, SearchSpeed speed = SearchSpeed.Stock,
         PracticePace pace = PracticePace.Original, RebornUiMode uiMode = RebornUiMode.Off, bool uiRussian = false, LanConnection? lan = null,
-        VoicePilotMode voicePilot = VoicePilotMode.Disabled)
+        VoicePilotMode voicePilot = VoicePilotMode.Disabled, Action<string>? syncStatus = null)
     {
         if (lanProfile != (lan is not null)) throw new InvalidOperationException("Select a matching play mode.");
         var arguments = SessionArguments(windowed, searchWorkers);
@@ -85,6 +85,19 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             throw new InvalidOperationException("The game environment must be prepared first.");
         if (lan?.Player is long player && player != await ReadActiveProfileAsync(package, token))
             throw new InvalidOperationException("The selected profile changed. Reconnect to LAN.");
+        async Task<string> Exchange(CancellationToken cancel)
+        {
+            if(syncStatus==null || lan?.Player is not long uid)return "";
+            using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            limit.CancelAfter(TimeSpan.FromSeconds(30));
+            var json=await RunUnifiedProfilesAsync(package,[uid.ToString(),"sync"],limit.Token,true);
+            using var doc=JsonDocument.Parse(json);
+            var code=doc.RootElement.GetProperty("code").GetString()!;
+            syncStatus(code);
+            return code;
+        }
+        if(await Exchange(token) is "conflict" or "local-changed" or "diverged" or "wrong-server" or "identity-conflict")
+            throw new InvalidDataException(uiRussian?"Проверьте версии в разделе «Синхронизация». Можно играть автономно.":"Check Sync before playing or switch to offline mode.");
         var localization = Localization;
         localization.Recover();
         CheckPreparedPackage(package);
@@ -144,6 +157,7 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             }
         }
         finally { localization.Recover(); }
+        await Exchange(CancellationToken.None);
         return ProfileMatchReports().Count(path => !previous.Contains(path));
     }
 
@@ -233,13 +247,20 @@ public sealed class OfflineRuntime(string userRoot, PortableStorage? storage = n
             await RunUnifiedProfilesAsync(package, lanProfile ? ["lan"] : ["recover"], token);
     }
 
-    private async Task<string> RunUnifiedProfilesAsync(string package, string[] arguments, CancellationToken token)
+    public async Task<string> TransferAsync(string package,string[] arguments,CancellationToken token)
+    {
+        using var operation=Lock();
+        await GuardProfilesAsync(package,token);
+        return await RunUnifiedProfilesAsync(package,arguments,token,true);
+    }
+
+    private async Task<string> RunUnifiedProfilesAsync(string package, string[] arguments, CancellationToken token,bool transfer=false)
     {
         if (storage is null) throw new InvalidOperationException("Unified profiles require portable storage.");
         PackageIntegrity.Verify(package);
-        var script = ClientStore.SafePath(package, "tools/unified_profiles.py");
+        var script = ClientStore.SafePath(package, transfer?"tools/profile_sync.py":"tools/unified_profiles.py");
         var info = StartInfo(Path.Combine(package, "runtime"), script,
-            ["--root", storage.Root, .. arguments], 0, 0, Matches);
+            transfer?[storage.Root, .. arguments]:["--root", storage.Root, .. arguments], 0, 0, Matches);
         using var process = Process.Start(info) ?? throw new IOException("Unable to start profile maintenance.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
