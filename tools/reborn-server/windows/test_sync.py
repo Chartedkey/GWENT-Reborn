@@ -205,7 +205,23 @@ def test(folder):
     assert sync(race,one,transport=concurrent_edit) == "local-changed"
     assert load(race)["experience"] == 5020 and sync(race,one) == "conflict"
     assert read()["data"]["experience"] == 5010
-    assert sync(a,one) == "downloaded"
+    # Force an interruption between the user row update and revision write.
+    with connect(database(a,"offline")) as db, db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("INSERT INTO users(id,username,created_date,data) VALUES(?,?,?,?)",
+                   (other, "Second", "synthetic", '{"untouched":true}'))
+        db.execute("""CREATE TRIGGER abort_revision BEFORE UPDATE ON reborn_sync_v1
+            BEGIN SELECT RAISE(ABORT, 'test interruption'); END""")
+        db.commit()
+        rejects(sqlite3.IntegrityError,sync,a,one)
+        assert load(a)["experience"] == 4900
+        assert db.execute("SELECT revision FROM reborn_sync_v1 WHERE uid=?", (uid,)).fetchone() == (4,)
+        db.execute("DROP TRIGGER abort_revision")
+        db.commit()
+        assert sync(a,one) == "downloaded"
+        assert load(a)["experience"] == 5010 and load(a,other) == {"untouched":True}
+    assert sync(a,dict(one,pin="0"*64)) == "wrong-server"
+    print("PASS active WAL, interrupted local transaction, retry and isolation within one database")
     print("PASS older server state and racing local write do not replace local progress")
     new, device = enroll(uid,first)
     rejects(Rejected,request,one,"profile",{"op":"read"})
