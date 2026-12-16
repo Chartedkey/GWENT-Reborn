@@ -580,6 +580,7 @@ def main():
     diagnostics.add_argument("--version")
     profile_tools = commands.add_parser("profiles")
     profile_tools.add_argument("--select", type=int)
+    commands.add_parser("profile-sync").add_argument("operation", nargs=argparse.REMAINDER)
     commands.add_parser("profile-unify").add_argument("operation", nargs=argparse.REMAINDER)
     new_profile = commands.add_parser("profile-create")
     new_profile.add_argument("--first", action="store_true")
@@ -599,6 +600,7 @@ def main():
     play.add_argument("--window-client-width", type=launch_options.manual_width, default=0,
                       help=argparse.SUPPRESS)
     play.add_argument("--renderer", choices=("dxvk", "dxmt"), default="dxvk")
+    play.add_argument("--profile-sync", action="store_true")
     play.add_argument("--voice-pilot", choices=voice_pilot.MODES, default="disabled")
     commands.add_parser("voice-import").add_argument("archive", type=Path)
     play.add_argument("--ru", action="store_true", help="use original Russian card texts for this session")
@@ -628,6 +630,14 @@ def main():
                     print("Частный пакет Voice C.1 проверен и сохранён.")
             else:
                 storage.diagnostic(args.output, args.version)
+            return
+        if args.action == "profile-sync":
+            import profile_sync
+            from app.migration import authority
+            if not storage or len(args.operation) not in (2,3):
+                raise ValueError("Portable profile required")
+            with storage.exclusive(), authority(storage):
+                print(json.dumps(profile_sync.command(storage.root,*args.operation)))
             return
         if args.action == "profile-unify":
             if not storage:
@@ -692,6 +702,11 @@ def main():
                         raise ValueError("Сначала выберите локальный профиль в лаунчере.")
                     if lan and os.environ.get("REBORN_LAN_PROFILE_ID") != str(catalog["active_id"]):
                         raise ValueError("REBORN_PROFILE_MODE Активный профиль изменился. Подключитесь к LAN заново.")
+                    if args.profile_sync and lan:
+                        import profile_sync
+                        result = profile_sync.command(storage.root,catalog["active_id"])
+                        if result["code"] in ("conflict","local-changed","diverged","wrong-server","identity-conflict"):
+                            raise ValueError("REBORN_SYNC_CONFLICT")
                 session(root, True, 1, "check", renderer=renderer, storage=storage, lan=lan)
                 if args.action == "play":
                     before = reports(root, storage)
@@ -702,6 +717,9 @@ def main():
                                 args.speed, args.pace, args.display, args.width, args.height, args.work_areas,
                                 args.desktop_width, args.window_client_width, storage=storage, lan=lan,
                                 voice_mode="disabled" if lan else args.voice_pilot)
+                    if args.profile_sync and lan:
+                        result = profile_sync.command(storage.root,catalog["active_id"])
+                        print("PROFILE_SYNC",result["code"],flush=True)
                     added = len(reports(root, storage) - before)
                     print(f"New match reports: {added}. Local history is grouped by profile ID.")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, zipfile.BadZipFile) as exc:

@@ -40,6 +40,7 @@ if [[ -f "$session_assets/RebornLan.dll" ]]; then
     printf '%s  RebornLan.dll\n' "$(cat RebornLan.sha256)" | shasum -a 256 -c
   )
   cp "$session_assets/RebornLan.dll" "$resources/mac/session-assets/"
+  cp "$session_assets/"{profile_sync,profile_contract}.py "$resources/mac/"
   /usr/bin/ditto "$session_assets/lan" "$resources/mac/lan"
 fi
 python3 -B - "$resources/mac/session-assets" <<'PYTHON'

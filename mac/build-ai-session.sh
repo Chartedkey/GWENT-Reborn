@@ -2,13 +2,14 @@
 # Reuse the published Windows patcher at its exact revision. Preserve the
 # full card-definition guard, because macOS provides a localized manifest.
 set -euo pipefail
-windows_sha=5e4ab2d3bea0fa4afecfa821cd93e0827a51f288
+windows_sha=1bfc9054c76d6ed3fc779560522b4fac985af277
 output="$1"
 work="${REBORN_ADAPTER_WORK:-$(mktemp -d)}"
 if [[ -z "${REBORN_ADAPTER_WORK:-}" ]]; then trap 'rm -rf "$work"' EXIT; else mkdir "$work"; fi
 mkdir -p "$output"
 git fetch --depth=1 "https://github.com/Chartedkey/GWENT-Reborn.git" "$windows_sha"
-git archive "$windows_sha" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs tools/lan-core tools/lan-b0 tools/test_diagnostic_export.py tools/diagnostic_export.py | tar -xf - -C "$work"
+git archive "$windows_sha" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs tools/profile_contract.py tools/profile_sync.py tools/lan-core tools/lan-b0 tools/test_diagnostic_export.py tools/diagnostic_export.py | tar -xf - -C "$work"
+cp "$work/tools/"{profile_sync,profile_contract}.py "$output/"
 mkdir -p "$work/dist"
 if [[ -n "${2:-}" ]]; then
   # test.23 already contains the shared UI. Never patch it twice.

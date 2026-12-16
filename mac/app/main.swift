@@ -268,6 +268,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var ready = false
     private var busy = true
     private var lockFD: Int32 = -1
+    private lazy var syncButton = button("Синхронизация…", #selector(syncProfile))
     private lazy var lanModeButton = button("Режим игры…", #selector(chooseLanMode))
     private lazy var copyLanAddressButton = button("Копировать IP", #selector(copyLanAddress))
     private lazy var copyLanCodeButton = button("Копировать приглашение", #selector(copyLanCode))
@@ -419,7 +420,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let maintenance = NSStackView(views: [update, rollback, importLegacy])
         let actions = NSStackView(views: [choose, play, profiles, lanModeButton])
         let secondary = NSStackView(views: [openRoot, dependencies, export])
-        let network = NSStackView(views: [copyLanAddressButton, copyLanCodeButton, copyLanTrustButton])
+        let network = NSStackView(views: [syncButton, copyLanAddressButton, copyLanCodeButton, copyLanTrustButton])
         let body = NSStackView(views: [heading, subtitle, options, timing, status, progress, actions, lanStatus, network,
                                        secondary, maintenance, receiveTests])
         body.orientation = .vertical
@@ -462,6 +463,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func refresh() {
         choose.isEnabled = !busy && !ready
         play.isEnabled = !busy && ready && (!lanDesired || lanConnection != nil)
+        syncButton.isEnabled = !busy && ready && lanConnection != nil && settings?.string(forKey: "linkedPlayer") == lanPlayer
         lanModeButton.isEnabled = !busy && ready
         copyLanAddressButton.isHidden = lanProcess == nil || lanGuest || lanAddress.isEmpty
         copyLanAddressButton.title = lanAddress + " · Копировать IP"
@@ -629,8 +631,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     "--pace", GameOptions.paces[pace.indexOfSelectedItem],
                     "--display", "game", "--voice-pilot",
                     GameOptions.voices[GameOptions.index("voicePilot", in: GameOptions.voices, defaults: settings)]]
-        invoke("prototype.py", args + (russian ? ["--ru"] : []), showProgress: true, environment: lan) { code, output in
-            if output.contains("REBORN_CASUAL_LOADER_MISSING") {
+        let sync = !lan.isEmpty && lanPlayer != nil && settings.string(forKey: "linkedPlayer") == lanPlayer
+        invoke("prototype.py", args + (russian ? ["--ru"] : []) + (sync ? ["--profile-sync"] : []), showProgress: true, environment: lan) { code, output in
+            if output.contains("REBORN_SYNC_CONFLICT") {
+                self.finish("Проверьте версии в разделе «Синхронизация». Можно играть автономно.")
+            } else if code == 0, sync, let line = output.split(separator: "\n").last(where: { $0.hasPrefix("PROFILE_SYNC ") }) {
+                self.finish(self.syncNotice(String(line.dropFirst("PROFILE_SYNC ".count))))
+            } else if output.contains("REBORN_CASUAL_LOADER_MISSING") {
                 self.finish("MelonLoader не подтвердил загрузку модов. Соберите журналы для проверки Casual.")
             } else if output.contains("REBORN_CASUAL_HOOKS_FAILED") {
                 self.finish("Не удалось подключить окно Casual. Соберите журналы.")
@@ -867,6 +874,70 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return result.sorted()
     }
 
+    private struct SyncPreview: Decodable {
+        let code: String
+        let stamp, name, here, there: String?
+    }
+
+    private func syncNotice(_ code: String) -> String {
+        switch code {
+        case "current", "acknowledged", "published", "downloaded": return "Профиль синхронизирован."
+        case "restored": return "Профиль восстановлен."
+        case "consent-required": return "Профиль хранится локально. Для переноса нажмите «Синхронизация»."
+        case "disabled": return "Разрешите синхронизацию в разделе «Компьютеры» сервера 0.2.7."
+        case "unconfirmed", "offline": return "Нет подтверждения сервера. Прогресс сохранён локально. Повторите позже."
+        case "conflict", "local-changed": return "Версии различаются. Откройте «Синхронизация» перед следующей игрой."
+        case "wrong-server", "diverged": return "Сервер или версия изменились. Замена заблокирована."
+        case "identity-conflict", "occupied": return "Проверьте ID выбранного профиля. Замена заблокирована."
+        default: return "Проверьте подключение, профиль и завершите открытие бочек."
+        }
+    }
+
+    @objc private func syncProfile() {
+        guard ready && !busy else { return }
+        guard let uid = lanPlayer, lanConnection != nil, settings.string(forKey: "linkedPlayer") == uid else {
+            status.stringValue = "Сначала подключитесь к Reborn Server."
+            return
+        }
+        start("Сравнение профилей…")
+        let command = ["--root", root.path, "profile-sync", uid]
+        invoke("prototype.py", command + ["preview"], showProgress: false) { code, output in
+            guard code == 0, let view = try? JSONDecoder().decode(SyncPreview.self, from: Data(output.utf8)) else {
+                self.finish(self.syncNotice("invalid"))
+                return
+            }
+            guard let stamp = view.stamp else {
+                self.finish(self.syncNotice(view.code))
+                return
+            }
+            let dialog = NSAlert()
+            dialog.messageText = (view.name ?? "") + " · ID " + uid
+            let here = (view.here ?? "").isEmpty ? "—" : (view.here ?? "")
+            let there = (view.there ?? "").isEmpty ? "—" : (view.there ?? "")
+            dialog.informativeText = "Карты / Колоды / Уровень / Опыт / Руда / Обрывки / Пыль / Бочки\n\nНа компьютере   \(here)\nНа сервере   \(there)\n\nВыберите версию для автоматической синхронизации при запуске и после игры через Reborn Server. Балансы не суммируются."
+            dialog.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+            if view.code == "restore" {
+                dialog.addButton(withTitle: "Восстановить")
+            } else if view.code == "server" {
+                dialog.addButton(withTitle: "Взять с сервера")
+            } else {
+                dialog.addButton(withTitle: "Сохранить локальную на сервере")
+                if view.code == "choose" { dialog.addButton(withTitle: "Взять с сервера") }
+            }
+            dialog.beginSheetModal(for: self.window) { answer in
+                guard answer == .alertSecondButtonReturn || answer == .alertThirdButtonReturn else {
+                    self.finish("Перенос отменён.")
+                    return
+                }
+                let action = view.code == "choose" ? (answer == .alertSecondButtonReturn ? "local" : "server") : view.code
+                self.invoke("prototype.py", command + [action, stamp], showProgress: false) { result, response in
+                    let reply = try? JSONDecoder().decode(SyncPreview.self, from: Data(response.utf8))
+                    self.finish(self.syncNotice(result == 0 ? (reply?.code ?? "invalid") : "invalid"))
+                }
+            }
+        }
+    }
+
     @objc private func chooseLanMode() {
         guard ready && !busy else { return }
         let dialog = NSAlert()
@@ -907,15 +978,20 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard allowed else { return }
             self.readProfiles(lan: true) { catalog in
                 self.finish("Окружение готово.")
-                guard let player = catalog.profiles.first(where: { $0.id == catalog.activeId }) else {
+                let player = catalog.profiles.first(where: { $0.id == catalog.activeId })
+                let dialog = NSAlert()
+                if let player = player {
+                dialog.messageText = "Reborn Server · " + player.username
+                dialog.informativeText = "Сервер получит никнейм, ID \(player.id), статус, фракции и итоги Friend Match. Вставьте карточку из раздела «Компьютеры» своего сервера. Для повторного входа оставьте поле пустым."
+                } else if catalog.profiles.isEmpty {
+                    dialog.messageText = "Восстановление профиля"
+                    dialog.informativeText = "Вставьте карточку RS2 из раздела «Компьютеры → Заменить». После подтверждения прежний компьютер потеряет доступ. Затем нажмите «Синхронизация»."
+                } else {
                     self.lanStatus.stringValue = "Сначала выберите локальный профиль."
                     return
                 }
-                let dialog = NSAlert()
-                dialog.messageText = "Reborn Server · " + player.username
-                dialog.informativeText = "Сервер получит никнейм, ID \(player.id), статус, фракции и итоги Friend Match. Вставьте карточку из раздела «Компьютеры» своего сервера. Для повторного входа оставьте поле пустым."
                 let field = InputField(frame: .zero)
-                field.placeholderString = "RS1 …"
+                field.placeholderString = player == nil ? "RS2 …" : "RS1 …"
                 field.widthAnchor.constraint(equalToConstant: 270).isActive = true
                 let fields = NSStackView(views: [field, PasteButton("Вставить", field: field)])
                 fields.frame = NSRect(x: 0, y: 0, width: 390, height: 32)
@@ -926,6 +1002,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 dialog.beginSheetModal(for: self.window) { response in
                     guard response == .alertFirstButtonReturn else { return }
                     let card = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard let player = player else {
+                        let parts = card.components(separatedBy: " ")
+                        guard card.range(of: #"\ARS2 [1-9][0-9]{0,18} [0-9.]{7,15} [a-f0-9]{64} [a-f0-9]{64}\z"#, options: .regularExpression) != nil,
+                              parts.count == 5, Int64(parts[1]) != nil else {
+                            self.lanStatus.stringValue = "Для восстановления нужна карточка RS2."
+                            return
+                        }
+                        self.startLan(host: false, address: "", code: "RS1 " + parts.dropFirst(2).joined(separator: " "),
+                                      replaceTrust: false, player: parts[1], linkedName: "Restore")
+                        return
+                    }
                     guard card.isEmpty || card.range(of: #"\ARS1 [0-9.]{7,15} [a-f0-9]{64} [a-f0-9]{64}\z"#,
                                                      options: .regularExpression) != nil else {
                         self.lanStatus.stringValue = "Проверьте карточку Reborn Server."
