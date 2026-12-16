@@ -227,6 +227,7 @@ internal static class Program
                     return await Request("profile-create", new { installation_id = installation,
                         local_id = long.Parse(local), nickname });
                 case ["profile-show", var id]: return await Request("profile-show", new { id });
+                case ["profile-view", var uid]: return await Request("profile-view", new { id=uid });
                 case ["history", var player]: return await Request("history", new { id = player });
                 case ["receipt", var file]:
                     if (new FileInfo(file).Length > 16384) throw new IOException("Receipt exceeds 16 KiB");

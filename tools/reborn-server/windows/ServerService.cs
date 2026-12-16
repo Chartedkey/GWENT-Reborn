@@ -230,7 +230,7 @@ internal sealed class ServerService : ServiceBase
             var root = doc.RootElement;
             return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("action", out var action)
                 && root.TryGetProperty("args", out _) && action.ValueKind == JsonValueKind.String && action.GetString() is
-                    "devices" or "backup-list" or "overview" or "profile-list" or "probe" or "backup" or "restore" or "profile-create" or "profile-show" or "history" or "receipt";
+                    "devices" or "backup-list" or "overview" or "profile-list" or "probe" or "backup" or "restore" or "profile-create" or "profile-show" or "profile-view" or "history" or "receipt";
         }
         catch (JsonException) { return false; }
     }

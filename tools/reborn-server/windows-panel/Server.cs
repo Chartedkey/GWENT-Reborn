@@ -142,3 +142,19 @@ internal static class Server
         {return "Показатели процессов недоступны";}
     }
 }
+
+internal record SnapshotView(long revision,DateTimeOffset? updated,long level,long experience,int copies,
+    string[]? collection,string[]? decks,long kegs,long Gold,long Scraps,long Powder)
+{
+    public string Describe(string section,string identity,bool enabled)
+    {
+        string hint=enabled?"Синхронизация разрешена":"Синхронизация выключена";
+        if(revision==0)return $"{hint}\nПрофиль ещё не передан. Разрешите обмен в разделе «Компьютеры» и выберите «Синхронизация» в лаунчере.\n\n{identity}";
+        var stamp=$"{hint}   ·   Версия {revision}\nСохранено на сервере   {updated?.LocalDateTime:g}\n\n";
+        return stamp+(section switch {
+            "cards"=>"ID карты     Обычные     ★ Премиальные\n\n"+string.Join("\n",collection!),
+            "decks"=>"◆ Активная колода    ·    ★ Премиальная карта\n\n"+string.Join("\n\n",decks!),
+            _=>$"Уровень   {level}     ·     Всего опыта   {experience:N0}\nКарт   {copies:N0}    ·    Уникальных   {collection!.Length}    ·    Колод   {decks!.Length}\n\nРуда   {Gold:N0}     ·     Обрывки   {Scraps:N0}\nПыль   {Powder:N0}     ·     Бочки   {kegs:N0}\n\n{identity}"
+        });
+    }
+}

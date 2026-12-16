@@ -3,8 +3,9 @@ using System.Windows.Controls;
 
 namespace Reborn.Panel;
 
-internal record DeviceRow(string id,string name,string player,string nickname,bool online,string installation,string activity)
+internal record DeviceRow(string id,string name,string player,string nickname,bool online,string installation,string activity,bool profiles=false)
 {
+    public string SyncText=>profiles?"Отключить синхронизацию":"Разрешить синхронизацию";
     public string Caption=>$"{nickname} · {name} · ID {player}";
     public string Fingerprint=>id[..16].ToUpperInvariant();
     public string Presence=>!online?"Не в сети":activity switch {
@@ -12,7 +13,7 @@ internal record DeviceRow(string id,string name,string player,string nickname,bo
     };
 }
 internal record NetworkView(string address,bool enabled,bool active,bool awaitingAddress,bool damaged,int port,string[] addresses,
-                            DeviceRow[] devices,string? card,DeviceRow? pending,long seconds);
+                            DeviceRow[] devices,string? card,DeviceRow? pending,long seconds,string? replacing=null);
 
 public partial class MainWindow
 {
@@ -41,7 +42,7 @@ public partial class MainWindow
             PairText.Text=view.pending is {} p?
                 $"Запрос от «{p.Caption}»   ·   {p.Fingerprint}   ·   {view.seconds} с. Сверьте отпечаток с компьютером игрока.":
                 view.card!=null?$"Карточка действует ещё {view.seconds} с. Передайте её только владельцу подключаемого компьютера.":
-                view.devices.Length==2?"Чтобы подключить другой компьютер, сначала отзовите доступ у одного из устройств.":
+                view.devices.Length==2?"Для смены компьютера используйте «Заменить» у синхронизированного профиля.":
                 "Для каждого компьютера создайте отдельную одноразовую карточку. Подтвердите запрос после сверки отпечатка.";
         }
         catch(Exception e){network=null;NetworkState.Text=e.Message;}
@@ -98,9 +99,30 @@ public partial class MainWindow
         }
         else if(sender==ApproveDevice&&network.pending is {} p)
         {
-            if(Confirm($"Привязать профиль и разрешить подключение «{p.Caption}»? Сверьте отпечаток {p.Fingerprint}."))await Command("devices","approve",p.id);
+            bool replacing=network.replacing!=null;
+            string question=replacing?"Разрешить восстановление профиля и отозвать доступ у предыдущего компьютера":"Привязать профиль и разрешить подключение";
+            if(Confirm($"{question} «{p.Caption}»? Сверьте отпечаток {p.Fingerprint}."))await Command("devices",replacing?"approve-replacement":"approve",p.id);
         }
         else if(sender==CancelCard)await Command("devices","cancel");
+        else if(sender is Button {Tag:"sync",DataContext:DeviceRow linked})
+        {
+            if(Confirm(linked.profiles?$"Отключить обмен для «{linked.Caption}»? Сохранённая копия останется на сервере.":
+                $"Разрешить «{linked.Caption}» обмен коллекцией, колодами, ресурсами и опытом? Игрок должен отдельно подтвердить перенос в лаунчере."))
+                await Command("devices",linked.profiles?"sync-off":"sync-on",linked.id);
+        }
+        else if(sender is Button {Tag:"replace",DataContext:DeviceRow old})
+        {
+            var player=players.FirstOrDefault(x=>DeviceFor(x)?.id==old.id);
+            try
+            {
+                player??=(await Server.Query<Player[]>("profile-list")).FirstOrDefault(x=>DeviceFor(x)?.id==old.id);
+                if(player==null||(await Server.Query<SnapshotView>("profile-view",player.id)).revision==0)
+                {MessageBox.Show(this,"Сначала сохраните профиль с прежнего компьютера.");return;}
+                if(Confirm($"Создать карточку восстановления для «{old.Caption}»? Убедитесь, что прогресс сохранён. После подтверждения старое устройство потеряет доступ."))
+                    await Command("devices","replace",old.id);
+            }
+            catch(Exception ex){MessageBox.Show(this,ex.Message);}
+        }
         else if(sender is Button {DataContext:DeviceRow d}&&Confirm($"Отозвать доступ у «{d.Caption}»? Повторный вход потребует новой карточки. Текущий прямой матч не прервётся."))
             await Command("devices","revoke",d.id);
     }

@@ -169,7 +169,7 @@
           <TextBlock x:Name="RecordLine" TextWrapping="Wrap" Margin="0,6,0,0"/>
          </StackPanel>
         </Border>
-        <WrapPanel Margin="0,14"><Button Content="Профиль" Tag="id" Click="Details"/><Button Content="История" Tag="history" Click="Details"/><Button Content="Прогрессия" IsEnabled="False" ToolTip="Пока недоступно"/></WrapPanel>
+        <WrapPanel Margin="0,14"><Button Content="Обзор" Tag="id" Click="Details"/><Button Content="Коллекция" Tag="cards" Click="Details"/><Button Content="Колоды" Tag="decks" Click="Details"/><Button Content="Статистика" Tag="stats" Click="Details"/><Button Content="История" Tag="history" Click="Details"/></WrapPanel>
         <TextBox x:Name="Info" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" FontSize="17" MinHeight="214" Padding="0,10" VerticalScrollBarVisibility="Auto" MaxHeight="460"/>
         <ListBox x:Name="Results" Visibility="Collapsed" Background="Transparent" Foreground="#F6E8CA" BorderThickness="0"
                  MaxHeight="390" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -243,7 +243,7 @@
      <TextBlock Style="{StaticResource Caption}" Margin="2,12" Text="Сначала новые события. Показано до 60 последних строк каждого журнала, host.log и core.log. Полные журналы и их предыдущие версии доступны в папке."/>
     </StackPanel>
     <StackPanel x:Name="Computers" Visibility="Collapsed" Margin="0,18,0,0">
-     <TextBlock Style="{StaticResource Caption}" Margin="2,0,0,14" Text="Выберите «Режим игры → Reborn Server» в лаунчере. Сервер получит никнейм, ID, статус и результаты Friend Match. Колоды остаются у игрока."/>
+     <TextBlock Style="{StaticResource Caption}" Margin="2,0,0,14" Text="Выберите «Режим игры → Reborn Server» в лаунчере. Сервер получит никнейм, ID, статус и результаты Friend Match. Для переноса коллекции разрешите синхронизацию ниже и подтвердите её в лаунчере."/>
      <StackPanel x:Name="NetworkActions" IsEnabled="False">
       <Border Style="{StaticResource Card}">
        <StackPanel>
@@ -260,11 +260,13 @@
        <TextBlock x:Name="DeviceCount" Style="{StaticResource Heading}" Text="Доверенные компьютеры"/>
        <TextBlock x:Name="NoneLinked" Style="{StaticResource Caption}" Text="Пока нет подключённых устройств."/>
        <ItemsControl x:Name="ComputersList"><ItemsControl.ItemTemplate><DataTemplate>
-        <DockPanel Margin="0,6">
-         <Button Content="Отозвать доступ" DockPanel.Dock="Right" Click="DeviceClick"/>
+        <StackPanel Margin="0,10"><DockPanel>
          <TextBlock Text="{Binding Presence}" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Gold}" Margin="12,0"/>
          <StackPanel><TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Fingerprint}" Style="{StaticResource Caption}"/></StackPanel>
         </DockPanel>
+         <WrapPanel Margin="0,5"><Button Content="{Binding SyncText}" Tag="sync" Click="DeviceClick"/>
+         <Button Content="Заменить" Tag="replace" IsEnabled="{Binding profiles}" Click="DeviceClick"/>
+         <Button Content="Отозвать доступ" Click="DeviceClick"/></WrapPanel></StackPanel>
        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
       </StackPanel></Border>
       <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>

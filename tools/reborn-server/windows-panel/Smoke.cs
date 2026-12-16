@@ -53,6 +53,12 @@ public partial class MainWindow
             Check(Players.Items.Count==2,"list");
             await RenderDetails();
             Check(RecordLine.Text.Contains("Матчей 1"),"exclude archived rows from Friend Match statistics");
+            Check(Info.Text.Contains("ещё не передан"),"unpublished profile state");
+            section="stats";
+            await RenderDetails();
+            Check(Info.Text.Contains("Матчей 1"),"stats tab");
+            section="id";
+            await RenderDetails();
             Capture("profiles");
             showingHistory=true;
             await RenderDetails();

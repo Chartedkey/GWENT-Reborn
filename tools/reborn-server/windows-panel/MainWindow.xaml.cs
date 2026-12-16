@@ -225,9 +225,11 @@ public partial class MainWindow : Window
     }
     async void Details(object sender,RoutedEventArgs e)
     {
-        showingHistory=((Button)sender).Tag.ToString()=="history";
+        section=((Button)sender).Tag.ToString()??"id";
+        showingHistory=section=="history";
         await RenderDetails();
     }
+    string section="id";
     string? shown;
     async Task RenderDetails(bool fetch=true)
     {
@@ -248,7 +250,8 @@ public partial class MainWindow : Window
         if(player==null)return;
         var device=DeviceFor(player);
         PresenceLabel.Text=device==null?player.Presence:device.Presence+"  ·  "+device.name;
-        if(!rows)Info.Text=$"Постоянный ID\n{player.id}\n\nУстановка\n{player.installation_id}\n\nЛокальный ID\n{player.local_id}";
+        var identity=$"Постоянный ID\n{player.id}\n\nУстановка\n{player.installation_id}\n\nЛокальный ID\n{player.local_id}";
+        if(!rows&&Info.Text.Length==0)Info.Text=identity;
         if(!fetch)return;
         try
         {
@@ -257,7 +260,20 @@ public partial class MainWindow : Window
             var valid=history.Where(m=>m.Confirmed).ToArray();
             int wins=valid.Count(m=>m.Won), draws=valid.Count(m=>m.winner=="draw");
             RecordLine.Text=$"Матчей {valid.Length}   ·   Побед {wins}   ·   Поражений {valid.Length-wins-draws}   ·   Ничьих {draws}";
-            if(!rows)return;
+            if(!rows)
+            {
+                string detail;
+                if(section=="stats")
+                    detail=RecordLine.Text+$"\n\nОжидают подтверждения   {history.Count(m=>m.status=="pending")}\nРасхождения   {history.Count(m=>m.status=="conflicted")}\nПрерваны   {history.Count(m=>m.status=="aborted")}\n\nУчитываются только подтверждённые Friend Match.";
+                else
+                {
+                    var view=await Server.Query<SnapshotView>("profile-view",player.id);
+                    if(id!=request)return;
+                    detail=view.Describe(section,identity,device?.profiles==true);
+                }
+                if(Info.Text!=detail){Info.Text=detail;Info.ScrollToHome();}
+                return;
+            }
             Results.ItemsSource=history;
             if(history.Length==0)
             {
@@ -271,7 +287,7 @@ public partial class MainWindow : Window
             if(id!=request)return;
             RecordLine.Text="История недоступна";
             Results.ItemsSource=null;
-            if(rows){Results.Visibility=Visibility.Collapsed;Info.Visibility=Visibility.Visible;Info.Text=ex.Message;}
+            Results.Visibility=Visibility.Collapsed;Info.Visibility=Visibility.Visible;Info.Text=ex.Message;
         }
     }
     void Folder(object sender,RoutedEventArgs e)

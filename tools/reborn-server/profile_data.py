@@ -46,3 +46,34 @@ def exchange(db, installation, player, body):
             digest=excluded.digest, payload=excluded.payload, updated=excluded.updated""",
                    (uid, *head, raw, datetime.now(timezone.utc).isoformat()))
         return dict(result, head=head, status="published")
+
+
+def profile_view(db, uid):
+    """Administrative read model. No raw snapshot or credential leaves the core."""
+    row = db.execute("""SELECT p.local_id,s.revision,s.digest,s.payload,s.updated
+        FROM profile p LEFT JOIN profile_state_v1 s ON p.id=s.profile_id WHERE p.id=?""",
+                     (uuid_text(uid),)).fetchone()
+    require(row is not None)
+    player, revision, digest, payload, updated = row
+    if not revision:
+        return {"revision": 0}
+    data = parse(payload)
+    require(encode(data, player) == (payload, digest))
+    counts, cards = {}, {}
+    for card in data["cards"]:
+        definition = card["card_definition"]
+        if definition["is_deleted"]:
+            continue
+        template = definition["card_template_id"]
+        counts.setdefault(template, [0, 0])[int(definition["premium"])] += 1
+        cards[card["id"]] = str(template) + (" ★" if definition["premium"] else "")
+    decks = []
+    for deck in data["decks"]:
+        refs = [cards[c["id"]] for c in deck["user_cards"]]
+        decks.append(("◆ " if deck["is_current"] else "") + deck["name"] + "  ·  " + deck["faction"]
+                     + "\n" + "  ·  ".join(refs))
+    return dict(revision=revision, updated=updated, level=data.get("level",1),
+                experience=data.get("experience",0), copies=len(cards),
+                collection=[f"{key}     × {a}     ★ {b}" for key,(a,b) in sorted(counts.items())],
+                decks=decks, kegs=data["inventory"].get("1",0),
+                **{item["currency"]["name"]: item["amount"] for item in data["currencies"]})

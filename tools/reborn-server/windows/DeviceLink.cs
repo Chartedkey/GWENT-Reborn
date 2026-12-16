@@ -283,6 +283,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                     default:throw new InvalidOperationException();
                 }
                 string? card=ticket==null?null:$"RS1 {state.address} {identity!.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()} {ticket}";
+                if(card!=null&&replacement!=null)card="RS2 "+replacement.player+card[3..];
                 return JsonSerializer.Serialize(new {ok=true,result=new {
                     state.address,state.enabled,active=app!=null,awaitingAddress,damaged,port=Port,
                     addresses=Interfaces().Select(i=>i.Address.ToString()).Distinct().ToArray(),

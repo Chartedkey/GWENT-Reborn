@@ -67,7 +67,10 @@ def admin(op, value=""):
 
 
 def enroll(player, replace=""):
-    _, address, pin, ticket = admin("replace" if replace else "invite", replace)["card"].split()
+    card = admin("replace" if replace else "invite", replace)["card"].split()
+    if replace:
+        assert card[:2] == ["RS2",str(player)]
+    address, pin, ticket = card[-3:]
     config = dict(player=str(player), address=address, pin=pin, token=secrets.token_hex(32))
     device = sha256(bytes.fromhex(config["token"])).hexdigest()
     request(config, "enroll", dict(name="Synthetic", nickname="Тест", installation=str(uuid4()), ticket=ticket))
@@ -153,6 +156,9 @@ def test(folder):
     assert read() == original
     print("PASS replay, digest and owner checks, dangling cards and unfinished kegs rejected")
     if not proof:
+        view=json.loads(cli("profile-view",original["profile"]))["result"]
+        assert view["copies"]==2200 and len(view["decks"])==6 and view["Gold"]==99999
+        assert len(view["collection"])==2200 and view["level"]==7 and view["experience"]==4321
         cli("restart")
         assert read() == original
         bundle=json.loads(cli("backup"))["result"]["name"]

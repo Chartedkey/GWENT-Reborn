@@ -1,7 +1,7 @@
-name: Experimental profile transfer
+name: Server 0.2.7 profile transfer
 on:
   push:
-    branches: [exp/w27-profile-sync]
+    branches: [exp/w28-profile-server]
 permissions:
   contents: read
 jobs:
