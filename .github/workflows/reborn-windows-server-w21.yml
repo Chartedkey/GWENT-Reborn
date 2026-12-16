@@ -1,157 +1,168 @@
-name: Reborn Server W2.4 profile links
+name: Publish Reborn Server 0.2.4 and verify in-app update
 on:
   push:
-    branches: [exp/w24-linked-server]
-  workflow_dispatch:
+    branches: [publish/server-win-024]
+    paths: [.github/workflows/reborn-windows-server-w21.yml]
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: server-win-v0.2.4
+  cancel-in-progress: false
+env:
+  GH_REPO: Chartedkey/GWENT-Reborn
+  TAG: server-win-v0.2.4
+  BUILD: c459315481b7cf58e976f0146b31aeed0b070952
+  HASH: cfba9fbc139499ff17cd847e9f9404afeb81f3ca7d6a9b6a7ab7da319a4810a7
 jobs:
-  control-center:
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - name: Build setup and independent WPF panel
-        run: ./tools/reborn-server/windows-setup/build.ps1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate/*
-          if-no-files-found: error
-          compression-level: 0
-  installation:
-    runs-on: windows-2025
-    needs: control-center
+  publish:
+    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/publish/server-win-024'
+    runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARCHIVE: 7288ec2088cf677ad0fe2dda8cd432d53e96f26b8a66bb2ec3c88732144c64e5
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate
-      - name: Install, exercise WPF and verify data after replacement
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_setup.py
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: Control-Center-UI
-          path: ${{ runner.temp }}/panel-proof/*.png
-          if-no-files-found: warn
-  windows-service:
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - name: Build and extract standalone x64 kit
-        run: ./tools/reborn-server/windows/build.ps1
-      - name: Test storage on embedded Python
-        run: |
-          & "$env:RUNNER_TEMP/Сервер W1/python/python.exe" -X utf8 -B tools/reborn-server/windows/test_core.py -v
-          if ($LASTEXITCODE) { throw 'Core tests failed' }
-      - name: Install and exercise real service with synthetic data
-        run: |
-          python -X utf8 -B tools/reborn-server/windows/test_service.py "$env:RUNNER_TEMP/Сервер W1"
-          if ($LASTEXITCODE) { throw 'SCM tests failed' }
-          if (git status --porcelain --untracked-files=no) { throw 'Tracked files modified' }
-  upgrade:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          path: original
-          ref: 3cd0b62329283464d6e0a1537850eca4237948b6
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate
-      - name: Build the unmodified W1 baseline
-        working-directory: original
-        run: ./tools/reborn-server/windows/build.ps1
-      - name: Force rollback, then update W1 in place
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_upgrade.py
-  installed-023:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate
-      - name: Verify the published 0.2.3 installer
-        run: |
-          New-Item -Type Directory original/candidate -Force
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.3/RebornServerSetup.exe" -o original/candidate/RebornServerSetup.exe
-          if ($LASTEXITCODE -or (Get-FileHash original/candidate/RebornServerSetup.exe).Hash -ne '7b75d6a7b0bd14aff9f2c0d4e9b7f6ea37a4bf4be985df9a422407d83b2ab6ae') { throw "Wrong baseline" }
-      - name: Update existing installation on its own drive
-        run: python -X utf8 -B tools/reborn-server/windows-setup/test_023.py
-  devices:
-    runs-on: windows-2025
-    needs: control-center
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        with:
-          python-version: '3.13'
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Reborn-Server-0.2.4-Windows-x64
-          path: candidate
-      - name: Two returning installations and unchanged LAN transport
-        run: |
-          $entry = (Get-Content dependencies/registry.json -Raw | ConvertFrom-Json).components | Where-Object id -eq 'python-win-websockets'
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' $entry.target_url -o $entry.file
-          if ($LASTEXITCODE -or (Get-FileHash $entry.file).Hash -ne $entry.sha256) { throw 'Unexpected wheel' }
-          python -m pip install --disable-pip-version-check --no-index --no-deps $entry.file
-          if ($LASTEXITCODE) { throw 'Websockets install failed' }
-          python -X utf8 -B tools/reborn-server/windows/test_devices.py
-  mac-adapter-proof:
-    runs-on: macos-26
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - name: Isolated loopback proof with the same DeviceLink and two LAN transports
+      - name: Check source, Actions archive and exact installer from Windows CI
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
-          read -r url file hash < <(jq -r '.components[] | select(.id=="websockets-mac") | [.target_url,.file,.sha256] | @tsv' dependencies/registry.json)
-          curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o "$file"
-          echo "$hash  $file" | shasum -a 256 -c -
-          python -m pip install --disable-pip-version-check --no-index --no-deps "$file"
-          dotnet build tools/reborn-server/proof-link/Test.csproj -c Release -o "$RUNNER_TEMP/proof"
-          python -X utf8 -B tools/reborn-server/windows/test_devices.py "$RUNNER_TEMP/proof/Test.dll"
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA" | jq -e --arg build "$BUILD" '
+            [.parents[].sha] == [$build] and [.files[].filename] == [".github/workflows/reborn-windows-server-w21.yml"]'
+          gh api "repos/$GH_REPO/actions/runs/49677024382" | jq -e --arg build "$BUILD" '
+            .head_sha == $build and .head_branch == "exp/w24-linked-server" and
+            .path == ".github/workflows/reborn-windows-server-w21.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/artifacts/16944361439" | jq -e --arg build "$BUILD" --arg digest "$ARCHIVE" '
+            (.expired|not) and .workflow_run.id == 49677024382 and .workflow_run.head_sha == $build and
+            .name == "Reborn-Server-0.2.4-Windows-x64" and .digest == ("sha256:" + $digest)'
+          gh api "repos/$GH_REPO/actions/artifacts/16944361439/zip" > ci.zip
+          echo "$ARCHIVE  ci.zip" | sha256sum -c -
+          test "$(unzip -Z1 ci.zip | sort)" = "$(printf 'RebornServerSetup.exe\nSHA256SUMS')"
+          unzip -q ci.zip
+          echo "$HASH  RebornServerSetup.exe" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+      - name: Stage checked assets, publish stable server-only update and verify immutable release
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" | jq -e --arg ref "refs/tags/$TAG" 'all(.[]; .ref != $ref)'
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -se --arg tag "$TAG" 'all(.[][]; .tag_name != $tag)'
+          gh api "repos/$GH_REPO/releases/tags/v0.3.3-test.30" | jq -e '.immutable'
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          cat > notes.md <<NOTES
+          Для обновления откройте Reborn Server 0.2.3 и нажмите «Проверить обновления» или «Установить 0.2.4». Работавшая служба создаст резервную копию и перезапустится. Каталог установки сохраняется.
+
+          В разделе «Компьютеры» можно разрешить подключения по домашней сети и привязать два профиля. Выберите частный IPv4 домашнего адаптера. Для каждого игрока создайте отдельную карточку. В игровом лаунчере Windows test.31 или macOS test.25 выберите локальный профиль и «Режим игры → Reborn Server». Сверьте отпечаток перед подтверждением. Не публикуйте карточку. Для игры с этого же ПК и с Mac используйте адрес домашней сети, не 127.0.0.1.
+
+          Сервер хранит никнейм и идентификаторы. Колоды и коллекции остаются локальными. Сетевой доступ выключен до явного включения. Если сработает брандмауэр, разрешите входящие подключения только из домашней подсети. Reborn Server использует TCP 18766, первый привязанный игровой компьютер — TCP 17443. Рекомендуем первым привязать Windows. Открывать порты на роутере не нужно. Игровая проверка ожидает пользовательской приёмки.
+
+          Windows x64. Только сервер. Установщик без подписи Authenticode.
+          Сборка [$BUILD](https://github.com/$GH_REPO/actions/runs/49677024382) без пересборки.
+          SHA-256 RebornServerSetup.exe \`$HASH\`
+          NOTES
+          gh release create "$TAG" RebornServerSetup.exe SHA256SUMS --target "$BUILD" --draft --latest=false \
+            --title "Reborn Server 0.2.4 · Windows x64" --notes-file notes.md
+          id=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -er --arg tag "$TAG" '.[] | select(.tag_name==$tag and .draft) | .id')
+          verify() {
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$TAG" --arg build "$BUILD" \
+              --arg hash "$HASH" --arg sums "$(sha256sum SHA256SUMS | cut -d' ' -f1)" \
+              --argjson size "$(stat -c %s RebornServerSetup.exe)" --argjson draft "$1" '
+              .tag_name==$tag and .target_commitish==$build and .draft==$draft and (.prerelease|not) and
+              ($draft or .immutable) and (.assets|length)==2 and
+              any(.assets[]; .name=="RebornServerSetup.exe" and .state=="uploaded" and .size==$size and .digest==("sha256:"+$hash)) and
+              any(.assets[]; .name=="SHA256SUMS" and .state=="uploaded" and .digest==("sha256:"+$sums))'
+          }
+          verify true
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=false --silent
+          verify false
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$BUILD"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$latest"
+          echo "PASS immutable $TAG, unchanged latest $latest, sha256 $HASH"
+  panel:
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Install unmodified previous Actions candidate on disposable drive
+        shell: pwsh
+        run: |
+          New-Item -Type Directory old
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.3/RebornServerSetup.exe" -o old/RebornServerSetup.exe
+          if ($LASTEXITCODE -or (Get-FileHash old/RebornServerSetup.exe).Hash -ne '7b75d6a7b0bd14aff9f2c0d4e9b7f6ea37a4bf4be985df9a422407d83b2ab6ae') { throw 'Old artifact differs' }
+          $env:REBORN_CI_VOLUME = [IO.Path]::GetPathRoot($env:RUNNER_TEMP)
+          $root = Join-Path $env:REBORN_CI_VOLUME 'Reborn Server'
+          if ((Test-Path $root) -or $root.StartsWith($env:SystemDrive)) { throw 'Expected empty test drive' }
+          if ((Start-Process .\old\RebornServerSetup.exe -ArgumentList '--ci' -Wait -PassThru).ExitCode -ne 0) { throw 'Install failed' }
+          if ((Get-Content "$root\App\server-version.txt") -ne '0.2.3.0') { throw 'Wrong baseline' }
+          echo "ROOT=$root" >> $env:GITHUB_ENV
+      - name: Discover public update anonymously and confirm inside the installed WPF panel
+        shell: powershell
+        env:
+          INSTALL: Установить 0.2.4
+          TITLE: Обновление сервера
+        run: |
+          $ErrorActionPreference='Stop'
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          $root=$env:ROOT
+          $cli="$root\App\RebornServer.exe"
+          $player = (& $cli profile-create ([guid]::NewGuid().ToString()) 30 Proof | ConvertFrom-Json).result
+          $backup = (& $cli backup | ConvertFrom-Json).result.name
+          if (!$player.id -or !$backup) { throw 'No test fixtures' }
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Dialog {
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string text);
+            [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr window, out int pid);
+            [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window,int id);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window,uint msg,int w,int l);
+          }
+          '@
+          $p=Start-Process "$root\App\ControlCenter\ControlCenter.exe" -PassThru
+          $until=(Get-Date).AddSeconds(90)
+          $cond=New-Object System.Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'Update')
+          $last=''
+          do {
+            Start-Sleep -Milliseconds 500
+            $p.Refresh()
+            if ($p.HasExited) { throw 'Panel exited early' }
+            if (!$p.MainWindowHandle.ToInt64()) { continue }
+            $window=[Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+            $btn=$window.FindFirst([Windows.Automation.TreeScope]::Descendants,$cond)
+            if (!$btn) { continue }
+            $label=$btn.Current.Name
+            if ($last -ne $label) { echo "Button: $label"; $last=$label }
+            if ($label -eq $env:INSTALL) { break }
+          } while ((Get-Date) -lt $until)
+          if ($label -ne $env:INSTALL) { throw "Update not discovered: $label" }
+          $btn.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          $until=(Get-Date).AddSeconds(15)
+          do {
+            Start-Sleep -Milliseconds 200
+            $dlg=[Dialog]::FindWindow('#32770',$env:TITLE)
+          } while ($dlg -eq [IntPtr]::Zero -and (Get-Date) -lt $until)
+          $owner=0
+          [void][Dialog]::GetWindowThreadProcessId($dlg,[ref]$owner)
+          $yes=[Dialog]::GetDlgItem($dlg,6)
+          if ($owner -ne $p.Id -or $yes -eq [IntPtr]::Zero) { throw 'No confirmation for panel update' }
+          if (![Dialog]::PostMessage($yes,245,0,0)) { throw 'Could not confirm' }
+          if (!$p.WaitForExit(180000)) { throw 'Old panel failed to exit' }
+          echo 'PASS discovered 0.2.4, clicked update, confirmed, downloaded and exited'
+          $until=(Get-Date).AddSeconds(120)
+          do {
+            Start-Sleep 2
+            $new=Get-Process ControlCenter -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowHandle.ToInt64() -ne 0 }
+          } while (!$new -and (Get-Date) -lt $until)
+          if (!$new -or (Get-Content "$root\App\server-version.txt") -ne '0.2.4.0') { throw 'Updated panel not open' }
+          if ((Get-Content "$root\Updates\App.previous\server-version.txt") -ne '0.2.3.0') { throw 'Missing rollback' }
+          $file=Get-ChildItem "$root\Updates\*.exe"
+          if ($file.Count -ne 1 -or (Get-FileHash $file.FullName).Hash -ne 'cfba9fbc139499ff17cd847e9f9404afeb81f3ca7d6a9b6a7ab7da319a4810a7') { throw 'Unexpected installer' }
+          if ((& $cli health | ConvertFrom-Json).status -ne 'ok') { throw 'Service health' }
+          $players=(& $cli profile-list | ConvertFrom-Json).result
+          if ($players.Count -ne 1 -or $players[0].id -ne $player.id) { throw 'Profile changed' }
+          $valid=(& $cli backup-list | ConvertFrom-Json).result.items | Where-Object valid
+          if ($backup -notin $valid.name -or $valid.Count -lt 2) { throw 'Backup check failed' }
+          echo 'PASS real in-app update, SHA-256, version 0.2.4, panel reopened, health, test ID, backup and rollback folder'
+          & $cli uninstall
