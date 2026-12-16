@@ -49,6 +49,6 @@ try:
 finally:
     if cli.is_file():
         for line in (root/'Logs/host.log').read_text(encoding='utf-8-sig').splitlines()[-12:]:
-            if any(k in line for k in ('Ready host=', 'Unexpected core', 'Local client', 'Control channel', 'Control client')):
+            if any(k in line for k in ('Ready host=', 'Unexpected core', 'Unexpected control', 'Local client', 'Control channel', 'Control client')):
                 print(line)
         subprocess.run([cli, 'uninstall'], timeout=60, check=False)

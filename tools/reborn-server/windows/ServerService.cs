@@ -83,9 +83,15 @@ internal sealed class ServerService : ServiceBase
 
     async Task Watch()
     {
-        await Task.WhenAny(child.WaitForExitAsync(), commands!);
+        var ended = await Task.WhenAny(child.WaitForExitAsync(), commands!);
         if (stop.IsCancellationRequested) return;
-        Log("Unexpected core or control channel exit. Requesting SCM recovery.");
+        if (child.HasExited)
+            Log($"Unexpected core exit code={child.ExitCode}. Requesting SCM recovery.");
+        else
+        {
+            var cause = ended.Exception?.GetBaseException();
+            Log($"Unexpected control channel exit type={cause?.GetType().Name} hr={cause?.HResult:X8} method={cause?.TargetSite?.Name}. Requesting SCM recovery.");
+        }
         if (!child.HasExited) child.Kill(true);
         Environment.Exit(1);
     }

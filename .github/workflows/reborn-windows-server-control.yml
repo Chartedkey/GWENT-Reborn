@@ -1,4 +1,4 @@
-name: Reproduce local control disconnect on released 0.2.4
+name: Isolate failing Windows control operation with classified diagnostics
 on:
   push:
     branches: [fix/server-control-025]
@@ -13,9 +13,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Run local control test against the unmodified installer
-        run: |
-          New-Item -Type Directory candidate
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.4/RebornServerSetup.exe" -o candidate/RebornServerSetup.exe
-          if ($LASTEXITCODE -or (Get-FileHash candidate/RebornServerSetup.exe).Hash -ne 'cfba9fbc139499ff17cd847e9f9404afeb81f3ca7d6a9b6a7ab7da319a4810a7') { throw 'Incorrect baseline' }
-          python -B -X utf8 tools/reborn-server/windows/test_control.py
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: windows/global.json
+      - run: ./tools/reborn-server/windows-setup/build.ps1
+      - run: python -B -X utf8 tools/reborn-server/windows/test_control.py
