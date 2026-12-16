@@ -222,6 +222,11 @@ def check():
         assert one.request()['status'] == 'waiting'
         print('PASS 0.2.4 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
     two.enroll('Mac')
+    if sys.argv[1:] == ['--upgrade-024']:
+        assert two.request()['peer'] == one.player
+        # The upgrade check advertised Windows presence. Exercise departure
+        # before the existing guest-first startup and access checks.
+        assert one.request('leave')['status'] == 'offline'
     run('devices','invite',fail=True)
     pin,one.pin=one.pin,'0'*64
     try:
