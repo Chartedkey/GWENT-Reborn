@@ -68,6 +68,8 @@ jobs:
           $env:REBORN_TEST_LAN_CORE = "$core/tools/lan"
           & "$core/runtime/python/python.exe" -X utf8 -B tools/lan-core/test_lan.py "$core/runtime/ai"
           if ($LASTEXITCODE) { throw 'Presence regression.' }
+          & "$core/runtime/python/python.exe" -X utf8 -B tools/lan-core/test_history.py
+          if ($LASTEXITCODE) { throw 'Receipt retry regression.' }
           $env:REBORN_UNIFIED_TOOLS = "$core/tools"
           & "$core/runtime/python/python.exe" -X utf8 -B tools/test_unified_profiles.py -v
           if ($LASTEXITCODE) { throw 'Unified profile regression.' }
@@ -88,8 +90,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Chartedkey/GWENT-Reborn/actions/artifacts/17040966234/zip > server.zip
-          if ($LASTEXITCODE -or (Get-FileHash server.zip).Hash -ne 'd4b9f6d1096ae049a554a74a8347c3a7cf3bff88b2eebc91c38f74479cb79267') { throw 'Server candidate hash mismatch' }
+          gh api repos/Chartedkey/GWENT-Reborn/actions/artifacts/17039328446/zip > server.zip
+          if ($LASTEXITCODE -or (Get-FileHash server.zip).Hash -ne '515ad6d78abb4956f8d15cc1b252b37bd3b639f3469a8145b3192b4770a1f352') { throw 'Server candidate hash mismatch' }
           Expand-Archive server.zip server
           $env:REBORN_CI_VOLUME = [IO.Path]::GetPathRoot($env:RUNNER_TEMP)
           $root = Join-Path $env:REBORN_CI_VOLUME 'Reborn Server'

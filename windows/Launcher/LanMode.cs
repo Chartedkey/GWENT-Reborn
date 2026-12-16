@@ -144,8 +144,8 @@ internal sealed partial class LauncherForm
                     return;
                 }
                 if (card.Text.Trim().Length > 0 && MessageBox.Show(this,
-                    T($"Привязать {profile.Username} (ID {profile.Id})? Сервер получит никнейм и ID. Используйте только карточку своего сервера.",
-                      $"Link {profile.Username} (ID {profile.Id})? Your server will receive this name and ID. Only use a trusted card."),
+                    T($"Привязать {profile.Username} (ID {profile.Id})? Сервер получит никнейм, ID, статус, фракции и итоги Friend Match. Используйте только карточку своего сервера.",
+                      $"Link {profile.Username} (ID {profile.Id})? Your server will receive the name, ID, status, factions and Friend Match results. Only use a trusted card."),
                     "Reborn Server", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 StartLan("linked", "", card.Text.Trim(), "", false, profile.Id, profile.Username);
                 return;

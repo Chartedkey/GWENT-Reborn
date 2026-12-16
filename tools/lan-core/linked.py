@@ -12,7 +12,7 @@ import socket
 import ssl
 import sys
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from websockets.exceptions import WebSocketException
 from websockets.legacy.server import serve
@@ -294,6 +294,34 @@ class ResultOutbox:
         self.wake = asyncio.Event()
         self.prefix = sha256(bytes.fromhex(config['token'])).hexdigest()[:16]+'-'
 
+    @staticmethod
+    def valid(body):
+        if not isinstance(body,dict) or set(body)!={
+            'match_id','p1','p2','a','b','winner','reason','f1','f2','seconds','pair'
+        }:
+            return False
+        if not isinstance(body['match_id'],str) or not isinstance(body['pair'],str) or not PIN.fullmatch(body['pair']):
+            return False
+        try:
+            if str(UUID(body['match_id']))!=body['match_id']:
+                return False
+        except ValueError:
+            return False
+        if not all(isinstance(x,str) and x.isascii() and x.isdigit() and 1<=len(x)<=19
+                   for x in (body['p1'],body['p2'])) or body['p1']==body['p2']:
+            return False
+        a,b = body['a'],body['b']
+        if any(type(n) is not int or not 0<=n<=2 for n in (a,b)):
+            return False
+        if any(type(n) is not int or n not in (0,2,4,8,16,32) for n in (body['f1'],body['f2'])):
+            return False
+        if type(body['seconds']) is not int or not 0<=body['seconds']<=86400:
+            return False
+        if body['reason']=='conceded':
+            return body['winner'] in ('p1','p2')
+        return (body['reason']=='completed' and max(a,b)==2 and
+                body['winner']==('draw' if a==b else 'p1' if a>b else 'p2'))
+
     def save(self, payload):
         physical(self.folder)
         self.folder.mkdir(mode=0o700, exist_ok=True)
@@ -316,6 +344,8 @@ class ResultOutbox:
             record = dict(pair=pair, match_id=data['match_id'], winner=outcome['winner'],
                           reason=outcome['reason'], a=a, b=b,
                           **{k:summary[k] for k in ('p1','p2','seconds','f1','f2')})
+            if not self.valid(record):
+                raise ValueError()
             await asyncio.to_thread(self.save, json.dumps(record, sort_keys=True).encode())
             self.wake.set()
         except (ValueError, OSError, KeyError, TypeError):
@@ -330,7 +360,12 @@ class ResultOutbox:
             payload = path.read_bytes()
             if path.name!=self.prefix+sha256(payload).hexdigest()+'.json':
                 continue
-            body = json.loads(payload)
+            try:
+                body = json.loads(payload)
+            except ValueError:
+                continue
+            if not self.valid(body):
+                continue
             try:
                 reply = request(self.config,'result',body)
             except Rejected:
