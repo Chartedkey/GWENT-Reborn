@@ -237,6 +237,7 @@ public partial class MainWindow : Window
         var player=Players.SelectedItem as Player;
         if(shown!=player?.id||player==null)
         {
+            ClearProfileAdmin();
             shown=player?.id;
             Results.ItemsSource=null;
             RecordLine.Text="—";
@@ -245,11 +246,15 @@ public partial class MainWindow : Window
         }
         bool rows=player!=null&&showingHistory;
         Results.Visibility=rows?Visibility.Visible:Visibility.Collapsed;
-        Info.Visibility=rows?Visibility.Collapsed:Visibility.Visible;
-        PlayerName.Text=player?.nickname??"Нет выбранного игрока";
+        bool adminView=player!=null&&section=="admin"&&!rows;
+        AdminBody.Visibility=adminView?Visibility.Visible:Visibility.Collapsed;
+        Info.Visibility=rows||adminView?Visibility.Collapsed:Visibility.Visible;
+        PlayerName.Text=player?.Display??"Нет выбранного игрока";
+        RecoveryTab.IsEnabled=player!=null;
         if(player==null)return;
         var device=DeviceFor(player);
-        PresenceLabel.Text=device==null?player.Presence:device.Presence+"  ·  "+device.name;
+        PresenceLabel.Text=(player.label==null?"":"Игровой ник · "+player.nickname+"    ")+
+            (device==null?player.Presence:device.Presence+"  ·  "+device.name);
         var identity=$"Постоянный ID\n{player.id}\n\nУстановка\n{player.installation_id}\n\nЛокальный ID\n{player.local_id}";
         if(!rows&&Info.Text.Length==0)Info.Text=identity;
         if(!fetch)return;
@@ -260,6 +265,11 @@ public partial class MainWindow : Window
             var valid=history.Where(m=>m.Confirmed).ToArray();
             int wins=valid.Count(m=>m.Won), draws=valid.Count(m=>m.winner=="draw");
             RecordLine.Text=$"Матчей {valid.Length}   ·   Побед {wins}   ·   Поражений {valid.Length-wins-draws}   ·   Ничьих {draws}";
+            if(adminView)
+            {
+                await ReadProfileAdmin(player,id);
+                return;
+            }
             if(!rows)
             {
                 string detail;
@@ -285,7 +295,9 @@ public partial class MainWindow : Window
         catch(Exception ex)
         {
             if(id!=request)return;
-            RecordLine.Text="История недоступна";
+            ClearProfileAdmin();
+            AdminBody.Visibility=Visibility.Collapsed;
+            RecordLine.Text="Данные недоступны";
             Results.ItemsSource=null;
             Results.Visibility=Visibility.Collapsed;Info.Visibility=Visibility.Visible;Info.Text=ex.Message;
         }

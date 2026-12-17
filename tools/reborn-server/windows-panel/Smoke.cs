@@ -51,6 +51,7 @@ public partial class MainWindow
             Check(Players.Items.Count==1&&Info.Text.Contains(long.MaxValue.ToString()),"search");
             Search.Text="";
             Check(Players.Items.Count==2,"list");
+            Players.SelectedItem=players.Single(x=>x.nickname=="Test Mac");
             await RenderDetails();
             Check(RecordLine.Text.Contains("Матчей 1"),"exclude archived rows from Friend Match statistics");
             Check(Info.Text.Contains("ещё не передан"),"unpublished profile state");
@@ -65,6 +66,19 @@ public partial class MainWindow
             Check(Results.Items.OfType<Match>().Any(m=>m.Confirmed&&m.Pair.Contains("2 : 1")
                 &&m.Detail.Contains("Нильфгаард")&&m.Stamp.Contains("00:06:04")),"history");
             Capture("history");
+            Search.Text="тест";
+            showingHistory=false;
+            section="admin";
+            await RenderDetails();
+            Check(AdminBody.IsVisible&&SaveCopy.IsEnabled&&Versions.Items.Count==1,"profile archive");
+            Versions.SelectedIndex=0;
+            Check(RestoreVersion.IsEnabled&&CurrentVersion.Text.Contains("200"),"restore selection");
+            Capture("recovery");
+            Search.Text="";
+            Players.SelectedItem=players.Single(x=>x.nickname=="Test Mac");
+            await RenderDetails();
+            Check(!RestoreVersion.IsEnabled&&Versions.Items.Count==0&&!SaveCopy.IsEnabled,"archive isolation");
+            section="id";
             Check(tray?.Visible==true&&trayStop?.Enabled==true&&trayStart?.Enabled==false,"tray installed");
             Close();
             Check(!IsVisible&&tray?.Visible==true,"close to tray");

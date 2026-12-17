@@ -8,9 +8,11 @@ namespace Reborn.Panel;
 
 internal record Player(string id, string installation_id, long local_id, string nickname)
 {
+    public string? label {get;init;}
+    public string Display=>string.IsNullOrEmpty(label)?nickname:label;
     public string Presence {get;init;}="Не в сети";
     public string Short => Presence+"  ·  "+id[..8];
-    public bool Matches(string term) => new[] { id, installation_id, nickname, local_id.ToString() }
+    public bool Matches(string term) => new[] { id, installation_id, nickname, Display, local_id.ToString() }
         .Any(s => s.Contains(term, StringComparison.OrdinalIgnoreCase));
 }
 internal record Match(string match_id,string status,string p1,string p2,int side,
@@ -102,6 +104,7 @@ internal static class Server
                     message=body.RootElement.GetProperty("error").GetString() switch
                     {
                         "FileExistsError"=>"Каталог восстановления уже существует.",
+                        "PauseRequired"=>"Закройте игру и лаунчер игрока, отключите его синхронизацию в разделе «Компьютеры» и дождитесь статуса «Не в сети».",
                         "ValueError"=>"Не удалось проверить данные или копию.",
                         var code=>code??"Ошибка службы"
                     };
@@ -152,7 +155,7 @@ internal record SnapshotView(long revision,DateTimeOffset? updated,long level,lo
         if(revision==0)return $"{hint}\nПрофиль ещё не передан. Разрешите обмен в разделе «Компьютеры» и выберите «Синхронизация» в лаунчере.\n\n{identity}";
         var stamp=$"{hint}   ·   Версия {revision}\nСохранено на сервере   {updated?.LocalDateTime:g}\n\n";
         return stamp+(section switch {
-            "cards"=>"ID карты     Обычные     ★ Премиальные\n\n"+string.Join("\n",collection!),
+            "cards"=>"Карта (ID)     Обычные     ★ Премиальные\n\n"+string.Join("\n",collection!),
             "decks"=>"◆ Активная колода    ·    ★ Премиальная карта\n\n"+string.Join("\n\n",decks!),
             _=>$"Уровень   {level}     ·     Всего опыта   {experience:N0}\nКарт   {copies:N0}    ·    Уникальных   {collection!.Length}    ·    Колод   {decks!.Length}\n\nРуда   {Gold:N0}     ·     Обрывки   {Scraps:N0}\nПыль   {Powder:N0}     ·     Бочки   {kegs:N0}\n\n{identity}"
         });

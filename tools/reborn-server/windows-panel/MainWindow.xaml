@@ -155,7 +155,7 @@
       <Border Style="{StaticResource Card}" Padding="11">
        <StackPanel><TextBlock x:Name="Found" Style="{StaticResource Caption}" Margin="6"/>
         <ListBox x:Name="Players" Background="Transparent" Foreground="#F6E8CA" BorderThickness="0" MaxHeight="500" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="Selection">
-         <ListBox.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding nickname}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Short}" Style="{StaticResource Caption}"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+         <ListBox.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Short}" Style="{StaticResource Caption}"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
         </ListBox>
        </StackPanel>
       </Border>
@@ -169,7 +169,41 @@
           <TextBlock x:Name="RecordLine" TextWrapping="Wrap" Margin="0,6,0,0"/>
          </StackPanel>
         </Border>
-        <WrapPanel Margin="0,14"><Button Content="Обзор" Tag="id" Click="Details"/><Button Content="Коллекция" Tag="cards" Click="Details"/><Button Content="Колоды" Tag="decks" Click="Details"/><Button Content="Статистика" Tag="stats" Click="Details"/><Button Content="История" Tag="history" Click="Details"/></WrapPanel>
+        <WrapPanel Margin="0,14"><Button Content="Обзор" Tag="id" Click="Details"/><Button Content="Коллекция" Tag="cards" Click="Details"/><Button Content="Колоды" Tag="decks" Click="Details"/><Button Content="Статистика" Tag="stats" Click="Details"/><Button Content="История" Tag="history" Click="Details"/>
+         <Button x:Name="RecoveryTab" Click="OpenProfile" Content="Управление" ToolTip="Имя в панели, изменения и восстановление профиля"/>
+        </WrapPanel>
+        <StackPanel x:Name="AdminBody" Visibility="Collapsed" IsEnabled="False">
+         <TextBlock Text="Имя в панели · оставьте пустым для игрового ника" Style="{StaticResource Caption}"/>
+         <WrapPanel Margin="0,5,0,10">
+          <TextBox x:Name="AliasBox" Width="232" MaxLength="40" Margin="0,0,8,7" VerticalContentAlignment="Center"/>
+          <Button x:Name="SaveAlias" Content="Сохранить имя" Click="ProfileAction"/>
+         </WrapPanel>
+         <Border Background="#17201D" Padding="12" CornerRadius="6">
+          <StackPanel>
+           <TextBlock x:Name="CurrentVersion" TextWrapping="Wrap" FontSize="16" FontFamily="Segoe UI"/>
+           <Button x:Name="SaveCopy" Content="Создать копию профиля" HorizontalAlignment="Left" Click="ProfileAction" Margin="0,10,0,0"/>
+          </StackPanel>
+         </Border>
+         <TextBlock x:Name="ProfileMessage" Foreground="#EDC47F" TextWrapping="Wrap" FontSize="16" Margin="0,8"/>
+         <TextBlock Text="Копии профиля" FontSize="20"/>
+         <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,8" Text="В базе сервера хранятся последние 8 копий до синхронизации, 5 ручных и 5 до восстановления. Для защиты от потери диска нужна отдельная копия базы."/>
+         <TextBlock x:Name="NoCopies" Text="Пока нет сохранённых копий." Margin="0,4,0,10"/>
+         <ListBox x:Name="Versions" MaxHeight="220" Background="Transparent" Foreground="#FAEEDC" BorderThickness="0" SelectionChanged="PickVersion" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.ItemTemplate><DataTemplate><StackPanel>
+           <TextBlock Text="{Binding Header}" TextWrapping="Wrap" FontSize="16"/>
+           <TextBlock Text="{Binding summary}" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
+          </StackPanel></DataTemplate></ListBox.ItemTemplate>
+         </ListBox>
+         <TextBlock Style="{StaticResource Caption}" Margin="0,8" Text="Закройте игру и лаунчер игрока. В «Компьютерах» отключите синхронизацию для его устройства. После восстановления включите её и проверьте данные в лаунчере."/>
+         <Button x:Name="RestoreVersion" Content="Восстановить выбранную копию…" IsEnabled="False" Click="ProfileAction" HorizontalAlignment="Left"/>
+         <TextBlock Text="Последние изменения" FontSize="20" Margin="0,14,0,6"/>
+         <ItemsControl x:Name="Events">
+          <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,3,0,10">
+           <TextBlock Text="{Binding Header}" TextWrapping="Wrap" FontSize="16"/>
+           <TextBlock Text="{Binding summary}" Style="{StaticResource Caption}"/>
+          </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+         </ItemsControl>
+        </StackPanel>
         <TextBox x:Name="Info" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" FontSize="17" MinHeight="214" Padding="0,10" VerticalScrollBarVisibility="Auto" MaxHeight="460"/>
         <ListBox x:Name="Results" Visibility="Collapsed" Background="Transparent" Foreground="#F6E8CA" BorderThickness="0"
                  MaxHeight="390" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">

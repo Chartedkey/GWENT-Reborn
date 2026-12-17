@@ -228,6 +228,13 @@ internal static class Program
                         local_id = long.Parse(local), nickname });
                 case ["profile-show", var id]: return await Request("profile-show", new { id });
                 case ["profile-view", var uid]: return await Request("profile-view", new { id=uid });
+                case ["profile-events", var key]: return await Request("profile-events",new {id=key});
+                case ["profile-copy", var owner, var rev]:
+                    return await Request("profile-copy",new {id=owner,revision=long.Parse(rev)});
+                case ["profile-restore", var target, var expected, var token]:
+                    return await Request("profile-restore",new {id=target,revision=long.Parse(expected),value=token});
+                case ["profile-label", var who, var oldLabel, var label]:
+                    return await Request("profile-label",new {id=who,previous=oldLabel,value=label});
                 case ["history", var player]: return await Request("history", new { id = player });
                 case ["receipt", var file]:
                     if (new FileInfo(file).Length > 16384) throw new IOException("Receipt exceeds 16 KiB");

@@ -211,6 +211,20 @@ internal sealed class ServerService : ServiceBase
             string response;
             if (request.RootElement.GetProperty("action").GetString()=="devices")
                 response = await devices.Local(request.RootElement.GetProperty("args"),Register);
+            else if(request.RootElement.GetProperty("action").GetString()=="profile-restore")
+            {
+                response="""{"ok":false,"error":"PauseRequired"}""";
+                var args=request.RootElement.GetProperty("args");
+                if(args.ValueKind==JsonValueKind.Object && args.TryGetProperty("id",out var id)
+                    && id.ValueKind==JsonValueKind.String)
+                {
+                    var query=JsonSerializer.Serialize(new {version=1,action="profile-show",args=new {id}});
+                    using var owner=JsonDocument.Parse(await Core(query));
+                    if(owner.RootElement.TryGetProperty("result",out var row) &&
+                       devices.CanRestore(row.GetProperty("installation_id").GetString()!,row.GetProperty("local_id").GetInt64()))
+                        response=await Core(line);
+                }
+            }
             else response=await Core(line);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             await pipe.WriteAsync(Utf8.GetBytes(response + "\n"), timeout.Token);
@@ -230,7 +244,7 @@ internal sealed class ServerService : ServiceBase
             var root = doc.RootElement;
             return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("action", out var action)
                 && root.TryGetProperty("args", out _) && action.ValueKind == JsonValueKind.String && action.GetString() is
-                    "devices" or "backup-list" or "overview" or "profile-list" or "probe" or "backup" or "restore" or "profile-create" or "profile-show" or "profile-view" or "history" or "receipt";
+                    "devices" or "backup-list" or "overview" or "profile-list" or "probe" or "backup" or "restore" or "profile-create" or "profile-show" or "profile-view" or "profile-events" or "profile-copy" or "profile-restore" or "profile-label" or "history" or "receipt";
         }
         catch (JsonException) { return false; }
     }

@@ -2,9 +2,21 @@
 from datetime import datetime, timezone
 from profile_contract import encode, parse, require, shape
 from store import uuid_text
+from pathlib import Path
+from profile_recovery import checkpoint, event, prepare_recovery, summary
+
+
+_index = Path(__file__).with_name("card-names.json")
+TITLES = parse(_index.read_bytes()) if _index.is_file() else {}
+
+
+def card_name(template):
+    name = TITLES.get(str(template))
+    return f"{name} ({template})" if name else str(template)
 
 
 def prepare_profiles(db):
+    prepare_recovery(db)
     db.execute("""CREATE TABLE IF NOT EXISTS profile_state_v1 (
         profile_id TEXT PRIMARY KEY NOT NULL REFERENCES profile(id),
         revision INTEGER NOT NULL CHECK(revision>0), digest TEXT NOT NULL,
@@ -40,7 +52,10 @@ def exchange(db, installation, player, body):
             return dict(result, status="unchanged")
         if head != body["base"]:
             return dict(result, status="conflict")
+        if payload is not None:
+            checkpoint(db, uid, "previous", revision, payload, current)
         head = [head[0]+1, digest]
+        event(db, uid, "publish", head[0], summary(body["data"]))
         db.execute("""INSERT INTO profile_state_v1 VALUES (?,?,?,?,?)
             ON CONFLICT(profile_id) DO UPDATE SET revision=excluded.revision,
             digest=excluded.digest, payload=excluded.payload, updated=excluded.updated""",
@@ -66,7 +81,7 @@ def profile_view(db, uid):
             continue
         template = definition["card_template_id"]
         counts.setdefault(template, [0, 0])[int(definition["premium"])] += 1
-        cards[card["id"]] = str(template) + (" ★" if definition["premium"] else "")
+        cards[card["id"]] = card_name(template) + (" ★" if definition["premium"] else "")
     decks = []
     for deck in data["decks"]:
         refs = [cards[c["id"]] for c in deck["user_cards"]]
@@ -74,6 +89,6 @@ def profile_view(db, uid):
                      + "\n" + "  ·  ".join(refs))
     return dict(revision=revision, updated=updated, level=data.get("level",1),
                 experience=data.get("experience",0), copies=len(cards),
-                collection=[f"{key}     × {a}     ★ {b}" for key,(a,b) in sorted(counts.items())],
+                collection=[f"{card_name(key)}     × {a}     ★ {b}" for key,(a,b) in sorted(counts.items())],
                 decks=decks, kegs=data["inventory"].get("1",0),
                 **{item["currency"]["name"]: item["amount"] for item in data["currencies"]})

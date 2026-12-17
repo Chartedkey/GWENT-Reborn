@@ -36,6 +36,78 @@ class WindowsCore(unittest.TestCase):
                                 outcome=dict(winner="draw", rounds=[1, 1], reason="completed"))
             record_receipt(db, **self.receipt)
 
+    def versions(self):
+        from profile_contract import encode
+        prepare(self.config)
+        self.a, self.b = [self.send("profile-create", installation_id=str(uuid4()),
+                                    local_id=71, nickname="Same") for _ in range(2)]
+
+        def publish(user, xp, head=None):
+            data = dict(cards=[], decks=[], next_card_id=1, inventory={}, experience=xp,
+                        currencies=[dict(currency=dict(id=i, name=v), amount=xp, expiration=[])
+                                    for i,v in enumerate(("Gold", "Scraps", "Powder"), 1)])
+            return self.send("profile-sync", installation=user["installation_id"], player="71",
+                             body=dict(op="publish", player="71", profile=user["id"],
+                                       base=head or [0,""], data=data, digest=encode(data,71)[1]))
+        self.publish = publish
+        self.uid = self.a["id"]
+        self.head = publish(self.a, 10)["head"]
+        self.token = self.send("profile-copy", id=self.uid, revision=1)["token"]
+        publish(self.a, 20, self.head)
+        publish(self.b, 30)
+        self.restore_args = dict(id=self.uid, revision=2, value=self.token)
+
+    def test_scoped_recovery(self):
+        self.versions()
+        self.send("profile-label", id=self.uid, previous="", value="Панель")
+        self.assertEqual(self.send("profile-show", id=self.uid), self.a)
+        with self.assertRaises(ValueError):
+            self.send("profile-label", id=self.uid, previous="", value="wrong")
+        with self.assertRaises(ValueError):
+            self.send("profile-restore", id=self.b["id"], revision=1, value=self.token)
+        with self.assertRaises(ValueError):
+            self.send("profile-restore", id=self.uid, revision=1, value=self.token)
+        self.assertEqual(self.send("profile-restore", **self.restore_args), dict(changed=True, revision=3))
+        with self.assertRaises(ValueError):
+            self.send("profile-restore", **self.restore_args)
+        self.assertFalse(self.send("profile-restore", id=self.uid, revision=3, value=self.token)["changed"])
+        self.assertEqual(self.publish(self.a, 99, self.head)["status"], "conflict")
+        prepare(self.config)
+        self.assertEqual(self.send("profile-view", id=self.uid)["Gold"], 10)
+        before = self.send("profile-events", id=self.uid)
+        self.assertEqual(before["label"], "Панель")
+        self.assertNotIn("payload", str(before))
+        safety, = [e for e in before["events"] if e["kind"] == "safety"]
+        self.send("profile-restore", id=self.uid, revision=3, value=safety["token"])
+        self.assertEqual(self.send("profile-view", id=self.uid)["Gold"], 20)
+        self.assertEqual(self.send("profile-view", id=self.b["id"])["Gold"], 30)
+
+    def test_damaged_and_interrupted_recovery(self):
+        self.versions()
+        with connection(self.db) as db, db:
+            db.execute("""CREATE TRIGGER interrupt BEFORE UPDATE ON profile_state_v1
+                        BEGIN SELECT RAISE(ABORT,'stop'); END""")
+        before = self.send("profile-events", id=self.uid)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.send("profile-restore", **self.restore_args)
+        self.assertEqual(self.send("profile-events", id=self.uid), before)
+        with connection(self.db) as db, db:
+            db.execute("DROP TRIGGER interrupt")
+            db.execute("UPDATE profile_event_v1 SET content=x'00' WHERE token=?", (self.token,))
+        with self.assertRaises(ValueError):
+            self.send("profile-restore", **self.restore_args)
+        self.assertEqual(self.send("profile-view", id=self.uid)["Gold"], 20)
+
+    def test_manual_versions_bounded(self):
+        self.versions()
+        for i in range(6):
+            self.send("profile-copy", id=self.uid, revision=2)
+        events = self.send("profile-events", id=self.uid)["events"]
+        self.assertEqual(len([e for e in events if e["kind"]=="manual"]),5)
+        self.assertEqual(len([e for e in events if e["kind"]=="previous"]),1)
+        with self.assertRaises(ValueError):
+            self.send("profile-restore", **self.restore_args)
+
     def test_friend_history(self):
         prepare(self.config)
         first, second = [dict(installation=str(uuid4()), player=str(i)) for i in (11, 22)]

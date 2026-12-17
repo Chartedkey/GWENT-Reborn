@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server import Config, HealthHandler, HealthServer, backup_worker
 from backups import BackupCycle, check_database, manifest_for, restore, snapshot
 from dependency_archive import ordinary
+from profile_recovery import admin
 from profile_data import exchange, prepare_profiles, profile_view
 from store import (DATABASE, SCHEMA_VERSION, connection, create_profile, get_profile,
                    initialize, insert_receipt, record_receipt, uuid_text)
@@ -255,14 +256,17 @@ class Core:
         if action in ("overview", "profile-list"):
             with connection(self.config.database, read_only=True) as db:
                 if action == "profile-list":
-                    return [dict(row) for row in db.execute(
-                        "SELECT id, installation_id, local_id, nickname FROM profile ORDER BY nickname, id")]
+                    return [dict(row) if row["label"] else {k: row[k] for k in row.keys() if k != "label"}
+                            for row in db.execute("""SELECT p.*, l.label FROM profile p
+                                LEFT JOIN profile_label_v1 l ON l.profile_id=p.id ORDER BY p.nickname,p.id""")]
                 verify_revision(db)
                 return {"profiles": db.execute("SELECT count(*) FROM profile").fetchone()[0],
                         "database_bytes": self.config.database.stat().st_size,
                         "backup_utc": self.last_verified, "pid": os.getpid(), "host_pid": os.getppid(),
                         "schema": SCHEMA_VERSION, "revision": REVISION}
         with connection(self.config.database) as db:
+            if action in ("profile-events", "profile-copy", "profile-restore", "profile-label"):
+                return admin(db, action, **args)
             if action == "profile-view":
                 return profile_view(db, args["id"])
             if action == "profile-sync":
@@ -307,7 +311,7 @@ def run(config, single_root=False):
                         if request == {"action": "shutdown", "version": 1}:
                             break
                         result = core.command(request)
-                        if request["action"] not in ("overview", "profile-list", "profile-view", "history", "backup-list"):
+                        if request["action"] not in ("overview", "profile-list", "profile-view", "profile-events", "history", "backup-list"):
                             logging.info("Completed %s", request["action"])
                         respond({"ok": True, "result": result})
                     except (KeyError, TypeError, ValueError, OSError, sqlite3.Error, AttributeError) as error:

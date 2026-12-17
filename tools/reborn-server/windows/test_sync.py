@@ -159,6 +159,10 @@ def test(folder):
         view=json.loads(cli("profile-view",original["profile"]))["result"]
         assert view["copies"]==2200 and len(view["decks"])==6 and view["Gold"]==99999
         assert len(view["collection"])==2200 and view["level"]==7 and view["experience"]==4321
+        assert any("Цири (112101)" in name for name in view["collection"])
+        profile = original["profile"]
+        token = json.loads(cli("profile-copy", profile, "1"))["result"]["token"]
+        cli("profile-label",profile,"","Тестовая метка")
         cli("restart")
         assert read() == original
         bundle=json.loads(cli("backup"))["result"]["name"]
@@ -229,6 +233,23 @@ def test(folder):
     assert sync(a,dict(one,pin="0"*64)) == "wrong-server"
     print("PASS active WAL, interrupted local transaction, retry and isolation within one database")
     print("PASS older server state and racing local write do not replace local progress")
+    if not proof:
+        rejects(RuntimeError,cli,"profile-restore",profile,"5",token)
+        admin("sync-off",first)
+        result = json.loads(cli("profile-restore",profile,"5",token))["result"]
+        assert result == dict(changed=True,revision=6)
+        admin("sync-on",first)
+        assert sync(a,one) == "downloaded" and load(a)["experience"]==4321
+        assert sync(race,one)=="conflict" and load(race)["experience"]==5020
+        assert sync(b,two)=="current"
+        journal=json.loads(cli("profile-events",profile))["result"]
+        assert journal["label"]=="Тестовая метка"
+        safety,=[e for e in journal["events"] if e["kind"]=="safety"]
+        admin("sync-off",first)
+        cli("profile-restore",profile,"6",safety["token"])
+        admin("sync-on",first)
+        assert sync(a,one)=="downloaded" and load(a)["experience"]==5010
+        print("PASS pause gate, archive, undo, nickname preserved, offline edits isolated")
     new, device = enroll(uid,first)
     rejects(Rejected,request,one,"profile",{"op":"read"})
     assert request(new,"profile",{"op":"read"})["profile"] == original["profile"]

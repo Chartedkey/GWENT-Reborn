@@ -79,6 +79,17 @@ try:
         for side in (1,2):
             friend_result(db,match_id=mid,first=first,second=second,side=side,winner='p1',
                           reason='completed',a=2,b=1,f1=4,f2=32,seconds=364)
+    from profile_data import exchange, encode
+    data = dict(cards=[], decks=[], next_card_id=1, inventory={}, experience=100,
+                currencies=[dict(currency=dict(id=i, name=v), amount=1, expiration=[])
+                            for i,v in enumerate(("Gold","Scraps","Powder"),1)])
+    with connection(state/'reborn-server.sqlite3') as db:
+        head=[0,""]
+        for xp in (100,200):
+            data["experience"]=xp
+            head=exchange(db,str(a['installation_id']),str(a['local_id']),
+                          dict(op="publish",player=str(a['local_id']),profile=a['id'],
+                               base=head,data=data,digest=encode(data,a['local_id'])[1]))["head"]
     before = result('profile-list')
     assert len(before)==2
     saved = result('backup')

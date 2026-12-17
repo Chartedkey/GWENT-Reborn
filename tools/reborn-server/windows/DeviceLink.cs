@@ -199,6 +199,18 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
     }
 
     void Cancel(){replacement=null;pending=null;ticket=null;deadline=0;}
+    // A restore requires a paused profile channel. Local commands are serialized
+    // and sync-off already excludes in-flight transfers. Never restore during play.
+    public bool CanRestore(string installation,long player)
+    {
+        lock(gate)
+        {
+            Expire();
+            return !damaged && !state.devices.Any(d=>d.installation==installation &&
+                d.player==player.ToString() && (d.profiles || transfers.Contains(d.id) || online.ContainsKey(d.id)));
+        }
+    }
+
     void Expire()
     {
         long now=Environment.TickCount64;
