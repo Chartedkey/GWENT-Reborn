@@ -1,7 +1,7 @@
-name: Server 0.2.8 profile transfer
+name: Server 0.2.8 additional Apple Silicon profile check
 on:
   push:
-    branches: [exp/w29-profile-recovery]
+    branches: [exp/w29-profile-mac15-check]
 permissions:
   contents: read
 jobs:
@@ -10,10 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2025
-            python: '3.13'
-            wheel: python-win-websockets
-          - os: macos-26
+          - os: macos-15
             python: '3.12'
             wheel: websockets-mac
     runs-on: ${{ matrix.os }}
@@ -21,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: 0f822b93a4c1108200b7a464ac4980e88ef6d1fb
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -61,11 +59,6 @@ jobs:
               for name in ("db.py","server.py"):
                   member, = [m for m in archive.namelist() if m.endswith("server/deploy/"+name)]
                   pathlib.Path("schema",name).write_bytes(archive.read(member))
-      - name: Windows service and real embedded core on disposable runner
-        if: runner.os == 'Windows'
-        run: |
-          ./tools/reborn-server/windows/build.ps1
-          python -X utf8 -B tools/reborn-server/windows/test_sync.py adapter/tools "$env:RUNNER_TEMP/W1-Publish/RebornServer.exe" schema
       - name: Apple Silicon adapter with the same TLS listener and core
         if: runner.os == 'macOS'
         run: |
