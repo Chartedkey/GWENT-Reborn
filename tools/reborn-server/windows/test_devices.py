@@ -236,7 +236,7 @@ def check():
     else:
         raise AssertionError('Pin mismatch accepted')
     one.pin=pin
-    for op in ['backup','profile-list','receipt','healthz','devices','restore']:
+    for op in ['backup','profile-list','receipt','healthz','devices','restore','profile-restore','profile-events','profile-label','profile-copy']:
         one.request(op,denied=True)
     assert two.request()['status']=='waiting'
     one.request(player=two.player,denied=True)

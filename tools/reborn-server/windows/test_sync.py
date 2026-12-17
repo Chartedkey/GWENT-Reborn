@@ -157,7 +157,7 @@ def test(folder):
     print("PASS replay, digest and owner checks, dangling cards and unfinished kegs rejected")
     if not proof:
         view=json.loads(cli("profile-view",original["profile"]))["result"]
-        assert view["copies"]==2200 and len(view["decks"])==6 and view["Gold"]==99999
+        assert view["requested"] and view["copies"]==2200 and len(view["decks"])==6 and view["Gold"]==99999
         assert len(view["collection"])==2200 and view["level"]==7 and view["experience"]==4321
         assert any("Цири (112101)" in name for name in view["collection"])
         profile = original["profile"]
@@ -236,6 +236,9 @@ def test(folder):
     if not proof:
         rejects(RuntimeError,cli,"profile-restore",profile,"5",token)
         admin("sync-off",first)
+        assert request(one,"presence",{})["status"]=="waiting"
+        rejects(RuntimeError,cli,"profile-restore",profile,"5",token)
+        assert request(one,"leave",{})["status"]=="offline"
         result = json.loads(cli("profile-restore",profile,"5",token))["result"]
         assert result == dict(changed=True,revision=6)
         admin("sync-on",first)

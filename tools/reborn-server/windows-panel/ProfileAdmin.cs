@@ -44,6 +44,8 @@ public partial class MainWindow
         if(requestId!=request)return;
         if(editing!=player.id||AliasBox.Text==journal?.label)AliasBox.Text=data.label;
         editing=player.id;
+        if(journal is {} previous&&previous.revision==data.revision&&previous.label==data.label&&
+            previous.events.SequenceEqual(data.events))return;
         journal=data;
         CurrentVersion.Text=data.revision==0?"Профиль ещё не передан":
             $"Сейчас   ·   Версия {data.revision}\n{data.summary}";

@@ -146,7 +146,7 @@ internal static class Server
     }
 }
 
-internal record SnapshotView(long revision,DateTimeOffset? updated,long level,long experience,int copies,
+internal record SnapshotView(long revision,DateTimeOffset? updated,DateTimeOffset? requested,long level,long experience,int copies,
     string[]? collection,string[]? decks,long kegs,long Gold,long Scraps,long Powder)
 {
     public string Describe(string section,string identity,bool enabled)
@@ -154,6 +154,8 @@ internal record SnapshotView(long revision,DateTimeOffset? updated,long level,lo
         string hint=enabled?"Синхронизация разрешена":"Синхронизация выключена";
         if(revision==0)return $"{hint}\nПрофиль ещё не передан. Разрешите обмен в разделе «Компьютеры» и выберите «Синхронизация» в лаунчере.\n\n{identity}";
         var stamp=$"{hint}   ·   Версия {revision}\nСохранено на сервере   {updated?.LocalDateTime:g}\n\n";
+        if(requested is {} contact&&section=="id")
+            stamp+=$"Последний запрос лаунчера   {contact.LocalDateTime:g}\n\n";
         return stamp+(section switch {
             "cards"=>"Карта (ID)     Обычные     ★ Премиальные\n\n"+string.Join("\n",collection!),
             "decks"=>"◆ Активная колода    ·    ★ Премиальная карта\n\n"+string.Join("\n\n",decks!),

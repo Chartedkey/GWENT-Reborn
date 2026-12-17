@@ -17,6 +17,8 @@ def card_name(template):
 
 def prepare_profiles(db):
     prepare_recovery(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS profile_contact_v1 (
+        profile_id TEXT PRIMARY KEY NOT NULL REFERENCES profile(id), requested TEXT NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS profile_state_v1 (
         profile_id TEXT PRIMARY KEY NOT NULL REFERENCES profile(id),
         revision INTEGER NOT NULL CHECK(revision>0), digest TEXT NOT NULL,
@@ -34,7 +36,7 @@ def exchange(db, installation, player, body):
     else:
         require(body["op"] == "read" and len(body) == 2)
     with db:
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute("""SELECT p.id, p.nickname, s.revision, s.digest, s.payload
             FROM profile p LEFT JOIN profile_state_v1 s ON p.id=s.profile_id
             WHERE p.installation_id=? AND p.local_id=?""", (uuid_text(installation), int(player))).fetchone()
@@ -45,6 +47,9 @@ def exchange(db, installation, player, body):
         if payload is not None:
             current = parse(payload)
             require(encode(current, player) == (payload, old))
+        # A validated request is not an acknowledgement from the launcher.
+        db.execute("INSERT OR REPLACE INTO profile_contact_v1 VALUES(?,?)",
+                   (uid, datetime.now(timezone.utc).isoformat()))
         if not write:
             return dict(result, status="read", data=current if payload else None)
         require(uid == body["profile"])
@@ -65,11 +70,12 @@ def exchange(db, installation, player, body):
 
 def profile_view(db, uid):
     """Administrative read model. No raw snapshot or credential leaves the core."""
-    row = db.execute("""SELECT p.local_id,s.revision,s.digest,s.payload,s.updated
-        FROM profile p LEFT JOIN profile_state_v1 s ON p.id=s.profile_id WHERE p.id=?""",
+    row = db.execute("""SELECT p.local_id,s.revision,s.digest,s.payload,s.updated,c.requested
+        FROM profile p LEFT JOIN profile_state_v1 s ON p.id=s.profile_id
+        LEFT JOIN profile_contact_v1 c ON c.profile_id=p.id WHERE p.id=?""",
                      (uuid_text(uid),)).fetchone()
     require(row is not None)
-    player, revision, digest, payload, updated = row
+    player, revision, digest, payload, updated, requested = row
     if not revision:
         return {"revision": 0}
     data = parse(payload)
@@ -87,7 +93,7 @@ def profile_view(db, uid):
         refs = [cards[c["id"]] for c in deck["user_cards"]]
         decks.append(("◆ " if deck["is_current"] else "") + deck["name"] + "  ·  " + deck["faction"]
                      + "\n" + "  ·  ".join(refs))
-    return dict(revision=revision, updated=updated, level=data.get("level",1),
+    return dict(revision=revision, updated=updated, requested=requested, level=data.get("level",1),
                 experience=data.get("experience",0), copies=len(cards),
                 collection=[f"{card_name(key)}     × {a}     ★ {b}" for key,(a,b) in sorted(counts.items())],
                 decks=decks, kegs=data["inventory"].get("1",0),
