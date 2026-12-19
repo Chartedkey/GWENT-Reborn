@@ -122,7 +122,7 @@ class Vault:
         self.core = core
         self.file = ordinary(core.config.state / "backup-policy.json")
         self.signal = threading.Event()
-        self.status = dict(state="off", free=None, checked=None)
+        self.status = dict(state="off", free=None, checkedAt=None)
         self.policy = DEFAULT.copy()
         self.broken = False
         if self.file.exists():
@@ -166,7 +166,7 @@ class Vault:
         if p["path"] != self.policy["path"]:
             p["sent"] = {}
         self.update(**p)
-        self.status = dict(state="waiting" if p["path"] else "off", free=None, checked=None)
+        self.status = dict(state="waiting" if p["path"] else "off", free=None, checkedAt=None)
         self.signal.set()
 
     def info(self):
@@ -228,7 +228,7 @@ class Vault:
             if self.policy is current:
                 if state != self.status["state"]:
                     logging.log(logging.INFO if state == "ready" else logging.WARNING, "External backup %s", state)
-                self.status = dict(state=state, free=free, checked=datetime.now().astimezone().isoformat())
+                self.status = dict(state=state, free=free, checkedAt=datetime.now().astimezone().isoformat())
 
     def work(self, stop):
         while not stop.is_set():

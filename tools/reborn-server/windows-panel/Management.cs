@@ -4,11 +4,11 @@ using System.Windows.Controls;
 
 namespace Reborn.Panel;
 
-internal record Inventory(int daily,int manual,Snapshot[] items);
-internal record Snapshot(string name,bool manual,bool valid,bool restored,DateTimeOffset? created,long? size,string? sha256)
+internal record Inventory(int daily,int manual,Snapshot[] items,string time,string path,bool credentials,string state,long? free,DateTimeOffset? checkedAt);
+internal record Snapshot(string name,bool manual,bool valid,bool restored,DateTimeOffset? created,long? size,string? sha256,bool pinned=false,bool sent=false)
 {
     public string Stamp=>created?.ToLocalTime().ToString("dd.MM.yyyy  HH:mm:ss")??"—";
-    public string Kind=>manual?"Ручная":"Ежедневная";
+    public string Kind=>(pinned?"◆ ":"")+(manual?"Ручная":"Ежедневная");
     public string State=>!valid?"Ошибка проверки":restored?"Восстановлена":"Проверена";
     public string Color=>valid?"#A5DA93":"#F4A990";
     public string Size=>size==null?"—":$"{size/1024.0:N0} КБ";
@@ -61,6 +61,8 @@ public partial class MainWindow
         SyncDevices();
         CheckCopies.IsEnabled=MakeBackup.IsEnabled=!busy&&healthy;
         RestoreCopy.IsEnabled=!busy&&healthy&&Snapshots.SelectedItem is Snapshot{valid:true,restored:false};
+        PinCopy.IsEnabled=ApplySnapshot.IsEnabled=!busy&&healthy&&Snapshots.SelectedItem is Snapshot{valid:true};
+        PolicyGroup.IsEnabled=!busy&&healthy;
         if(tray!=null)
         {
             tray.Text="Reborn Server · "+State.Text;
@@ -103,7 +105,8 @@ public partial class MainWindow
     {
         select??=(Snapshots.SelectedItem as Snapshot)?.name;
         var stock=await Server.Query<Inventory>("backup-list");
-        Retention.Text=$"Хранятся до {stock.daily} ежедневных и {stock.manual} ручных копий. Проверяются SHA-256 и целостность SQLite. Время указано по местным часам.";
+        BindVault(stock);
+        Retention.Text=$"Ежедневно в {stock.time} · Лимиты {stock.daily} ежедневных и {stock.manual} ручных. ◆ Защищена. Проверяются SHA-256 и целостность SQLite. Время указано по местным часам.";
         Stock.Text=stock.items.Length==0?"Копий пока нет":$"Локальные копии · {stock.items.Length}";
         Snapshots.ItemsSource=stock.items;
         Snapshots.SelectedItem=stock.items.FirstOrDefault(x=>x.name==select)??stock.items.FirstOrDefault();
@@ -113,8 +116,9 @@ public partial class MainWindow
 
     void SnapshotSelected(object sender,SelectionChangedEventArgs e)
     {
+        PinCopy.Content=Snapshots.SelectedItem is Snapshot{pinned:true}?"Снять защиту":"Защитить";
         if(Snapshots.SelectedItem is Snapshot s)
-            SnapshotInfo.Text=s.name+"\n"+(s.valid?"SHA-256  "+s.sha256:"Копия повреждена или недоступна. Восстановление заблокировано.");
+            SnapshotInfo.Text=s.name+(s.sent?"  ·  Отправлена":"")+"\n"+(s.valid?"SHA-256  "+s.sha256:"Копия повреждена или недоступна. Восстановление заблокировано.");
         SyncControls();
     }
 

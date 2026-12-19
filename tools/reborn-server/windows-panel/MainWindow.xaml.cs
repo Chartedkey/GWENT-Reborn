@@ -49,12 +49,13 @@ public partial class MainWindow : Window
             if(initialized)return;
             initialized=true;
             InstallTray();
+            LoadOptions();
             Paths();
             SyncControls();
             await Refresh();
             if(smoke){await Smoke();return;}
             timer.Start();
-            await CheckUpdates(false);
+            if(AutoCheck.IsChecked==true)await CheckUpdates(false);
         };
         Closed+=(_,_)=>{timer.Stop();DisposeTray();};
     }
@@ -124,8 +125,15 @@ public partial class MainWindow : Window
                     try{await ReadCopies();}
                     catch(Exception ex){Snapshots.ItemsSource=null;SnapshotInfo.Text="";Stock.Text="Копии недоступны";BackupNotice.Text=ex.Message;}
                 }
+                else if(Storage.IsVisible)
+                    await RefreshVault();
                 lastBackup=data.backup_utc;
-                if(Preferences.IsVisible)Paths();
+                if(Preferences.IsVisible)
+                {
+                    Paths();
+                    await ReadDevices();
+                    NetworkSummary.Text=$"Reborn Server {Updates.Current}   ·   "+NetworkState.Text;
+                }
                 if(Computers.IsVisible||People.IsVisible)await ReadDevices();
                 if(People.IsVisible)
                 {
@@ -153,6 +161,7 @@ public partial class MainWindow : Window
             if(!healthy&&IsVisible)
             {
                 Snapshots.ItemsSource=null;
+                ClearVault();
                 Stock.Text="Копии недоступны";
                 SnapshotInfo.Text="Запустите службу и проверьте её состояние в разделе «Обзор».";
             }

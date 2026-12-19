@@ -117,7 +117,15 @@ public partial class MainWindow
             await Maintain("restore",created);
             Check(File.Exists(Path.Combine(Server.Layout.Restored,created!.name,"reborn-server.sqlite3"))&&
                 !RestoreCopy.IsEnabled,"separate test restore");
+            Check(VaultCount.Text.Contains("МБ")&&VaultLink.Text=="Отключена","backup details");
             Capture("backups");
+            PolicyGroup.IsExpanded=true;
+            KeepDaily.Text="8";
+            await Configure();
+            Check(inventory?.daily==8,"save vault policy");
+            PolicyGroup.IsExpanded=true;
+            Capture("storage");
+            PolicyGroup.IsExpanded=false;
             Page(LogNav);
             await Refresh(true);
             LogQuery.Text="restore";
@@ -129,6 +137,10 @@ public partial class MainWindow
             Check(current?.startup=="Manual"&&running,"manual service start");
             await Command("startup","auto");
             Check(current?.startup=="Automatic"&&running,"auto service start");
+            var text=await Diagnose();
+            Check(text.Contains("18765")&&text.Contains("Структура базы")&&!text.Contains("Тест Windows"),"diagnostics");
+            ExportReport(Path.Combine(output,"synthetic.zip"),text);
+            ProbeResult.Text=text;
             Capture("settings");
             Page(Home);
             await Command("restart");

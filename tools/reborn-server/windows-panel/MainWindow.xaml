@@ -224,15 +224,67 @@
      </Grid>
     </StackPanel>
     <StackPanel x:Name="Storage" Visibility="Collapsed">
+     <UniformGrid Columns="4" Margin="-3,8,-3,8">
+      <Border Style="{StaticResource Card}" Margin="3" Padding="12"><StackPanel>
+       <TextBlock Style="{StaticResource Caption}" Text="Последняя копия"/>
+       <TextBlock x:Name="VaultLast" Margin="0,6,0,0" FontFamily="Segoe UI" FontSize="16" TextWrapping="Wrap" Foreground="{StaticResource Gold}" Text="—"/>
+      </StackPanel></Border>
+      <Border Style="{StaticResource Card}" Margin="3" Padding="12"><StackPanel>
+       <TextBlock Style="{StaticResource Caption}" Text="На сервере"/>
+       <TextBlock x:Name="VaultCount" Margin="0,6,0,0" FontFamily="Segoe UI" FontSize="16" TextWrapping="Wrap" Foreground="{StaticResource Gold}" Text="—"/>
+      </StackPanel></Border>
+      <Border Style="{StaticResource Card}" Margin="3" Padding="12"><StackPanel>
+       <TextBlock Style="{StaticResource Caption}" Text="Внешняя копия"/>
+       <TextBlock x:Name="VaultLink" Margin="0,6,0,0" FontFamily="Segoe UI" FontSize="16" TextWrapping="Wrap" Foreground="{StaticResource Gold}" Text="—"/>
+      </StackPanel></Border>
+      <Border Style="{StaticResource Card}" Margin="3" Padding="12"><StackPanel>
+       <TextBlock Style="{StaticResource Caption}" Text="Свободно снаружи"/>
+       <TextBlock x:Name="VaultSpace" Margin="0,6,0,0" FontFamily="Segoe UI" FontSize="16" TextWrapping="Wrap" Foreground="{StaticResource Gold}" Text="—"/>
+      </StackPanel></Border>
+     </UniformGrid>
+     <TextBlock x:Name="LinkDetail" Style="{StaticResource Caption}" Margin="4,2,4,10"/>
+     <Border Style="{StaticResource Card}" Padding="14">
+      <Expander x:Name="PolicyGroup" Foreground="#F6E8CA" Header="Расписание, хранение и сетевой диск">
+       <StackPanel Margin="4,12,4,2">
+        <WrapPanel>
+         <StackPanel Margin="0,0,18,8"><TextBlock Style="{StaticResource Caption}" Text="Время на сервере"/><TextBox x:Name="DailyTime" MaxLength="5" Text="00:00"/></StackPanel>
+         <StackPanel Margin="0,0,18,8"><TextBlock Style="{StaticResource Caption}" Text="Ежедневных копий"/><TextBox x:Name="KeepDaily" MaxLength="2" Text="7"/></StackPanel>
+         <StackPanel Margin="0,0,18,8"><TextBlock Style="{StaticResource Caption}" Text="Ручных копий"/><TextBox x:Name="KeepManual" MaxLength="2" Text="5"/></StackPanel>
+        </WrapPanel>
+        <TextBlock Style="{StaticResource Caption}" Text="Укажите время в формате ЧЧ:ММ и лимиты от 1 до 90. Сверх лимита хранятся защищённые и ожидающие отправки копии. На внешнем диске удалением управляете вы."/>
+        <TextBlock Text="Дополнительная папка" Margin="0,14,0,4"/>
+        <DockPanel>
+         <Button DockPanel.Dock="Right" Content="Обзор…" Click="BrowseDestination"/>
+         <Button DockPanel.Dock="Right" Content="Отключить" Click="ForgetDestination"/>
+         <TextBox x:Name="ExternalFolder" VerticalAlignment="Center" MaxLength="1000"/>
+        </DockPanel>
+        <TextBlock Style="{StaticResource Caption}" Text="Выберите отдельную закрытую папку или введите путь к сетевому диску. Оставьте поле пустым для хранения только на сервере. Службе нужны права на запись."/>
+        <TextBlock x:Name="CredentialHint" Style="{StaticResource Caption}" Margin="0,12,0,4"/>
+        <UniformGrid Columns="2">
+         <StackPanel Margin="0,0,6,0"><TextBlock Text="Пользователь NAS" Style="{StaticResource Caption}"/><TextBox x:Name="ShareUser" MaxLength="200"/></StackPanel>
+         <StackPanel><TextBlock Text="Пароль NAS" Style="{StaticResource Caption}"/>
+          <PasswordBox x:Name="ShareSecret" MaxLength="256" Background="#0B1011" Foreground="#EFDFBF" Padding="9" BorderBrush="#5B492E" FontSize="15"/></StackPanel>
+        </UniformGrid>
+        <WrapPanel Margin="0,8,0,0">
+         <Button Content="Сохранить и проверить" Click="SavePolicy" Background="#543A17"/>
+         <Button Content="Отменить изменения" Click="ResetPolicy"/>
+        </WrapPanel>
+       </StackPanel>
+      </Expander>
+     </Border>
      <WrapPanel Margin="0,16,0,6">
       <Button x:Name="MakeBackup" Content="Создать копию сейчас" Background="#543A17" Click="BackupAction"/>
       <Button x:Name="CheckCopies" Content="Проверить копии" Click="BackupAction"/>
       <Button Content="Открыть папку" Tag="backups" Click="Folder"/>
      </WrapPanel>
+     <TextBlock x:Name="BackupNotice" Margin="2,4" Foreground="{StaticResource Gold}" FontFamily="Segoe UI" FontSize="16" TextWrapping="Wrap"/>
      <TextBlock x:Name="Retention" Style="{StaticResource Caption}" Margin="4,6,0,15"/>
      <Border Style="{StaticResource Card}">
       <StackPanel>
-       <TextBlock x:Name="Stock" Style="{StaticResource Heading}" Text="Локальные копии"/>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="PinCopy" Content="Защитить" Click="ProtectSnapshot"/>
+        <TextBlock x:Name="Stock" Style="{StaticResource Heading}" Text="Локальные копии"/>
+       </DockPanel>
        <ListBox x:Name="Snapshots" MaxHeight="292" Background="Transparent" Foreground="#F6E8CA" BorderThickness="0"
             ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SnapshotSelected">
         <ListBox.ItemTemplate><DataTemplate>
@@ -256,7 +308,14 @@
        <Button Content="Открыть Restored" Tag="restored" Click="Folder"/>
       </WrapPanel>
      </StackPanel></Border>
-     <TextBlock x:Name="BackupNotice" Margin="2,14" Foreground="{StaticResource Gold}" FontFamily="Segoe UI" FontSize="16" TextWrapping="Wrap"/>
+
+     <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Heading}" Text="Восстановление всей базы"/>
+       <TextBlock Style="{StaticResource Caption}" Text="Откатит профили и историю всех игроков. Закройте игры и лаунчеры, отключите домашнюю сеть в «Компьютерах» и проверьте снимок отдельно. Служба перезапустится. Привязки устройств останутся прежними."/>
+       <Button x:Name="ApplySnapshot" Click="ReplaceAll" Content="Восстановить рабочую базу…" Foreground="#F5AE90" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+      </StackPanel>
+     </Border>
     </StackPanel>
     <StackPanel x:Name="Journal" Visibility="Collapsed">
      <DockPanel Margin="0,16,0,8">
@@ -317,7 +376,20 @@
      <Button Content="Обновить состояние" Click="Reload" HorizontalAlignment="Left" Margin="0,14,0,0"/>
     </StackPanel>
     <StackPanel x:Name="Preferences" Visibility="Collapsed">
-     <Border Style="{StaticResource Card}" Margin="0,18,0,0">
+     <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Heading}" Text="Диагностика сервера"/>
+       <TextBlock x:Name="NetworkSummary" Style="{StaticResource Caption}"/>
+       <WrapPanel Margin="-4,8,0,4">
+        <Button x:Name="ProbeButton" Content="Проверить" Click="ProbeClick" Background="#543A17"/>
+        <Button x:Name="ExportProbe" Content="Сохранить отчёт ZIP" Click="ExportClick" IsEnabled="False"/>
+        <Button Content="Домашняя сеть" Click="GoNetwork"/>
+        <Button Content="Копии" Click="GoVault"/>
+       </WrapPanel>
+       <TextBlock x:Name="ProbeResult" Style="{StaticResource Caption}" Text="Проверка не меняет параметры Windows, VPN и брандмауэра. В отчёт не включаются журналы, адреса устройств и данные игроков."/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Card}" Margin="0,14,0,0">
       <StackPanel>
        <TextBlock Text="Служба Windows" Style="{StaticResource Heading}"/>
        <DockPanel>
@@ -331,6 +403,8 @@
       <StackPanel>
        <TextBlock Text="Панель и значок в трее" Style="{StaticResource Heading}"/>
        <TextBlock x:Name="TrayInfo" Style="{StaticResource Caption}" Text="Панель не запускается при входе в Windows. Крестик скрывает окно. Вернуться можно через значок в трее или ярлык Reborn Server."/>
+       <CheckBox x:Name="CloseToTray" IsChecked="True" Foreground="#F6E8CA" FontFamily="Segoe UI" FontSize="15" Margin="0,12,0,6" Click="OptionsClick" Content="Сворачивать панель в трей при закрытии"/>
+       <CheckBox x:Name="AutoCheck" IsChecked="True" Foreground="#F6E8CA" FontFamily="Segoe UI" FontSize="15" Click="OptionsClick" Content="Проверять обновления при открытии панели"/>
        <WrapPanel Margin="0,12,0,0">
         <Button x:Name="HideWindow" Content="Свернуть в трей" Click="HideClick"/>
         <Button Content="Выйти из панели" Click="ExitClick" ToolTip="Служба продолжит работать"/>
@@ -342,7 +416,7 @@
       <StackPanel>
        <TextBlock Style="{StaticResource Heading}" Text="Подключение и файлы"/>
        <TextBlock Text="127.0.0.1:18765   ·   Только этот компьютер" Foreground="{StaticResource Gold}"/>
-       <TextBlock Style="{StaticResource Caption}" Text="Подключение игровых клиентов по домашней сети пока недоступно." Margin="0,6,0,12"/>
+       <TextBlock Style="{StaticResource Caption}" Text="Состояние домашней сети и доступ устройств показаны в разделе «Компьютеры»." Margin="0,6,0,12"/>
        <TextBox x:Name="PathDetails" IsReadOnly="True" TextWrapping="Wrap"/>
        <WrapPanel Margin="0,8,0,0">
         <Button Content="Папка сервера" Click="Folder"/>

@@ -79,7 +79,7 @@ public partial class MainWindow
         if(!smoke)_=Refresh();
     }
 
-    void HideClick(object sender,RoutedEventArgs e)=>Close();
+    void HideClick(object sender,RoutedEventArgs e)=>Hide();
     void ExitClick(object sender,RoutedEventArgs e)=>ExitPanel();
     async void StopExitClick(object sender,RoutedEventArgs e)=>await ManageService("stop",true);
 
@@ -94,6 +94,7 @@ public partial class MainWindow
     {
         base.OnClosing(e);
         if(exiting||tray==null||e.Cancel)return;
+        if(CloseToTray.IsChecked!=true&&!busy)return;
         e.Cancel=true;
         Hide();
         if(notified||smoke)return;
