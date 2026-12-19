@@ -196,6 +196,7 @@ class Core:
         self.backup_lock = threading.Lock()
         self.last_verified = None
         self.vault = Vault(self)
+        self.outcome = None
 
     def daily(self, now=None):
         with self.backup_lock:
@@ -280,6 +281,10 @@ class Core:
         action, args = request["action"], request.get("args", {})
         if action in ("backup", "restore", "backup-list", "backup-config", "backup-status", "backup-pin"):
             return self.maintenance(action, args)
+        if action == "restore-outcome":
+            if self.outcome and self.outcome[0] == args.get("nonce"):
+                return self.outcome[1]
+            raise ValueError("Restore not confirmed")
         if action in ("overview", "profile-list"):
             with connection(self.config.database, read_only=True) as db:
                 if action == "profile-list":
@@ -318,10 +323,18 @@ def respond(value):
     print(json.dumps(value, separators=(",", ":")), flush=True)
 
 
-def run(config, single_root=False):
+def run(config, single_root=False, request_restore=None):
     with exclusive(config.state):
         core = Core(config, single_root)
         recovery.recover(core)
+        if request_restore:
+            name, digest, nonce = request_restore
+            try:
+                result = recovery.replace(core, name, digest)
+                core.outcome = (nonce, result)
+            except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
+                logging.error("Full restore rejected (%s)", type(error).__name__)
+                recovery.recover(core)
         prepare(config)
         with HealthServer(("127.0.0.1", config.port), HealthHandler) as http:
             http.config = config
@@ -366,12 +379,7 @@ if __name__ == "__main__":
     logging.basicConfig(handlers=[handler], level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     try:
-        if "--apply" in sys.argv[2:]:
-            with exclusive(state):
-                result = recovery.replace(Core(Config(state), single_root), *sys.argv[-2:])
-                respond({"ok": True, "result": result})
-        else:
-            run(Config(state), single_root)
+        run(Config(state), single_root, sys.argv[-3:] if "--apply" in sys.argv[2:] else None)
     except Exception:
         logging.exception("Core failed")
         raise

@@ -161,35 +161,15 @@ internal static class Program
             if(config.RootElement.GetProperty("enabled").GetBoolean())
                 throw new InvalidOperationException("Отключите домашнюю сеть в разделе «Компьютеры».");
         }
-        var active=service.Status==ServiceControllerStatus.Running;
-        if(!active && service.Status!=ServiceControllerStatus.Stopped)
-            throw new InvalidOperationException("Дождитесь завершения операции со службой.");
-        if(active)Stop(service);
-        string reply;
-        try
-        {
-            var start=new ProcessStartInfo(Path.Combine(Home,"python","python.exe")) {
-                WorkingDirectory=Home, UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true,
-                StandardOutputEncoding=Utf8, ArgumentList={"-I","-B","-u","-X","utf8",
-                    Path.Combine(Home,"tools","reborn-server","windows","core.py"),State}
-            };
-            if(Layout.Single)start.ArgumentList.Add("--single-root");
-            foreach(var value in new[]{"--apply",name,hash})start.ArgumentList.Add(value);
-            using var job=Process.Start(start)??throw new IOException("Ядро недоступно.");
-            reply=await job.StandardOutput.ReadToEndAsync();
-            await job.WaitForExitAsync();
-            if(job.ExitCode!=0)throw new IOException("Восстановление не завершено. Проверьте копию и журнал.");
-        }
-        finally
-        {
-            if(active)
-            {
-                service.Start();
-                service.WaitForStatus(ServiceControllerStatus.Running,Timeout);
-            }
-        }
-        Console.WriteLine(reply.Trim());
-        return 0;
+        if(service.Status!=ServiceControllerStatus.Running)
+            throw new InvalidOperationException("Сначала запустите службу.");
+        Stop(service);
+        // Temporary SCM parameters are used once. Python runs under the service SID
+        // so ACLs of both the safety snapshot and the replaced DB belong to the host.
+        string nonce=Guid.NewGuid().ToString("N");
+        service.Start(["restore-all",name,hash,nonce]);
+        service.WaitForStatus(ServiceControllerStatus.Running,Timeout);
+        return await Request("restore-outcome",new {nonce});
     }
 
     static async Task<int> Main(string[] args)

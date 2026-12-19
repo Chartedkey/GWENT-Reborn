@@ -9,7 +9,8 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
-from tempfile import TemporaryDirectory, NamedTemporaryFile
+from tempfile import NamedTemporaryFile
+from uuid import uuid4
 import threading
 
 from backups import DATABASE, MANIFEST, copy_file, manifest_for
@@ -105,9 +106,11 @@ def deliver(item, remote, digest, still_current):
     if dest.exists():
         verify(dest)
         return
-    with TemporaryDirectory(prefix=".reborn-", dir=remote) as folder:
-        stage = Path(folder) / item.name
-        stage.mkdir()
+    # Inherit the destination ACL. A 0700 temp directory on SMB would be
+    # restricted to the Windows service SID instead of the remote principal.
+    stage = remote / (".reborn-" + uuid4().hex)
+    stage.mkdir()
+    try:
         for filename in (DATABASE, MANIFEST):
             copy_file(item / filename, stage / filename)
         verify(stage)
@@ -115,6 +118,11 @@ def deliver(item, remote, digest, still_current):
             return
         stage.rename(dest)
         verify(dest)
+    finally:
+        if ordinary(stage).is_dir():
+            for filename in (DATABASE, MANIFEST):
+                ordinary(stage / filename).unlink(missing_ok=True)
+            stage.rmdir()
 
 
 class Vault:

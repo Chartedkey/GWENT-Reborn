@@ -132,6 +132,8 @@ try:
     wait_for("ready")
     assert (mirror/later['name']/'manifest.json').is_file()
     policy("")
+    run('pwsh', '-NoProfile', '-NonInteractive', '-File', Path(__file__).with_name('test_share.ps1'))
+    print('PASS local SMB delivery after SCM restart, DPAPI, digest', flush=True)
     print("PASS external storage, disconnect, unavailable at boot, resume after reconnect",flush=True)
 
     result('backup-pin',saved['name'],saved['sha256'],'true')
