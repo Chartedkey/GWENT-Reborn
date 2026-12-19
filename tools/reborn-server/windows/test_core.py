@@ -255,6 +255,97 @@ class WindowsCore(unittest.TestCase):
         self.assertEqual(len(list(parent.iterdir())), 7)
         self.assertEqual(marker.read_bytes(), b"safe")
 
+    def policy(self, path="", **kwargs):
+        config = dict(time="00:00", daily=2, manual=1, path=str(path))
+        return self.send("backup-config", **{**config, **kwargs})
+
+    def test_schedule_and_pins(self):
+        from datetime import datetime
+        prepare(self.config)
+        for arg in (dict(time="24:00"), dict(daily=0), dict(manual=True), dict(path=str(self.state))):
+            with self.assertRaises(ValueError):
+                self.policy(**arg)
+        self.policy(time="17:30")
+        self.core.daily(datetime(2026, 12, 1, 17, 29))
+        self.assertEqual(self.send("backup-list")["items"], [])
+        for day in (1, 1, 2, 3):
+            self.core.daily(datetime(2026, 12, day, 17, 30))
+        self.assertEqual(len(self.send("backup-list")["items"]), 2)
+        old = self.send("backup")
+        self.send("backup-pin", **old, pinned=True)
+        self.core = Core(self.config)
+        self.assertEqual(self.send("backup-status")["time"], "17:30")
+        for _ in range(3):
+            self.send("backup")
+        rows = self.send("backup-list")["items"]
+        self.assertEqual([r["name"] for r in rows if r["pinned"]], [old["name"]])
+        self.assertEqual(sum(r["manual"] for r in rows), 2)
+        self.send("backup-pin", **old, pinned=False)
+        self.send("backup")
+        self.assertEqual(len(self.send("backup-list")["items"]), 3)
+
+    def test_disconnected_volume_restart_and_conflict(self):
+        prepare(self.config)
+        remote = self.root / "Резерв"
+        self.policy(remote)
+        first = self.send("backup")
+        self.core.vault.tick()
+        self.assertEqual(self.send("backup-status")["state"], "offline")
+        second = self.send("backup")
+        self.core = Core(self.config)
+        remote.mkdir()
+        self.core.vault.tick()
+        self.assertEqual(self.send("backup-status")["state"], "ready")
+        for item in (first, second):
+            self.assertEqual(manifest_for(remote / item["name"])["sha256"], item["sha256"])
+        remote.rename(self.root / "unplugged")
+        third = self.send("backup")
+        self.core.vault.tick()
+        self.assertEqual(self.send("backup-status")["state"], "offline")
+        self.assertEqual(self.send("overview")["profiles"], 0)
+        (self.root / "unplugged").rename(remote)
+        conflict = remote / third["name"]
+        conflict.mkdir()
+        (conflict / self.db.name).write_bytes(b"other")
+        self.core.vault.tick()
+        self.assertEqual(self.send("backup-status")["state"], "conflict")
+        self.assertEqual((conflict / self.db.name).read_bytes(), b"other")
+        conflict.rename(remote / "keep")
+        self.core.vault.tick()
+        self.assertEqual(manifest_for(conflict)["sha256"], third["sha256"])
+        self.policy()
+        self.assertEqual(self.send("backup-status")["state"], "off")
+
+    def test_full_recovery_interruption_and_reversal(self):
+        import recovery
+        from unittest.mock import patch
+        prepare(self.config)
+        self.send("profile-create", installation_id=str(uuid4()), local_id=71, nickname="First")
+        selected = self.send("backup")
+        self.send("profile-create", installation_id=str(uuid4()), local_id=72, nickname="Second")
+        before = self.send("profile-list")
+        with self.assertRaises(ValueError):
+            recovery.replace(self.core, selected["name"], "0"*64)
+        devices = self.state / "devices-v1.json"
+        devices.write_bytes(b'{"enabled":true}')
+        with self.assertRaises(ValueError):
+            recovery.replace(self.core, selected["name"], selected["sha256"])
+        devices.unlink()
+        actual = recovery.install
+        def crash(*args):
+            actual(*args)
+            raise SystemExit
+        with patch.object(recovery, "install", crash), self.assertRaises(SystemExit):
+            recovery.replace(self.core, selected["name"], selected["sha256"])
+        self.core = Core(self.config)
+        recovery.recover(self.core)
+        self.assertEqual(self.send("profile-list"), before)
+        safety = recovery.replace(self.core, selected["name"], selected["sha256"])
+        self.assertEqual(self.send("overview")["profiles"], 1)
+        self.assertIn(safety["name"], self.core.vault.policy["pins"])
+        recovery.replace(self.core, safety["name"], safety["sha256"])
+        self.assertEqual(self.send("profile-list"), before)
+
     @unittest.skipUnless(os.name == "nt", "Windows volumes")
     def test_unc_rejected_before_access(self):
         with self.assertRaises(ValueError):

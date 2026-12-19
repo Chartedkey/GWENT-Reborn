@@ -99,6 +99,54 @@ try:
     assert json.loads(run(cli,'health'))['status']=='ok'
     assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','profiles','history','recovery','backups','journal','settings'))
     print('PASS WPF, tray hide/reopen, backup/restore, log search, startup modes, screenshots, service after panel exit', flush=True)
+    import time
+    mirror = temp / "mirror-w210"
+    mirror.mkdir()
+    run("icacls", mirror, "/grant", r"NT SERVICE\RebornServerW1:(OI)(CI)M")
+
+    def policy(folder, **extra):
+        data = dict(path=str(folder), time="00:00", daily=7, manual=5, **extra)
+        p = subprocess.run([cli, 'backup-config'], input=json.dumps(data).encode(), capture_output=True, timeout=30)
+        assert not p.returncode, (p.returncode, p.stderr)
+        assert 'password' not in p.stdout.decode()
+    def wait_for(status):
+        for _ in range(40):
+            value = result('backup-status')['state']
+            if value == status:
+                return
+            time.sleep(.5)
+        raise AssertionError((value, status))
+
+    policy(mirror)
+    wait_for("ready")
+    assert (mirror/saved['name']/'manifest.json').exists()
+    offline = temp / "unplugged-w210"
+    mirror.rename(offline)
+    later = result('backup')
+    wait_for("offline")
+    run(cli,'restart')
+    wait_for("offline")
+    assert result('profile-list') == before
+    offline.rename(mirror)
+    policy(mirror)
+    wait_for("ready")
+    assert (mirror/later['name']/'manifest.json').is_file()
+    policy("")
+    print("PASS external storage, disconnect, unavailable at boot, resume after reconnect",flush=True)
+
+    result('backup-pin',saved['name'],saved['sha256'],'true')
+    result('profile-create',uuid4(),478,'After')
+    run(cli,'restore-all',saved['name'],'0'*64,'--confirm',fail=True)
+    assert result('overview')['profiles']==3
+    undo = result('restore-all',saved['name'],saved['sha256'],'--confirm')
+    assert result('profile-list')==before
+    assert result('history',a['id'])[0]['status']=='agreed'
+    assert any(i['name']==undo['name'] and i['pinned'] for i in result('backup-list')['items'])
+    result('restore-all',undo['name'],undo['sha256'],'--confirm')
+    assert result('overview')['profiles']==3
+    result('restore-all',saved['name'],saved['sha256'],'--confirm')
+    assert result('profile-list')==before
+    print("PASS whole database, safety copy, rollback, service restart and unchanged history",flush=True)
     os.environ['REBORN_CI_VOLUME'] = 'ignored-after-registration'
     link.unlink()
     link.mkdir()

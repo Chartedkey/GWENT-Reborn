@@ -1,4 +1,4 @@
-"""Upgrade the released-for-testing 0.2.7 layout on a clean Windows Actions runner."""
+"""Upgrade the released-for-testing 0.2.8 layout on a clean Windows Actions runner."""
 import json
 import os
 from pathlib import Path
@@ -26,7 +26,7 @@ try:
     os.environ["REBORN_CI_VOLUME"] = volume
     run(Path("original/candidate/RebornServerSetup.exe").resolve(), "--ci")
     version = root / "App/server-version.txt"
-    assert version.read_text().strip() == "0.2.7.0"
+    assert version.read_text().strip() == "0.2.8.0"
     account = result("profile-create", str(uuid4()), "28", "До обновления")
     sys.path.insert(0,str(root/"App/tools/reborn-server/windows"))
     from core import connection, exchange
@@ -35,24 +35,24 @@ try:
                 currencies=[dict(currency=dict(id=i,name=v),amount=42,expiration=[])
                             for i,v in enumerate(("Gold","Scraps","Powder"),1)])
     with connection(root/"Data/reborn-server.sqlite3") as db:
-        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='profile_event_v1'").fetchone()
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE name='profile_event_v1'").fetchone()
         exchange(db,account["installation_id"],"28",dict(op="publish",player="28",profile=account["id"],
                  base=[0,""],data=data,digest=encode(data,28)[1]))
     name = result("backup")["name"]
     del os.environ["REBORN_CI_VOLUME"]
     run(Path("candidate/RebornServerSetup.exe").resolve(), "--ci")
-    assert version.read_text().strip() == "0.2.8.0"
+    assert version.read_text().strip() == "0.2.9.0"
     assert result("profile-list") == [account]
     view = result("profile-view",account["id"])
     assert view["experience"] == 432 and view["Gold"] == 42 and view["revision"] == 1
-    assert result("profile-events",account["id"])["events"] == []
+    assert result("profile-events",account["id"])["events"]
     copy = result("profile-copy",account["id"],"1")["token"]
     assert result("profile-events",account["id"])["events"][0]["token"] == copy
     assert any(i["name"] == name and i["valid"] for i in result("backup-list")["items"])
     assert json.loads(run(cli, "health"))["status"] == "ok"
     assert (root / "Reborn Server.lnk").is_file()
     assert not (Path(os.environ["ProgramData"]) / "RebornServerW1").exists()
-    print("PASS 0.2.7 -> 0.2.8, original drive, startup, profile, verified backup and shortcut")
+    print("PASS 0.2.8 -> 0.2.9, original drive, startup, profile, verified backup and shortcut")
 finally:
     if cli.exists():
         run(cli, "uninstall")

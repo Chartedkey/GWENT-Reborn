@@ -146,6 +146,52 @@ internal static class Program
         return response.RootElement.GetProperty("ok").GetBoolean() ? 0 : 1;
     }
 
+    // A whole-database restore is deliberately absent from the TCP and named-pipe APIs.
+    // The local administrator must stop network access, select a verified SHA and confirm.
+    static async Task<int> RestoreAll(ServiceController service, string name, string hash)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"\Areborn-[0-9]{4}-[0-9]{2}-[0-9]{2}(-manual-[0-9]{6}Z-[a-f0-9]{32})?\z")
+            || hash.Length!=64 || !hash.All(Uri.IsHexDigit)
+            || !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+            throw new InvalidOperationException("Проверьте права администратора и выбранную копию.");
+        var file=Path.Combine(State,"devices-v1.json");
+        if(File.Exists(file))
+        {
+            using var config=JsonDocument.Parse(File.ReadAllBytes(file));
+            if(config.RootElement.GetProperty("enabled").GetBoolean())
+                throw new InvalidOperationException("Отключите домашнюю сеть в разделе «Компьютеры».");
+        }
+        var active=service.Status==ServiceControllerStatus.Running;
+        if(!active && service.Status!=ServiceControllerStatus.Stopped)
+            throw new InvalidOperationException("Дождитесь завершения операции со службой.");
+        if(active)Stop(service);
+        string reply;
+        try
+        {
+            var start=new ProcessStartInfo(Path.Combine(Home,"python","python.exe")) {
+                WorkingDirectory=Home, UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true,
+                StandardOutputEncoding=Utf8, ArgumentList={"-I","-B","-u","-X","utf8",
+                    Path.Combine(Home,"tools","reborn-server","windows","core.py"),State}
+            };
+            if(Layout.Single)start.ArgumentList.Add("--single-root");
+            foreach(var value in new[]{"--apply",name,hash})start.ArgumentList.Add(value);
+            using var job=Process.Start(start)??throw new IOException("Ядро недоступно.");
+            reply=await job.StandardOutput.ReadToEndAsync();
+            await job.WaitForExitAsync();
+            if(job.ExitCode!=0)throw new IOException("Восстановление не завершено. Проверьте копию и журнал.");
+        }
+        finally
+        {
+            if(active)
+            {
+                service.Start();
+                service.WaitForStatus(ServiceControllerStatus.Running,Timeout);
+            }
+        }
+        Console.WriteLine(reply.Trim());
+        return 0;
+    }
+
     static async Task<int> Main(string[] args)
     {
         try
@@ -221,7 +267,17 @@ internal static class Program
                     if (service.Status == ServiceControllerStatus.Stopped) service.Start();
                     service.WaitForStatus(ServiceControllerStatus.Running, Timeout);
                     return 0;
-                case ["backup-list"] or ["backup"] or ["probe"] or ["overview"] or ["profile-list"]: return await Request(args[0], new {});
+                case ["restore-all",var snapshot,var hash,"--confirm"]:
+                    return await RestoreAll(service,snapshot,hash);
+                case ["backup-config"]:
+                    if (!Console.IsInputRedirected || service.Status!=ServiceControllerStatus.Running)
+                        throw new InvalidOperationException("Требуется запущенная служба и ввод JSON.");
+                    Console.InputEncoding=Utf8;
+                    using(var policy=JsonDocument.Parse(Console.ReadLine()??""))
+                        return await Request("backup-config",policy.RootElement);
+                case ["backup-pin",var keyName,var digest,var flag]:
+                    return await Request("backup-pin",new {name=keyName,sha256=digest,pinned=bool.Parse(flag)});
+                case ["backup-status"] or ["backup-list"] or ["backup"] or ["probe"] or ["overview"] or ["profile-list"]: return await Request(args[0], new {});
                 case ["restore", var name]: return await Request("restore", new { name });
                 case ["profile-create", var installation, var local, var nickname]:
                     return await Request("profile-create", new { installation_id = installation,

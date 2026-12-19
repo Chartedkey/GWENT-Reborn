@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly:AssemblyFileVersion("0.2.8.0")]
+[assembly:AssemblyFileVersion("0.2.9.0")]
 [assembly:AssemblyProduct("Reborn Server")]
 class Setup
 {

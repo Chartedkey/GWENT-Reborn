@@ -1,7 +1,7 @@
-name: Server 0.2.8 profile transfer
+name: Server 0.2.9 profile transfer
 on:
   push:
-    branches: [exp/w29-profile-recovery]
+    branches: [exp/w210-w211-server]
 permissions:
   contents: read
 jobs:

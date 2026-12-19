@@ -15,6 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server import Config, HealthHandler, HealthServer, backup_worker
 from backups import BackupCycle, check_database, manifest_for, restore, snapshot
 from dependency_archive import ordinary
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import recovery
+from vault import Vault
 from profile_recovery import admin
 from profile_data import exchange, prepare_profiles, profile_view
 from store import (DATABASE, SCHEMA_VERSION, connection, create_profile, get_profile,
@@ -24,7 +27,6 @@ from store import (DATABASE, SCHEMA_VERSION, connection, create_profile, get_pro
 # have their own monotonic revision, independent of PRAGMA user_version.
 REVISION = 1
 BUNDLE = re.compile(r"reborn-\d{4}-\d\d-\d\d(-manual-\d{6}Z-[a-f0-9]{32})?")
-KEEP_DAILY, KEEP_MANUAL = 7, 5
 
 
 def local_root(path):
@@ -154,9 +156,9 @@ def history(db, uid):
     return matches
 
 
-def prune(parent):
+def prune(parent, vault):
     latest = None
-    for manual, limit in ((False, KEEP_DAILY), (True, KEEP_MANUAL)):
+    for manual, limit in ((False, vault.policy["daily"]), (True, vault.policy["manual"])):
         verified = []
         for item in parent.iterdir():
             if not BUNDLE.fullmatch(item.name) or ("-manual-" in item.name) != manual:
@@ -164,13 +166,14 @@ def prune(parent):
             if not ordinary(item).is_dir() or {f.name for f in item.iterdir()} != {DATABASE, "manifest.json"}:
                 continue
             try:
-                manifest_for(item)
+                digest = manifest_for(item)["sha256"]
             except (ValueError, OSError, sqlite3.Error):
                 logging.warning("Skipped invalid snapshot %s", item.name)
                 continue
             stamp = ordinary(item / "manifest.json").stat().st_mtime
             latest = max(latest or stamp, stamp)
-            verified.append(item)
+            if not vault.retain(item, digest):
+                verified.append(item)
         for item in sorted(verified, key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)[limit:]:
             ordinary(item / DATABASE).unlink()
             ordinary(item / "manifest.json").unlink()
@@ -180,6 +183,9 @@ def prune(parent):
 
 
 class Core:
+    bundle = BUNDLE
+    verify = staticmethod(verify_revision)
+
     def __init__(self, config, single_root=False):
         self.config = config
         self.cycle = BackupCycle(config)
@@ -189,13 +195,20 @@ class Core:
             self.restored = local_root(config.state.parent / "Restored")
         self.backup_lock = threading.Lock()
         self.last_verified = None
+        self.vault = Vault(self)
 
-    def daily(self):
+    def daily(self, now=None):
         with self.backup_lock:
             previous = self.cycle.today
-            self.cycle.snapshot_tick()
+            now = now or datetime.now()
+            if now.strftime("%H:%M") < self.vault.policy["time"]:
+                if self.last_verified is None and self.cycle.local.is_dir():
+                    self.last_verified = prune(self.cycle.local, self.vault)
+                return
+            self.cycle.snapshot_tick(now.date())
             if self.cycle.today != previous:
-                self.last_verified = prune(self.cycle.local)
+                self.last_verified = prune(self.cycle.local, self.vault)
+                self.vault.signal.set()
 
     def inventory(self, parent):
         # Explicit refresh only. Like rotation, ignore unknown names and never follow links.
@@ -204,7 +217,7 @@ class Core:
             for bundle in parent.iterdir():
                 if not BUNDLE.fullmatch(bundle.name):
                     continue
-                row = dict(name=bundle.name, manual="-manual-" in bundle.name, valid=False,
+                row = dict(name=bundle.name, pinned=bundle.name in self.vault.policy["pins"], manual="-manual-" in bundle.name, valid=False,
                            restored=False, created=None, size=None, sha256=None)
                 try:
                     ordinary(bundle)
@@ -213,27 +226,41 @@ class Core:
                     manifest = manifest_for(bundle)
                     with connection(bundle / DATABASE, read_only=True) as db:
                         verify_revision(db)
-                    row.update(valid=True, size=manifest["size"], sha256=manifest["sha256"],
+                    row.update(valid=True, sent=self.vault.policy["sent"].get(bundle.name)==manifest["sha256"], size=manifest["size"], sha256=manifest["sha256"],
                                restored=ordinary(self.restored / bundle.name).exists())
                 except (OSError, ValueError, TypeError, OverflowError, sqlite3.Error):
                     logging.warning("Snapshot verification failed: %s", bundle.name)
                 items.append(row)
-        return dict(daily=KEEP_DAILY, manual=KEEP_MANUAL,
+        return dict(**self.vault.info(),
                     items=sorted(items, key=lambda row: row["created"] or "", reverse=True))
 
     def maintenance(self, action, args):
         with self.backup_lock:
             parent = ordinary(self.cycle.local)
+            if action == "backup-config":
+                self.vault.configure(args)
+                if parent.is_dir():
+                    self.last_verified = prune(parent, self.vault)
+                return self.vault.info()
+            if action == "backup-status":
+                return self.vault.info()
             if action == "backup-list":
                 return self.inventory(parent)
             if action == "backup":
                 bundle = snapshot(self.config.database, parent, datetime.now(timezone.utc).date(), manual=True)
                 logging.info("Manual snapshot verified %s", bundle.name)
-                self.last_verified = prune(parent)
+                self.last_verified = prune(parent, self.vault)
+                self.vault.signal.set()
                 return {"name": bundle.name, "sha256": manifest_for(bundle)["sha256"]}
             name = args.get("name", "")
             if not isinstance(name, str) or not BUNDLE.fullmatch(name):
                 raise ValueError("Invalid snapshot name")
+            if action == "backup-pin":
+                recovery.checked(self, name, args["sha256"])
+                if type(args["pinned"]) is not bool:
+                    raise ValueError("Expected boolean")
+                self.vault.pin(name, args["pinned"])
+                return {"pinned": args["pinned"]}
             target = ordinary(self.restored / name / DATABASE)
             target.parent.mkdir(parents=True, exist_ok=False)
             try:
@@ -251,7 +278,7 @@ class Core:
         if not isinstance(request, dict) or request.get("version") != 1:
             raise ValueError("Invalid protocol version")
         action, args = request["action"], request.get("args", {})
-        if action in ("backup", "restore", "backup-list"):
+        if action in ("backup", "restore", "backup-list", "backup-config", "backup-status", "backup-pin"):
             return self.maintenance(action, args)
         if action in ("overview", "profile-list"):
             with connection(self.config.database, read_only=True) as db:
@@ -293,8 +320,9 @@ def respond(value):
 
 def run(config, single_root=False):
     with exclusive(config.state):
-        prepare(config)
         core = Core(config, single_root)
+        recovery.recover(core)
+        prepare(config)
         with HealthServer(("127.0.0.1", config.port), HealthHandler) as http:
             http.config = config
             stop = threading.Event()
@@ -302,6 +330,8 @@ def run(config, single_root=False):
             daily = threading.Thread(target=backup_worker, args=(core.daily, 60, stop), daemon=True)
             health.start()
             daily.start()
+            worker = threading.Thread(target=core.vault.work, args=(stop,), daemon=True)
+            worker.start()
             logging.info("Ready at 127.0.0.1:%d", http.server_port)
             try:
                 respond({"ok": True, "port": http.server_port})
@@ -311,7 +341,7 @@ def run(config, single_root=False):
                         if request == {"action": "shutdown", "version": 1}:
                             break
                         result = core.command(request)
-                        if request["action"] not in ("overview", "profile-list", "profile-view", "profile-events", "history", "backup-list"):
+                        if request["action"] not in ("overview", "profile-list", "profile-view", "profile-events", "history", "backup-list", "backup-status"):
                             logging.info("Completed %s", request["action"])
                         respond({"ok": True, "result": result})
                     except (KeyError, TypeError, ValueError, OSError, sqlite3.Error, AttributeError) as error:
@@ -319,6 +349,8 @@ def run(config, single_root=False):
                         respond({"ok": False, "error": type(error).__name__})
             finally:
                 stop.set()
+                core.vault.signal.set()
+                worker.join(timeout=1)
                 http.shutdown()
                 health.join()
                 daily.join()
@@ -327,14 +359,19 @@ def run(config, single_root=False):
 
 if __name__ == "__main__":
     state = local_root(Path(sys.argv[1]))
-    single_root = sys.argv[2:] == ["--single-root"]
+    single_root = "--single-root" in sys.argv[2:]
     logs = local_root(state.parent / "Logs") if single_root else state
     handler = RotatingFileHandler(ordinary(logs / "core.log"), maxBytes=1048576,
                                   backupCount=3, encoding="utf-8")
     logging.basicConfig(handlers=[handler], level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     try:
-        run(Config(state), single_root)
+        if "--apply" in sys.argv[2:]:
+            with exclusive(state):
+                result = recovery.replace(Core(Config(state), single_root), *sys.argv[-2:])
+                respond({"ok": True, "result": result})
+        else:
+            run(Config(state), single_root)
     except Exception:
         logging.exception("Core failed")
         raise

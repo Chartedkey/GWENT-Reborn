@@ -77,19 +77,29 @@ internal static class Server
 {
     public static readonly string Home = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
     public static readonly Installation Layout = Installation.FromHome(Home);
-    public static async Task<string> Run(params string[] args)
+    public static Task<string> Run(params string[] args)=>Execute(null,args);
+    public static async Task<string> Execute(string? input,params string[] args)
     {
         var start = new ProcessStartInfo(Path.Combine(Home,"RebornServer.exe"))
         {
             WorkingDirectory=Home, UseShellExecute=false, CreateNoWindow=true,
-            RedirectStandardError=true, RedirectStandardOutput=true,
+            RedirectStandardInput=input!=null, RedirectStandardError=true, RedirectStandardOutput=true,
             StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
         };
         foreach(var arg in args) start.ArgumentList.Add(arg);
         using var p = Process.Start(start) ?? throw new IOException("CLI не запущен");
+        if(input!=null)
+        {
+            await p.StandardInput.BaseStream.WriteAsync(Encoding.UTF8.GetBytes(input+"\n"));
+            p.StandardInput.Close();
+        }
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
-        try { await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(args[0]=="restart"?100:55)); }
+        try
+        {
+            if(args[0]=="restore-all")await p.WaitForExitAsync();
+            else await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(args[0]=="restart"?100:55));
+        }
         catch(TimeoutException) { if(!p.HasExited)p.Kill(); throw; }
         if (p.ExitCode==3 && args is ["health"])
             throw new System.Net.Http.HttpRequestException("Локальная HTTP-проверка недоступна.");
