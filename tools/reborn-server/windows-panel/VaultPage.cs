@@ -178,6 +178,12 @@ public partial class MainWindow
     async void ReplaceAll(object sender,RoutedEventArgs e)
     {
         if(Snapshots.SelectedItem is not Snapshot{valid:true} item||busy)return;
+        if(!item.restored)
+        {
+            MessageBox.Show(this,"Сначала нажмите «Восстановить отдельно» и проверьте снимок в папке Restored.",
+                "Проверка снимка",MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
         if(MessageBox.Show(this,$"Заменить базу ВСЕХ игроков снимком за {item.Stamp}?\n\nБолее поздние изменения и матчи останутся только в защищённой страховочной копии. Привязки и настройки не изменятся. Перед повторным подключением сверьте профили.\n\nСлужба будет остановлена и запущена снова.",
             "Восстановление всей базы",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         await VaultOperation(async ()=>{

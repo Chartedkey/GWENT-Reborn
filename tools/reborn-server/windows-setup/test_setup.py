@@ -95,7 +95,8 @@ try:
     saved = result('backup')
     restored = Path(result('restore',saved['name'])['database'])
     assert restored.is_relative_to(root / 'Restored') and restored.is_file()
-    run(home/'ControlCenter/ControlCenter.exe','--smoke')
+    run('pwsh', '-NoProfile', '-NonInteractive', '-File', Path(__file__).with_name('test_share.ps1'))
+    print('PASS WPF mapped drive to UNC, local SMB delivery after SCM restart, DPAPI, digest', flush=True)
     assert json.loads(run(cli,'health'))['status']=='ok'
     assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','profiles','history','recovery','backups','journal','settings'))
     print('PASS WPF, tray hide/reopen, backup/restore, log search, startup modes, screenshots, service after panel exit', flush=True)
@@ -132,10 +133,6 @@ try:
     wait_for("ready")
     assert (mirror/later['name']/'manifest.json').is_file()
     policy("")
-    run('pwsh', '-NoProfile', '-NonInteractive', '-File', Path(__file__).with_name('test_share.ps1'))
-    print('PASS local SMB delivery after SCM restart, DPAPI, digest', flush=True)
-    print("PASS external storage, disconnect, unavailable at boot, resume after reconnect",flush=True)
-
     result('backup-pin',saved['name'],saved['sha256'],'true')
     result('profile-create',uuid4(),478,'After')
     run(cli,'restore-all',saved['name'],'0'*64,'--confirm',fail=True)

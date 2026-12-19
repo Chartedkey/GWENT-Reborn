@@ -330,6 +330,12 @@ class WindowsCore(unittest.TestCase):
         devices.write_bytes(b'{"enabled":true}')
         with self.assertRaises(ValueError):
             recovery.replace(self.core, selected["name"], selected["sha256"])
+        second = next(p for p in before if p["nickname"] == "Second")
+        bound = dict(installation=second["installation_id"], player="72")
+        devices.write_text(json.dumps(dict(enabled=False, devices=[bound])))
+        with self.assertRaises(ValueError):
+            recovery.replace(self.core, selected["name"], selected["sha256"])
+        self.assertEqual(self.send("profile-list"), before)
         devices.unlink()
         actual = recovery.install
         def crash(*args):

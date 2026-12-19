@@ -185,6 +185,7 @@ def prune(parent, vault):
 class Core:
     bundle = BUNDLE
     verify = staticmethod(verify_revision)
+    prepare = staticmethod(prepare)
 
     def __init__(self, config, single_root=False):
         self.config = config

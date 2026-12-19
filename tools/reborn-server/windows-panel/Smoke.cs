@@ -14,6 +14,8 @@ public partial class MainWindow
         try
         {
             if(!File.Exists(Path.Combine(output,"synthetic-only")))throw new IOException("Test fixture required");
+            if(Environment.GetEnvironmentVariable("REBORN_TEST_UNC") is {} unc)
+                Check(ResolveFolder(@"Z:\Backups\Reborn")==unc+@"\Backups\Reborn","mapped drive resolution");
             await UpdateChecks.Run();
             var visual=(FrameworkElement)Content;
             void Capture(string name)

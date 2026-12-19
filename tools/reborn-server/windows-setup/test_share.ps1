@@ -31,6 +31,17 @@ try {
     if ($LASTEXITCODE) {throw 'Fixture ACL'}
     New-SmbShare -Name $id -Path $share -ChangeAccess $account -Temporary | Out-Null
     try {
+        $drive = 'Z'
+        if (Get-PSDrive -Name $drive -ErrorAction SilentlyContinue) {throw 'Expected spare drive letter'}
+        $login = [pscredential]::new($account,(ConvertTo-SecureString $secret -AsPlainText -Force))
+        New-PSDrive -Name $drive -PSProvider FileSystem -Root $unc -Persist -Credential $login | Out-Null
+        try {
+            $env:REBORN_TEST_UNC = $unc
+            $panel = Join-Path (Split-Path $cli) 'ControlCenter\ControlCenter.exe'
+            if ((Start-Process $panel -ArgumentList '--smoke' -PassThru -Wait).ExitCode) {throw 'Panel smoke test'}
+        } finally {
+            Remove-PSDrive -Name $drive -Force
+        }
         Set-TestDestination $unc
         Confirm-Delivery
         & $cli restart
