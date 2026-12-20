@@ -93,7 +93,11 @@ internal sealed partial class LauncherForm : Form
         aiSettings.Controls.Add(settings);
         aiSettings.ForeColor = ForeColor;
         Build();
-        if (storageB2) InstallHome(footer);
+        if (storageB2)
+        {
+            InstallHome(footer);
+            Disposed += (_, _) => aiSettings.Dispose();
+        }
         readiness.Tick += (_, _) => RefreshPlay();
         readiness.Start();
         if (storageB2)
@@ -215,7 +219,7 @@ internal sealed partial class LauncherForm : Form
 
         table.Controls.Add(new Label { Text = "GWENT: Reborn", AutoSize = true,
             Font = new(Font.FontFamily, 27, FontStyle.Bold), ForeColor = Color.FromArgb(237, 199, 116) });
-        table.Controls.Add(new Label { Text = T("Сервер остановлен. Доступна подготовка клиента.", "Server stopped. Client preparation is available."), AutoSize = true });
+        if (!storageB2) table.Controls.Add(new Label { Text = T("Сервер остановлен. Доступна подготовка клиента.", "Server stopped. Client preparation is available."), AutoSize = true });
         if (legacyExists && !storageB2)
             table.Controls.Add(new Label { AutoSize = true, MaximumSize = new(535, 0), Text = T(
                 "Обнаружена прежняя установка. Эта сборка использует отдельные профили и настройки.",
@@ -498,6 +502,7 @@ internal sealed partial class LauncherForm : Form
                 using var registration = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
                 registration.CancelAfter(TimeSpan.FromMinutes(2));
                 offline.CreateProfileAsync(AppContext.BaseDirectory, username, registration.Token).GetAwaiter().GetResult();
+                profileName = username;
             }
             string? sync=null;
             bool linked=preferences.LinkedPlayer is long saved && connection!=null && lanPlayer==saved;

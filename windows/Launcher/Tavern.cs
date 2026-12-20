@@ -9,7 +9,7 @@ internal sealed partial class LauncherForm
     private void InstallHome(Control footer)
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        var area = Screen.FromControl(this).WorkingArea;
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         int width = Math.Clamp(Math.Min(area.Width - 48, (area.Height - 80) * 3 / 2), 750, 1152);
         MinimumSize = SizeFromClientSize(new(750, 500));
         ClientSize = new(width, width * 2 / 3);
@@ -155,7 +155,7 @@ internal sealed partial class LauncherForm
         internal void FocusPlay() { if (Actions[1].Enabled) Actions[1].Focus(); }
         internal void Sync()
         {
-            if (IsDisposed || app.IsDisposed) return;
+            if (IsDisposed || Disposing || app.IsDisposed || app.Disposing) return;
             var free = !app.busy && app.table.Enabled;
             var active = app.play?.Enabled == true;
             string T(string ru, string en) => app.T(ru, en);
@@ -174,7 +174,7 @@ internal sealed partial class LauncherForm
             network.Text = (app.lanConnection is null ? "" : "●  ") +
                 (app.lanStatus.Text.Length == 0 ? T("Автономная игра", "Offline play") : app.lanStatus.Text);
             network.ForeColor = app.lanConnection is null ? Color.Cornsilk : Color.PaleGreen;
-            message.Text = !active && free && !app.lanDesired ?
+            message.Text = !active && free && !app.lanDesired && app.status.Text == T("Приложение готово к диагностике.", "Diagnostics available.") ?
                 T("Настройки → ", "Settings → ") + app.gameGate?.Text : app.status.Text;
             version.Text = T("Версия ", "Version ") + Installed;
         }

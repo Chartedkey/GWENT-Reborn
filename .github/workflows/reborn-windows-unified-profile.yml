@@ -89,7 +89,12 @@ jobs:
           New-Item -ItemType Directory -Force "$core/../../../Profiles" | Out-Null
           & "$core/runtime/python/python.exe" -X utf8 -B windows/tools/TestLanLauncher.py "$core"
           if ($LASTEXITCODE) { throw 'LAN launcher regression.' }
-      - name: Pair both shipped adapters with the server history candidate
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Windows-Tavern-UI
+          path: ${{ runner.temp }}/Tavern.png
+          if-no-files-found: error
+      - name: Pair both shipped adapters with the released server
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
