@@ -1,7 +1,7 @@
 name: macOS Tavern and Wine candidate
 on:
   push:
-    branches: [exp/w33-macos]
+    branches: [exp/w34-macos]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,8 +23,8 @@ jobs:
           base="$RUNNER_TEMP/profile-base"
           assets="$RUNNER_TEMP/session-assets"
           mkdir -p "$base/install" "$assets"
-          curl --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.28/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
-          printf '%s  %s\n' 28c21dd712efd818c84de30a90d5dbd58c4e8e1fc08d4e692142007b1f370f9f "$base.zip" | shasum -a 256 -c
+          curl --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.29/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
+          printf '%s  %s\n' 5b8d5e06407d73526aa5c1de249832682460dd8b7993fb761b7d2b040adb0e01 "$base.zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$base.zip" "$base/install"
           app="$base/install/GWENT Reborn/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
@@ -34,7 +34,7 @@ jobs:
             cp "$resources/mac/session-assets/$file" "$assets/"
           done
           REBORN_ADAPTER_WORK="$RUNNER_TEMP/adapter" bash mac/build-ai-session.sh "$assets" "$resources/mac/session-assets"
-          mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/candidate" 0.1.8-test.29 "$assets"
+          mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/candidate" 0.1.8-test.30 "$assets"
           echo "BASE_RESOURCES=$resources" >> "$GITHUB_ENV"
       - name: Check signed package, profile copy, Storage E and LAN roles
         run: |
@@ -98,9 +98,9 @@ jobs:
           PYTHONPATH="$resources/mac/lan" "$python" -P -B "$RUNNER_TEMP/proof-src/tools/reborn-server/windows/test_sync.py" "$resources/mac" "$RUNNER_TEMP/proof/Test.dll" "$source/gwent-ai/server/deploy"
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           bash mac/ci_wine_loader.sh "$RUNNER_TEMP"
-          echo "Wine environment control using signed test.28"
+          echo "Wine environment control using signed test.29"
           "$BASE_RESOURCES/python/bin/python3" -B mac/ci_wine_casual.py "$BASE_RESOURCES/mac" "$RUNNER_TEMP/lan-source.zip" "$RUNNER_TEMP"
-          echo "Wine environment in signed test.29 candidate"
+          echo "Wine environment in signed test.30 candidate"
           "$python" -B mac/ci_wine_casual.py "$resources/mac" "$RUNNER_TEMP/lan-source.zip" "$RUNNER_TEMP"
           "$python" -B mac/ci_lan_launcher.py "$app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -112,11 +112,11 @@ jobs:
           if-no-files-found: error
       - name: Verify signed full and component updates, rollback and recovery
         run: |
-          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/candidate" mac-v0.1.8-test.28 mac-v0.1.8-test.29
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/candidate" mac-v0.1.8-test.29 mac-v0.1.8-test.30
           (cd "$RUNNER_TEMP/candidate"; shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: GWENT-Reborn-macOS-Tavern-test.29
+          name: GWENT-Reborn-macOS-Tavern-test.30
           if-no-files-found: error
           compression-level: 0
           path: |

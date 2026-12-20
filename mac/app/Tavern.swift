@@ -129,12 +129,14 @@ final class TavernView: NSView {
 
 struct TavernCatalog: Decodable {
     struct Deck: Decodable {
-        let name, tip, source: String
+        let name, tip, source, family, change: String
+        let tags: [Int]
         let leader, count, f: Int
         let cards: [[Int]]
     }
     struct Detail: Decodable { let name, text, info: String }
     let names: [String:String]
+    let categories: [String]
     let decks: [Deck]
     let details: [String:Detail]
 }

@@ -97,6 +97,10 @@ final class DeckBrowser: NSView {
     private let catalog: TavernCatalog
     private let factions = GoldPicker(frame: .zero, pullsDown: false)
     private let decks = GoldPicker(frame: .zero, pullsDown: false)
+    private let categories = GoldPicker(frame: .zero, pullsDown: false)
+    private let variants = GoldPicker(frame: .zero, pullsDown: false)
+    private var groups = [[Int]]()
+    private var change = ""
     private let list = NSScrollView()
     private var rows = [CardRow]()
     private var header = "", tip = "", selected = "", name = "", effect = "", metal = "Gold"
@@ -118,13 +122,17 @@ final class DeckBrowser: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 1080, height: 690))
         wantsLayer = true
         factions.addItems(withTitles: ["Все фракции", "Нильфгаард", "Скоя’таэли", "Чудовища", "Север", "Скеллиге"])
-        for picker in [factions, decks] {
+        categories.addItems(withTitles: catalog.categories)
+        for (picker,label) in [(factions,"Фракция"),(categories,"Категория"),(decks,"Колода"),(variants,"Вариант")] {
+            picker.setAccessibilityLabel(label)
             picker.target = self
             picker.isBordered = false
             addSubview(picker)
         }
         factions.action = #selector(filter)
-        decks.action = #selector(changeDeck)
+        categories.action = #selector(filter)
+        decks.action = #selector(changeFamily)
+        variants.action = #selector(changeDeck)
         list.hasVerticalScroller = true
         list.autohidesScrollers = true
         list.drawsBackground = false
@@ -137,37 +145,84 @@ final class DeckBrowser: NSView {
     override func layout() {
         super.layout()
         let s = scale, m = margin
-        let split = floor(bounds.width*0.41)
-        factions.frame = NSRect(x: m, y: 19*s, width: split-m, height: 40*s)
-        decks.frame = NSRect(x: split+16*s, y: 19*s, width: bounds.width-m-split-16*s, height: 40*s)
-        for picker in [factions, decks] { picker.font = face(21*s) }
-        list.frame = NSRect(x: m, y: 155*s, width: bounds.width/2-m-12*s, height: bounds.height-155*s-m)
+        let gap = round(12*s), w = bounds.width-2*m
+        let first = floor(w*0.24), second = floor(w*0.26)
+        factions.frame = NSRect(x: m, y: 19*s, width: first, height: 40*s)
+        categories.frame = NSRect(x: m+first+gap, y: 19*s, width: second, height: 40*s)
+        let end = m+first+second+2*gap
+        decks.frame = NSRect(x: end, y: 19*s, width: bounds.width-m-end, height: 40*s)
+        variants.frame = NSRect(x: end, y: 66*s, width: decks.frame.width, height: 34*s)
+        for picker in [factions, categories, decks, variants] { picker.font = face(19*s) }
+        let top: CGFloat = change.isEmpty ? 165*s : 192*s
+        list.frame = NSRect(x: m, y: top, width: bounds.width/2-m-12*s, height: bounds.height-top-m)
         let h = floor(max(21, min(31*s, list.bounds.height/CGFloat(min(17,max(1,rows.count))))))
-        let w = list.contentSize.width
-        list.documentView?.setFrameSize(NSSize(width: w, height: h*CGFloat(rows.count)))
+        let rowWidth = list.contentSize.width
+        list.documentView?.setFrameSize(NSSize(width: rowWidth, height: h*CGFloat(rows.count)))
         for (i,row) in rows.enumerated() {
-            row.frame = NSRect(x: 0, y: CGFloat(i)*h, width: w, height: h)
+            row.frame = NSRect(x: 0, y: CGFloat(i)*h, width: rowWidth, height: h)
             row.font = face(max(13,min(20*s,h*0.68)))
         }
         needsDisplay = true
     }
 
     @objc private func filter() {
+        let f = factions.indexOfSelectedItem, category = categories.indexOfSelectedItem
+        let ids = catalog.decks.indices.filter { i in
+            let d = catalog.decks[i]
+            return (f == 0 || f == d.f) && (category == 0 || d.tags.contains(category))
+        }
+        let grouped = Dictionary(grouping: ids) { catalog.decks[$0].family }
+        groups = grouped.values.sorted { $0[0] < $1[0] }
         decks.removeAllItems()
-        let f = factions.indexOfSelectedItem
-        for (index, deck) in catalog.decks.enumerated() where f == 0 || deck.f == f {
-            decks.addItem(withTitle: deck.name)
-            decks.lastItem?.tag = index
+        decks.isEnabled = !groups.isEmpty
+        for group in groups {
+            let first = catalog.decks[group[0]]
+            decks.addItem(withTitle: group.count == 1 ? first.name : "\(first.family)  ·  \(group.count)")
+        }
+        if groups.isEmpty {
+            decks.addItem(withTitle: "Нет колод")
+            variants.removeAllItems()
+            variants.isHidden = true
+            generation += 1
+            header = "Нет колод по выбранным фильтрам"
+            tip = "Выберите другую категорию или все фракции."
+            change = ""
+            rows.removeAll()
+            list.documentView = nil
+            pictures.removeAll()
+            selected = ""
+            pinned = false
+            image = nil
+            setAccessibilityLabel(header)
+            needsLayout = true
+            needsDisplay = true
+            return
         }
         decks.selectItem(at: 0)
+        changeFamily()
+    }
+
+    @objc private func changeFamily() {
+        let i = decks.indexOfSelectedItem
+        guard groups.indices.contains(i) else { return }
+        let group = groups[i]
+        variants.removeAllItems()
+        variants.isHidden = group.count < 2
+        for (number,index) in group.enumerated() {
+            variants.addItem(withTitle: "\(number+1)/\(group.count)  ·  \(catalog.decks[index].name)")
+            variants.lastItem?.tag = index
+        }
+        variants.selectItem(at: 0)
         changeDeck()
     }
 
     @objc private func changeDeck() {
-        guard let index = decks.selectedItem?.tag else { return }
+        guard let index = variants.selectedItem?.tag else { return }
         let deck = catalog.decks[index]
         header = "\(factions.itemTitle(at: deck.f)) · \(deck.count) карт · \(deck.source)"
+        if categories.indexOfSelectedItem == 2 { header += " · Кандидат" }
         tip = deck.tip
+        change = deck.change
         let panel = RowPanel(frame: .zero)
         rows.removeAll()
         for (i,pair) in ([[deck.leader, 1]] + deck.cards).enumerated() {
@@ -232,12 +287,16 @@ final class DeckBrowser: NSView {
         ink.setFill()
         inner.fill()
         rim(inner)
-        paint(header, NSRect(x: m, y: 63*s, width: w, height: 31*s), 20*s)
+        let line = list.frame.minY-12*s
+        let labelWidth = variants.isHidden ? w : variants.frame.minX-m-8*s
+        paint(header, NSRect(x: m, y: 66*s, width: labelWidth, height: 34*s), 18*s)
         let hint = NSAttributedString(string: tip, attributes: [.font: face(16*s), .foregroundColor: ivory])
-        hint.draw(with: NSRect(x: m, y: 96*s, width: w, height: 45*s), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        hint.draw(with: NSRect(x: m, y: 105*s, width: w, height: 46*s), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        if !change.isEmpty { paint(change, NSRect(x: m, y: 150*s, width: w, height: 25*s), 16*s, gold) }
         gold.setFill()
-        NSRect(x: m, y: 139*s, width: w, height: 1).fill()
-        paint("◆", NSRect(x: 0, y: 127*s, width: bounds.width, height: 24*s), 14*s, gold, centered: true)
+        NSRect(x: m, y: line, width: w, height: 1).fill()
+        paint("◆", NSRect(x: 0, y: line-12*s, width: bounds.width, height: 24*s), 14*s, gold, centered: true)
+        guard !groups.isEmpty else { return }
         rim(list.frame.insetBy(dx: -2, dy: -2))
         drawPortrait(in: pane)
     }
@@ -270,7 +329,7 @@ final class DeckBrowser: NSView {
             NSApp.applicationIconImage.draw(in: crest, from: .zero, operation: .sourceOver, fraction: 0.85, respectFlipped: true, hints: nil)
         }
         Ornament.place(metal, art)
-        let f = catalog.decks[decks.selectedItem?.tag ?? 0].f
+        let f = catalog.decks[variants.selectedItem?.tag ?? 0].f
         let dyes: [NSColor] = [.brown, .brown, .systemGreen, .systemRed, .systemBlue, .systemPurple]
         let tint = dyes[f].blended(withFraction: 0.38, of: .black) ?? ink
         let flag = NSBezierPath()
@@ -295,7 +354,7 @@ final class DeckBrowser: NSView {
     // Synthetic prose as long as the longest client description. No game files in CI.
     func verifyLongCard() -> Bool {
         name = "Проверка длинного описания"
-        effect = String(repeating: "Длинное описание карты в окне. ", count: 6) + "Конец."
+        effect = String(repeating: "Длинное описание карты в окне. ", count: 8) + "Конец."
         metal = "Silver"
         needsDisplay = true
         guard let bitmap = bitmapImageRepForCachingDisplay(in: bounds) else { return false }
@@ -309,12 +368,25 @@ final class DeckBrowser: NSView {
         rows.last?.hover?()
         let retained = pinned && selected == String(row.tag)
         selectCard(row)
+        guard groups.count == 51, variants.numberOfItems == 8 else { return false }
+        variants.selectItem(at: 3)
+        changeDeck()
+        guard header.contains("53732"), change.contains("Мардрём"), !pinned else { return false }
         for f in 1...5 {
             factions.selectItem(at: f)
             filter()
             if rows.isEmpty || pinned || !bounds.contains(list.frame) || !bounds.contains(pane) { return false }
         }
+        categories.selectItem(at: 4)
+        filter()
+        guard groups.isEmpty, rows.isEmpty, !decks.isEnabled, selected.isEmpty else { return false }
         factions.selectItem(at: 0)
+        for (i,total) in [78,10,10,35,9,34,19].enumerated() {
+            categories.selectItem(at: i)
+            filter()
+            guard groups.flatMap({ $0 }).count == total, decks.isEnabled else { return false }
+        }
+        categories.selectItem(at: 0)
         filter()
         return retained && !pinned
     }

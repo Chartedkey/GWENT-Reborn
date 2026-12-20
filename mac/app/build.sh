@@ -16,7 +16,7 @@ resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources/mac/app"
 cp "$root/mac/app/"{Reborn.icns,Tavern.png} "$resources/"
 cp "$root/tools/tavern-ui/"*.png "$resources/"
-cp "$root/tools/"tavern.{py,json} "$resources/mac/"
+cp "$root/tools/"tavern.{py,json} "$root/tools/tavern-notices.txt" "$resources/mac/"
 for file in portable.py dependency-registry.json prototype.py overlay.py profile_registration.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py launch_options.py THIRD-PARTY-NOTICES.md; do
   cp "$root/mac/$file" "$resources/mac/"
 done

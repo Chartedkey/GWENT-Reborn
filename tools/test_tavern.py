@@ -13,12 +13,34 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     result = json.loads(subprocess.check_output([sys.executable, '-B', path / 'tavern.py', root]))
     decks = result['decks']
-    assert len(decks) == 9 and {d['f'] for d in decks} == set(range(1, 6))
-    assert len(result['names']) == 112 and not result['details']
+    assert len(decks) == 78 and {d['f'] for d in decks} == set(range(1, 6))
+    assert len(result['names']) == 342 and not result['details']
     for d in decks:
         assert d['tip'] and str(d['leader']) in result['names']
         assert 25 <= d['count'] == sum(n for k, n in d['cards']) <= 40
         assert all(str(k) in result['names'] and n in (1, 2, 3) for k, n in d['cards'])
+    assert len(result["categories"]) == 7
+    assert (path / "tavern-notices.txt").is_file()
+    assert len({(d["f"], d["leader"], tuple(sorted(map(tuple, d["cards"])))) for d in decks}) == 78
+    assert len({d["file"] for d in decks}) == len({d["name"] for d in decks}) == 78
+    assert {str(i) for d in decks for i in [d["leader"]] + [p[0] for p in d["cards"]]} == set(result["names"])
+    families = {}
+    for d in decks:
+        assert len(dict(d["cards"])) == len(d["cards"])
+        assert d["tags"] == sorted(set(d["tags"])) and set(d["tags"]) <= set(range(1,7))
+        assert len(set(d["tags"]) & {3,4,5}) == 1
+        assert d["family"] and d["source"] and len(d["sha256"]) == 64
+        family = families.setdefault(d["family"], [])
+        assert bool(family) == bool(d["change"])
+        if family:
+            assert d["leader"] == family[0]["leader"] and d["f"] == family[0]["f"]
+        family.append(d)
+    assert len(families) == 51 and sum(len(g)>1 for g in families.values()) == 13
+    assert [sum(t in d["tags"] for d in decks) for t in range(1,7)] == [10,10,35,9,34,19]
+    for f in range(1,6):
+        assert all(sum(d["f"] == f and t in d["tags"] for d in decks) == 2 for t in [1,2])
+    assert sum(201781 in dict(d["cards"]) for d in decks if 6 in d["tags"]) == 3
+    assert "Мардрём" in next(d["change"] for d in decks if "53732" in d["source"])
     assert not list(root.iterdir())
     bad = root / 'Game/Client/Gwent_Data/StreamingAssets/data_definitions'
     bad.parent.mkdir(parents=True)
