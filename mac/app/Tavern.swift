@@ -20,6 +20,11 @@ final class TavernButton: NSButton {
         addTrackingArea(area)
         tracking = area
     }
+    override func becomeFirstResponder() -> Bool {
+        let focused = super.becomeFirstResponder()
+        if focused { hover?() }
+        return focused
+    }
     override func mouseEntered(with event: NSEvent) { hot = true; needsDisplay = true; hover?() }
     override func mouseExited(with event: NSEvent) { hot = false; needsDisplay = true }
     override func draw(_ dirtyRect: NSRect) {
@@ -33,7 +38,7 @@ final class TavernButton: NSButton {
             path.lineWidth = primary || focused ? 2 : 1
             path.stroke()
         }
-        let color = isEnabled ? (lit ? gold : ivory) : .lightGray
+        let color = isEnabled ? (lit ? gold : ivory) : .gray
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byTruncatingTail
@@ -114,7 +119,7 @@ final class TavernView: NSView {
         ink.setFill()
         bounds.fill()
         scene.draw(in: rect(0,0,1536,1024), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard animated, window?.isKeyWindow == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         for (x,y) in [(1271,400),(1343,290),(1430,455)] {
             let glow = NSColor.orange.withAlphaComponent(CGFloat.random(in: 0.06...0.22))
             NSGradient(starting: glow, ending: .clear)?.draw(in: rect(CGFloat(x-86), CGFloat(y-86),172,172), relativeCenterPosition: .zero)
@@ -144,6 +149,7 @@ final class DeckBrowser: NSView {
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let load: (Int, @escaping ([String:String]) -> Void) -> Void
     private var selected = ""
+    private var pinned = false
     private var pictures = [String:String]()
     private var generation = 0
 
@@ -194,7 +200,7 @@ final class DeckBrowser: NSView {
             let row = TavernButton(frame: NSRect(x: 1, y: CGFloat((rows.count-1-i)*35), width: 286, height: 34))
             row.title = (i == 0 ? "Лидер · " : "\(pair[1]) × ") + (catalog.details[key]?.name ?? catalog.names[key] ?? key)
             row.toolTip = row.title
-            row.hover = { [weak self] in self?.showCard(key) }
+            row.hover = { [weak self] in if self?.pinned == false { self?.showCard(key) } }
             row.target = self
             row.action = #selector(selectCard(_:))
             row.tag = pair[0]
@@ -202,6 +208,7 @@ final class DeckBrowser: NSView {
         }
         list.documentView = panel
         panel.scroll(NSPoint(x: 0, y: max(0, panel.frame.height-list.contentSize.height)))
+        pinned = false
         pictures = [:]
         generation += 1
         showCard(String(deck.leader))
@@ -214,7 +221,18 @@ final class DeckBrowser: NSView {
             }
         }
     }
-    @objc private func selectCard(_ sender: NSButton) { showCard(String(sender.tag)) }
+    @objc private func selectCard(_ sender: NSButton) {
+        let key = String(sender.tag)
+        pinned = !pinned || selected != key
+        showCard(key)
+    }
+    func verifySelection() -> Bool {
+        guard let row = list.documentView?.subviews.first as? TavernButton else { return false }
+        selectCard(row)
+        let retained = pinned && selected == String(row.tag)
+        selectCard(row)
+        return retained && !pinned
+    }
     private func showCard(_ key: String) {
         selected = key
         image.image = pictures[key].flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
@@ -223,6 +241,7 @@ final class DeckBrowser: NSView {
         } else {
             detail.stringValue = (catalog.names[key] ?? key) + "\n\nДля описаний и иллюстраций подготовьте клиент Open Beta 0.9.24.3.432."
         }
+        if pinned { detail.stringValue = "◆ Закреплено · Нажмите ещё раз\n" + detail.stringValue }
         detail.toolTip = detail.stringValue
     }
 }

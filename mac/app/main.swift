@@ -422,13 +422,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateHome() {
         let row = tavern.buttons
-        row[0].title = profileName + "  ⌄"
+        let profileTitle = profileName + "  ⌄"
+        if row[0].title != profileTitle { row[0].title = profileTitle }
         for (b, enabled) in zip(row, [profiles.isEnabled, play.isEnabled, !loadingCatalog && !busy, !busy,
                                       true, export.isEnabled, update.isEnabled]) {
             if b.isEnabled != enabled { b.isEnabled = enabled }
         }
         tavern.network.stringValue = (lanConnection == nil ? "" : "●  ") + lanStatus.stringValue
         tavern.network.toolTip = lanStatus.stringValue
+        tavern.network.textColor = lanConnection == nil ? tavern.version.textColor : .systemGreen
         tavern.notice.stringValue = ready || busy ? status.stringValue : "Настройки → " + status.stringValue
         tavern.notice.toolTip = status.stringValue
     }
@@ -542,7 +544,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func layout() {
-        let heading = NSTextField(labelWithString: "GWENT Reborn")
+        let heading = NSTextField(labelWithString: "Настройки")
         heading.font = NSFont.systemFont(ofSize: 24, weight: .semibold)
         let subtitle = NSTextField(labelWithString: versionLabel(String(installedTag.dropFirst(5))))
         subtitle.textColor = .secondaryLabelColor
@@ -569,25 +571,26 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         progress.style = .bar
         progress.isIndeterminate = true
         let back = button("‹ В таверну", #selector(home))
-        let options = NSStackView(views: [
-            option("Тексты карт", language), option("Сложность ИИ", difficulty),
-            option("Воркеры", workers), option("Графика", graphics)
-        ])
+        func section(_ text: String) -> NSTextField {
+            let field = NSTextField(labelWithString: text)
+            field.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+            return field
+        }
+        let options = NSStackView(views: [option("Тексты карт", language), option("Графика", graphics), effects])
         options.spacing = 18
-        let timing = NSStackView(views: [
-            option("Скорость поиска", speed), option("Темп Practice", pace)
-        ])
-        timing.spacing = 18
         receiveTests.state = settings.object(forKey: "receiveTestBuilds") as? Bool == true ? .on : .off
         let maintenance = NSStackView(views: [update, rollback, importLegacy])
-        let actions = NSStackView(views: [choose, play, profiles, lanModeButton])
-        let secondary = NSStackView(views: [openRoot, dependencies, export])
-        let network = NSStackView(views: [syncButton, copyLanAddressButton, copyLanCodeButton, copyLanTrustButton])
-        let body = NSStackView(views: [NSStackView(views: [back, heading, subtitle]), options, timing, status, progress, actions, lanStatus, network,
-                                       secondary, maintenance, receiveTests, effects])
+        let actions = NSStackView(views: [profiles, lanModeButton, syncButton])
+        let secondary = NSStackView(views: [choose, dependencies, openRoot, play])
+        let network = NSStackView(views: [copyLanAddressButton, copyLanCodeButton, copyLanTrustButton])
+        let body = NSStackView(views: [NSStackView(views: [back, heading, subtitle]),
+            section("Профили и подключение"), actions, lanStatus, network,
+            section("Игровое окружение и озвучка"), secondary, status, progress,
+            section("Локализация и оформление"), options,
+            section("Обслуживание"), maintenance, NSStackView(views: [receiveTests, export])])
         body.orientation = .vertical
         body.alignment = .leading
-        body.spacing = 13
+        body.spacing = 10
         body.translatesAutoresizingMaskIntoConstraints = false
         let panel = NSView()
         panel.addSubview(body)
@@ -1600,15 +1603,34 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         launcher.ready = true
         launcher.settings = try! LauncherSettings(launcher.root.appendingPathComponent("Settings/Launcher.json"))
         launcher.layout()
-        for width: CGFloat in [750, 960, 1420] {
-            launcher.tavern.setFrameSize(NSSize(width: width, height: width / 1.5))
+        launcher.finish("Проверка интерфейса")
+        let fixture = URL(fileURLWithPath: temporary).appendingPathComponent("Tavern.png")
+        let originalSize = launcher.window.contentView!.bounds.size
+        for (width, height) in [(750,500), (1280,550), (800,850), (1420,946), (960,640)] {
+            launcher.tavern.setFrameSize(NSSize(width: CGFloat(width), height: CGFloat(height)))
             launcher.tavern.layoutSubtreeIfNeeded()
             require(launcher.tavern.buttons.allSatisfy { launcher.tavern.bounds.contains($0.frame) && $0.action != nil && $0.frame.height > 25 }, "Tavern layout")
         }
+        if role == "host" {
+            let view = launcher.tavern
+            view.alphaValue = 1
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try! bitmap.representation(using: .png, properties: [:])!.write(to: fixture)
+            let json = try! Data(contentsOf: launcher.mac.appendingPathComponent("tavern.json"))
+            var sample = try! JSONSerialization.jsonObject(with: json) as! [String:Any]
+            sample["details"] = [String:String]()
+            let catalog = try! JSONDecoder().decode(TavernCatalog.self, from: JSONSerialization.data(withJSONObject: sample))
+            let browser = DeckBrowser(catalog) { _,_ in exit(1) }
+            require(browser.verifySelection(), "Deck leader pin")
+        }
+        launcher.tavern.setFrameSize(originalSize)
         launcher.showSettings()
         launcher.home()
         require(launcher.window.contentView === launcher.tavern, "Tavern navigation")
         launcher.lanDesired = true
+        launcher.refresh()
+        require(!launcher.tavern.buttons[1].isEnabled, "Play must wait for LAN")
         defer { launcher.stopLan() }
 
         let address = environment["REBORN_CI_LAN_ADDRESS"] ?? "127.0.0.1"
