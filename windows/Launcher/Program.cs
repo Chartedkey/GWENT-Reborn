@@ -56,9 +56,12 @@ internal static class Program
 
             if (interactive && File.Exists(storage.PathFor(LauncherForm.PendingRestore)))
                 LauncherForm.RunStorageMaintenance(storage, new OfflineRuntime(storage.Root, storage), "recover");
+            if (args is ["--tavern-smoke"])
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             ApplicationConfiguration.Initialize();
             if (args is ["--tavern-smoke"])
             {
+                Console.WriteLine("Tavern: creating packaged launcher");
                 using var test = new LauncherForm(storage, storageB2: true);
                 test.VerifyHome();
                 return 0;

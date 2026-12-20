@@ -67,6 +67,7 @@ internal sealed partial class LauncherForm
         protected override void OnMouseLeave(EventArgs e) { Hot = false; base.OnMouseLeave(e); Invalidate(); }
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (Width < 8 || Height < 8) return;
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var gold = Color.FromArgb(235, 182, 85);
@@ -74,7 +75,7 @@ internal sealed partial class LauncherForm
             if (!Plain)
             {
                 using var path = new GraphicsPath();
-                path.AddRoundedRectangle(new Rectangle(2, 2, Width - 4, Height - 4), new Size(8, 8));
+                path.AddRoundedRectangle(new Rectangle(2, 2, Width - 4, Height - 4), new Size(Math.Min(8, (Width-4)/2), Math.Min(8,(Height-4)/2)));
                 using var fill = new LinearGradientBrush(ClientRectangle,
                     Primary ? (lit ? Color.DarkGoldenrod : Color.FromArgb(154, 78, 7)) :
                     (lit ? Color.FromArgb(66, 49, 24) : Color.FromArgb(22, 24, 21)),

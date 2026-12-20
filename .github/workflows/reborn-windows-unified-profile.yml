@@ -57,12 +57,22 @@ jobs:
           [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.34`n$candidateDigest`n")
           "CANDIDATE_CORE=$core" >> $env:GITHUB_ENV
           "BASE_ROOT=$old" >> $env:GITHUB_ENV
-      - name: Check packaged profiles, Storage E and LAN roles
+      - name: Render the packaged Tavern and verify the catalog
+        timeout-minutes: 2
         run: |
           $core = $env:CANDIDATE_CORE
           & "$core/runtime/python/python.exe" -B tools/test_tavern.py "$core/tools"
           if ($LASTEXITCODE) { throw 'Catalogue regression.' }
-          if ((Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--tavern-smoke').ExitCode) { throw 'Tavern UI regression.' }
+          & "$core/GWENT-Reborn.exe" --tavern-smoke 2>&1 | Out-Host
+          if ($LASTEXITCODE) { throw 'Tavern UI regression.' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Windows-Tavern-UI
+          path: ${{ runner.temp }}/Tavern.png
+          if-no-files-found: error
+      - name: Check packaged profiles, Storage E and LAN roles
+        run: |
+          $core = $env:CANDIDATE_CORE
           dotnet run --project windows/tools/TestCasual -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
           if ($LASTEXITCODE) { throw 'Casual UI regression.' }
           $env:REBORN_DIAGNOSTIC_MODULE = "$core/tools/diagnostic_export.py"
@@ -89,11 +99,6 @@ jobs:
           New-Item -ItemType Directory -Force "$core/../../../Profiles" | Out-Null
           & "$core/runtime/python/python.exe" -X utf8 -B windows/tools/TestLanLauncher.py "$core"
           if ($LASTEXITCODE) { throw 'LAN launcher regression.' }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: Windows-Tavern-UI
-          path: ${{ runner.temp }}/Tavern.png
-          if-no-files-found: error
       - name: Pair both shipped adapters with the released server
         env:
           GH_TOKEN: ${{ github.token }}

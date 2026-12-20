@@ -166,13 +166,17 @@ internal sealed partial class LauncherForm
         var output = Environment.GetEnvironmentVariable("RUNNER_TEMP")!;
         if (!storage.Root.StartsWith(Path.GetFullPath(output) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Expected a disposable CI install.");
-        var catalog = Task.Run(() => ReadLibrary<Library>(null, CancellationToken.None)).GetAwaiter().GetResult();
+        Console.WriteLine("Tavern: verifying catalogue without a client");
+        var catalog = Task.Run(() => ReadLibrary<Library>(null, CancellationToken.None))
+            .WaitAsync(TimeSpan.FromSeconds(35)).GetAwaiter().GetResult();
         if (catalog.Names.Count != 112 || catalog.Decks.Length != 9 || catalog.Details.Count != 0)
             throw new InvalidDataException("Unexpected fallback catalogue.");
-        using var sample = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
+        Console.WriteLine("Tavern: preparing offline UI fixture");
+        using var sample = new Form { ClientSize = new(960,640), ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
             Location = new(-3000,-3000), FormBorderStyle = FormBorderStyle.None };
         sample.Controls.Add(tavern);
         sample.Show();
+        readiness.Stop();
         profileName = "Профили";
         play.Enabled = true;
         lanDesired = true;
@@ -184,6 +188,7 @@ internal sealed partial class LauncherForm
         if (!tavern.Actions[1].Enabled) throw new InvalidDataException("Ready state unavailable.");
         foreach (var (width, height) in new[] { (750,500), (960,640), (1536,1024), (1280,550), (800,850) })
         {
+            Console.WriteLine($"Tavern: rendering {width} x {height}");
             sample.ClientSize = new(width, height);
             sample.PerformLayout();
             if (tavern.Actions.Any(a => a.Height < 25 || !tavern.ClientRectangle.Contains(a.Bounds)))
