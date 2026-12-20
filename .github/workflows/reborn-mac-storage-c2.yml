@@ -1,29 +1,29 @@
-name: Publish macOS profile sync test.27
+name: Publish macOS Tavern test.28
 on:
   push:
-    branches: [publish/lan-macos-test27]
+    branches: [publish/tavern-macos-test28]
     paths: [.github/workflows/reborn-mac-storage-c2.yml]
   workflow_dispatch:
 permissions:
   actions: read
   contents: write
 concurrency:
-  group: reborn-publish-macos-test27
+  group: reborn-publish-macos-test28
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/publish/lan-macos-test27'
+    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/publish/tavern-macos-test28'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: mac-v0.1.8-test.27
-      PRIOR: mac-v0.1.8-test.26
-      BUILD: 3be573a2ea362043085b24d58891501eb79d3ec5
-      RUN: '49925069317'
-      ARTIFACT: '17058097800'
-      DIGEST: ff555fc127f6aa28a534addb237dba4f72b3bcc2e61ab8da921e9d6d732dc7db
+      RELEASE_TAG: mac-v0.1.8-test.28
+      PRIOR: mac-v0.1.8-test.27
+      BUILD: 59e560d574b6ffad2eb106a04b06429b769061ab
+      RUN: '50643969763'
+      ARTIFACT: '17373930875'
+      DIGEST: 63e6ae0912f8978d0d67700a9f14a19e803e467db66ef3d0bcde201ace19d957
     steps:
       - name: Verify build provenance and workflow-only tag commit
         shell: bash
@@ -32,12 +32,12 @@ jobs:
           gh api "repos/$GH_REPO/commits/$GITHUB_SHA" | jq -e --arg build "$BUILD" '
             [.parents[].sha] == [$build] and [.files[].filename] == [".github/workflows/reborn-mac-storage-c2.yml"]'
           gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg build "$BUILD" '
-            .head_sha == $build and .head_branch == "exp/w28-profile-mac" and
+            .head_sha == $build and .head_branch == "exp/w31-w32-macos" and
             .path == ".github/workflows/reborn-mac-unified-profile.yml" and .conclusion == "success"'
           gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" | jq -e --arg build "$BUILD" --argjson run "$RUN" --arg hash "$DIGEST" '
             .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $build and
-            .name == "GWENT-Reborn-macOS-LAN-Casual-test.27" and .digest == ("sha256:" + $hash)'
-          gh api "repos/$GH_REPO/releases/tags/server-win-v0.2.7" | jq -e '.immutable and (.draft|not) and (.prerelease|not) and .target_commitish=="7f32fc7331c2ca1a2849cd8bf83f4f2b5a6dd195"'
+            .name == "GWENT-Reborn-macOS-Tavern-test.28" and .digest == ("sha256:" + $hash)'
+          gh api "repos/$GH_REPO/releases/tags/server-win-v0.2.9" | jq -e '.immutable and (.draft|not) and (.prerelease|not) and .target_commitish=="e2098956f06ad12084e4e1b7c6846ede195b57bd"'
           gh api "repos/$GH_REPO/releases/tags/$PRIOR" | jq -e '.immutable and .prerelease'
           gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG" | jq -e --arg tag "refs/tags/$RELEASE_TAG" 'all(.[]; .ref != $tag)'
           gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -se --arg tag "$RELEASE_TAG" 'all(.[][]; .tag_name != $tag)'
@@ -78,7 +78,11 @@ jobs:
         run: |
           set -euo pipefail
           cat > notes.md <<EOF
-          Обновите Reborn Server до 0.2.7, затем игровые лаунчеры до Windows test.33 и macOS test.27. В разделе «Компьютеры» разрешите синхронизацию для выбранного устройства. В лаунчере с активным режимом Reborn Server нажмите «Синхронизация» и подтвердите перенос. До подтверждения профиль остаётся локальным. Автоматическая сверка выполняется перед игрой и после завершения сеанса. В случае конфликта выберите одну версию. Коллекции и ресурсы не суммируются. Резервные копии находятся в Backups/ProfileSync. Для переноса на пустой компьютер используйте «Заменить» и карточку RS2. Не передавайте карточку посторонним.
+          Новый главный экран «Таверна» с выбором профиля, состоянием подключения, настройками ботов и сбором журналов. В настройках можно отключить эффекты.
+
+          В каталоге доступны для просмотра девять исторических колод пяти фракций. Для иллюстраций и описаний нужен подготовленный клиент 0.9.24.3.432. Просмотр не меняет коллекцию и прогресс. Выдача карт и импорт кода колоды в этот выпуск не входят.
+
+          Включите «Получать тестовые сборки» и нажмите «Проверить обновления» в игровом лаунчере. Для подключения к Reborn Server используйте «Настройки» → «Режим игры». Проверено с Reborn Server 0.2.9 на тестовых данных.
 
           Обновление через тестовый канал лаунчера с $PRIOR. Повторный импорт клиента не требуется.
           Проверка Friend Match на двух игровых клиентах ожидает пользовательской приёмки.
@@ -88,7 +92,7 @@ jobs:
           Файлы перенесены без пересборки. Коммит тега меняет только сценарий публикации.
           EOF
           gh release create "$RELEASE_TAG" assets/* --target "$GITHUB_SHA" --draft --prerelease \
-            --title "GWENT Reborn macOS 0.1.8-test.27" --notes-file notes.md
+            --title "GWENT Reborn macOS 0.1.8-test.28" --notes-file notes.md
           id=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -er --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag and .draft) | .id')
           verify() {
             gh api "repos/$GH_REPO/releases/$id" | jq -e --arg commit "$GITHUB_SHA" --slurpfile sums hashes.json --arg tag "$RELEASE_TAG" --argjson draft "$1" '
