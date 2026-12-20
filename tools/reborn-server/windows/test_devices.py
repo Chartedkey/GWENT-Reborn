@@ -314,20 +314,21 @@ def check():
     print('PASS unavailable interface at service start, no wildcard fallback')
 
 
-if os.name!='nt':
-    portable()
-    sys.exit(0)
+if __name__ == "__main__":
+    if os.name!='nt':
+        portable()
+        sys.exit(0)
 
-assert os.name == 'nt' and os.environ.get('GITHUB_ACTIONS') == 'true'
-volume = Path(os.environ['RUNNER_TEMP']).anchor
-root = Path(volume) / 'Reborn Server'
-assert volume.lower() != Path(os.environ['SystemRoot']).anchor.lower() and not root.exists()
-cli = root / 'App/RebornServer.exe'
-try:
-    base = Path('original') if sys.argv[1:] == ['--upgrade-025'] else Path('.')
-    subprocess.run([str((base/'candidate/RebornServerSetup.exe').resolve()),'--ci'],
-                   env=dict(os.environ, REBORN_CI_VOLUME=volume), check=True,timeout=140)
-    check()
-finally:
-    if cli.exists():
-        run('uninstall')
+    assert os.name == 'nt' and os.environ.get('GITHUB_ACTIONS') == 'true'
+    volume = Path(os.environ['RUNNER_TEMP']).anchor
+    root = Path(volume) / 'Reborn Server'
+    assert volume.lower() != Path(os.environ['SystemRoot']).anchor.lower() and not root.exists()
+    cli = root / 'App/RebornServer.exe'
+    try:
+        base = Path('original') if sys.argv[1:] == ['--upgrade-025'] else Path('.')
+        subprocess.run([str((base/'candidate/RebornServerSetup.exe').resolve()),'--ci'],
+                       env=dict(os.environ, REBORN_CI_VOLUME=volume), check=True,timeout=140)
+        check()
+    finally:
+        if cli.exists():
+            run('uninstall')

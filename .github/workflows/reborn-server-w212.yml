@@ -1,0 +1,28 @@
+name: W2.12 · published server acceptance
+on:
+  push:
+    branches: [exp/w212-server-acceptance]
+    paths: ['tools/reborn-server/windows/test_endurance.py', 'tools/reborn-server/windows/test_devices.py', '.github/workflows/reborn-server-w212.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  endurance:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch immutable installer and verify SHA-256
+        run: |
+          New-Item -ItemType Directory candidate
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.9/RebornServerSetup.exe" -o candidate/RebornServerSetup.exe
+          if ($LASTEXITCODE -or (Get-FileHash candidate/RebornServerSetup.exe).Hash -ne 'bbd676a8df4ba4aabe1e0d8df4d7dda2e347515bd2440b2b505e097e2de2a667') { throw 'Incorrect release' }
+      - name: Two simultaneous TLS clients, recovery and 10 minute workload
+        run: python -X utf8 -B tools/reborn-server/windows/test_endurance.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: W212-metrics
+          path: metrics.json
+          if-no-files-found: error
