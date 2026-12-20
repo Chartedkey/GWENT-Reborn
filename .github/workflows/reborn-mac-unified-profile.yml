@@ -1,7 +1,7 @@
-name: macOS Friend Match history and Wine candidate
+name: macOS Tavern and Wine candidate
 on:
   push:
-    branches: [exp/w28-profile-mac]
+    branches: [exp/w31-w32-macos]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,8 +23,8 @@ jobs:
           base="$RUNNER_TEMP/profile-base"
           assets="$RUNNER_TEMP/session-assets"
           mkdir -p "$base/install" "$assets"
-          curl --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.26/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
-          printf '%s  %s\n' 2fe443ff898bf587a51d1762580fe3be50a26837c61ee17e0a4c488f5f5219f6 "$base.zip" | shasum -a 256 -c
+          curl --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.27/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
+          printf '%s  %s\n' 3f4b446ebb803f691710f0dc00df649848cf6a360ac8439e9e61a92db3467dda "$base.zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$base.zip" "$base/install"
           app="$base/install/GWENT Reborn/GWENT Reborn.app"
           /usr/bin/codesign --verify --deep --strict "$app"
@@ -34,7 +34,7 @@ jobs:
             cp "$resources/mac/session-assets/$file" "$assets/"
           done
           REBORN_ADAPTER_WORK="$RUNNER_TEMP/adapter" bash mac/build-ai-session.sh "$assets" "$resources/mac/session-assets"
-          mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/candidate" 0.1.8-test.27 "$assets"
+          mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/candidate" 0.1.8-test.28 "$assets"
           echo "BASE_RESOURCES=$resources" >> "$GITHUB_ENV"
       - name: Check signed package, profile copy, Storage E and LAN roles
         run: |
@@ -64,6 +64,9 @@ jobs:
           diff -r -x 'core.py' -x 'wire.py' -x 'linked.py' -x 'launcher_service.py' "$BASE_RESOURCES/mac/lan" "$resources/mac/lan"
           cmp "$BASE_RESOURCES/mac/support/runtime.tar.xz" "$resources/mac/support/runtime.tar.xz"
           "$app/Contents/MacOS/GWENT Reborn" --reborn-ci-profiles
+          "$python" -B tools/test_tavern.py "$resources/mac"
+          test "$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")" = Reborn.icns
+          iconutil -c iconset "$resources/Reborn.icns" -o "$RUNNER_TEMP/Test.iconset"
           "$python" -B "$resources/mac/prototype.py" --portable --root "$game" init
           REBORN_UNIFIED_TOOLS="$resources/mac" "$python" -B tools/test_unified_profiles.py -v
           "$python" -B -m unittest discover -s tools -p test_storage_maintenance.py -v
@@ -86,27 +89,27 @@ jobs:
           unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/scripts/selfsigned.py' 'gwent-ai/server/deploy/relay.py' -d "$source"
           REBORN_TEST_LAN_CORE="$resources/mac/lan" "$python" -B "$RUNNER_TEMP/adapter/tools/lan-core/test_history.py"
           PYTHONPATH="$resources/mac/lan" REBORN_TEST_LAN_CORE="$resources/mac/lan" "$python" -B "$RUNNER_TEMP/adapter/tools/lan-core/test_lan.py" "$source/gwent-ai"
-          git fetch --depth=1 https://github.com/Chartedkey/GWENT-Reborn.git 7f32fc7331c2ca1a2849cd8bf83f4f2b5a6dd195
+          git fetch --depth=1 https://github.com/Chartedkey/GWENT-Reborn.git e2098956f06ad12084e4e1b7c6846ede195b57bd
           mkdir "$RUNNER_TEMP/proof-src"
-          git archive 7f32fc7331c2ca1a2849cd8bf83f4f2b5a6dd195 tools/reborn-server tools/profile_contract.py tools/dependency_archive.py tools/storage_maintenance.py | tar xf - -C "$RUNNER_TEMP/proof-src"
+          git archive e2098956f06ad12084e4e1b7c6846ede195b57bd tools/reborn-server tools/profile_contract.py tools/dependency_archive.py tools/storage_maintenance.py | tar xf - -C "$RUNNER_TEMP/proof-src"
           dotnet build "$RUNNER_TEMP/proof-src/tools/reborn-server/proof-link/Test.csproj" -c Release -o "$RUNNER_TEMP/proof"
           REBORN_PROFILE_CORE="$RUNNER_TEMP/proof-src/tools/reborn-server/windows/core.py" "$python" -B "$RUNNER_TEMP/adapter/tools/lan-core/test_linked.py" "$resources/mac/lan/launcher_service.py" "$source/gwent-ai" "$RUNNER_TEMP/proof/Test.dll"
           unzip -q "$RUNNER_TEMP/lan-source.zip" 'gwent-ai/server/deploy/db.py' 'gwent-ai/server/deploy/server.py' -d "$source"
           PYTHONPATH="$resources/mac/lan" "$python" -P -B "$RUNNER_TEMP/proof-src/tools/reborn-server/windows/test_sync.py" "$resources/mac" "$RUNNER_TEMP/proof/Test.dll" "$source/gwent-ai/server/deploy"
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           bash mac/ci_wine_loader.sh "$RUNNER_TEMP"
-          echo "Wine environment control using signed test.26"
+          echo "Wine environment control using signed test.27"
           "$BASE_RESOURCES/python/bin/python3" -B mac/ci_wine_casual.py "$BASE_RESOURCES/mac" "$RUNNER_TEMP/lan-source.zip" "$RUNNER_TEMP"
-          echo "Wine environment in signed test.27 candidate"
+          echo "Wine environment in signed test.28 candidate"
           "$python" -B mac/ci_wine_casual.py "$resources/mac" "$RUNNER_TEMP/lan-source.zip" "$RUNNER_TEMP"
           "$python" -B mac/ci_lan_launcher.py "$app"
       - name: Verify signed full and component updates, rollback and recovery
         run: |
-          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/candidate" mac-v0.1.8-test.26 mac-v0.1.8-test.27
+          "$BASE_RESOURCES/python/bin/python3" -B mac/ci_storage_update.py "$RUNNER_TEMP/profile-base" "$RUNNER_TEMP/candidate" mac-v0.1.8-test.27 mac-v0.1.8-test.28
           (cd "$RUNNER_TEMP/candidate"; shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: GWENT-Reborn-macOS-LAN-Casual-test.27
+          name: GWENT-Reborn-macOS-Tavern-test.28
           if-no-files-found: error
           compression-level: 0
           path: |

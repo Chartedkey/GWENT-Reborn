@@ -14,6 +14,8 @@ trap 'rm -rf "$work"' EXIT
 app="$work/GWENT Reborn.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources/mac/app"
+cp "$root/mac/app/"{Reborn.icns,Tavern.png} "$resources/"
+cp "$root/tools/"tavern.{py,json} "$resources/mac/"
 for file in portable.py dependency-registry.json prototype.py overlay.py profile_registration.py reborn_mac_probe.py restoration-tls.delta.json support.py card_text.py graphics.py launch_options.py THIRD-PARTY-NOTICES.md; do
   cp "$root/mac/$file" "$resources/mac/"
 done
@@ -65,6 +67,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>GWENT Reborn</string>
 <key>CFBundleIdentifier</key><string>com.chartedkey.gwent-reborn</string>
+<key>CFBundleIconFile</key><string>Reborn.icns</string>
 <key>CFBundleName</key><string>GWENT Reborn</string>
 <key>CFBundleShortVersionString</key><string>$base_version</string>
 <key>CFBundleVersion</key><string>$base_version</string>
@@ -94,7 +97,7 @@ cat > "$rosetta/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 test "$(/usr/bin/lipo -archs "$rosetta/MacOS/Rosetta Check")" = x86_64
-xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 -O "$root/mac/app/main.swift" -o "$app/Contents/MacOS/GWENT Reborn"
+xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 -O "$root/mac/app/main.swift" "$root/mac/app/Tavern.swift" -o "$app/Contents/MacOS/GWENT Reborn"
 [[ "$(/usr/bin/lipo -archs "$app/Contents/MacOS/GWENT Reborn")" == arm64 ]]
 [[ "$(/usr/bin/lipo -archs "$resources/python/bin/python3")" == arm64 ]]
 mkdir -p "$resources/mac/support"

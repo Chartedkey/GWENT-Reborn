@@ -236,7 +236,7 @@ private enum ProfileReply: Equatable {
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 550, height: 624),
-        styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     private let status = NSTextField(wrappingLabelWithString: "Проверка установленного окружения…")
     private let progress = NSProgressIndicator()
     private lazy var play = button("Играть", #selector(runGame))
@@ -333,6 +333,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             self.layout()
             self.ready = self.hasPrepared
+            if self.ready && self.settings.string(forKey: "linkedPlayer") == nil {
+                self.invoke("prototype.py", ["--root", self.root.path, "profiles"], showProgress: false) { code, text in
+                    let decoder = JSONDecoder()
+                    decoder.keyDecodingStrategy = .convertFromSnakeCase
+                    if code == 0, self.profileName == "Профили",
+                       let data = try? decoder.decode(LocalProfiles.self, from: Data(text.utf8)) { self.updateName(data) }
+                }
+            }
             self.finish(self.ready ? "Окружение готово." : "Импортируйте архивы зависимостей и выберите ZIP GWENT.")
             if self.migrationAvailable && self.settings.string(forKey: "legacyDecision") == nil {
                 self.showLegacyChoice()
@@ -380,6 +388,159 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSButton(title: title, target: self, action: action)
     }
 
+    private let tavern = TavernView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    private var preferencesPage: NSView?
+    private let effects = NSButton(checkboxWithTitle: "Подсветка свечей и переходы", target: nil, action: nil)
+    private var profileName = "Профили"
+    private var loadingCatalog = false
+    private var portraitsBusy = false
+    private var pendingPortraits: (() -> Void)?
+
+    private func configureHome(_ page: NSView) {
+        preferencesPage = page
+        let actions = [#selector(manageProfiles), #selector(runGame), #selector(browseDecks),
+                       #selector(configureBots), #selector(showSettings), #selector(exportLogs), #selector(checkUpdates)]
+        for (button, action) in zip(tavern.buttons, actions) {
+            button.target = self
+            button.action = action
+        }
+        tavern.version.stringValue = versionLabel(String(installedTag.dropFirst(5)))
+        effects.state = (settings.object(forKey: "tavernEffects") as? Bool ?? true) ? .on : .off
+        effects.target = self
+        effects.action = #selector(rememberOptions)
+        tavern.animated = effects.state == .on
+        window.contentMinSize = NSSize(width: 750, height: 500)
+        let visible = NSScreen.main?.visibleFrame.size ?? NSSize(width: 960, height: 680)
+        let width = max(750, min(1050, visible.width*0.9, (visible.height-50)*1.5))
+        window.setContentSize(NSSize(width: width, height: width/1.5))
+        home()
+        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            if self.window.contentView === self.tavern { self.updateHome() }
+        }
+    }
+
+    private func updateHome() {
+        let row = tavern.buttons
+        row[0].title = profileName + "  ⌄"
+        for (b, enabled) in zip(row, [profiles.isEnabled, play.isEnabled, !loadingCatalog && !busy, !busy,
+                                      true, export.isEnabled, update.isEnabled]) {
+            if b.isEnabled != enabled { b.isEnabled = enabled }
+        }
+        tavern.network.stringValue = (lanConnection == nil ? "" : "●  ") + lanStatus.stringValue
+        tavern.network.toolTip = lanStatus.stringValue
+        tavern.notice.stringValue = ready || busy ? status.stringValue : "Настройки → " + status.stringValue
+        tavern.notice.toolTip = status.stringValue
+    }
+
+    private func displayPage(_ view: NSView) {
+        view.frame = window.contentView?.bounds ?? tavern.bounds
+        window.contentView = view
+        if tavern.animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            view.alphaValue = 0.65
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                view.animator().alphaValue = 1
+            }
+        } else { view.alphaValue = 1 }
+    }
+
+    @objc private func home() { updateHome(); displayPage(tavern) }
+    @objc private func showSettings() { if let page = preferencesPage { displayPage(page) } }
+
+    private func updateName(_ catalog: LocalProfiles) {
+        profileName = catalog.profiles.first(where: { $0.id == catalog.activeId })?.username ?? "Профили"
+    }
+
+    @objc private func browseDecks() {
+        guard !loadingCatalog, !busy else { return }
+        loadingCatalog = true
+        updateHome()
+        invoke("tavern.py", [root.path], showProgress: false) { code, json in
+            self.loadingCatalog = false
+            self.updateHome()
+            guard code == 0, let data = try? JSONDecoder().decode(TavernCatalog.self, from: Data(json.utf8)) else {
+                self.status.stringValue = "Не удалось открыть каталог колод."
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Стартовые колоды · Только просмотр"
+            alert.accessoryView = DeckBrowser(data) { [weak self] index, done in
+                self?.portraits(index, done)
+            }
+            alert.addButton(withTitle: "Закрыть")
+            alert.beginSheetModal(for: self.window)
+        }
+    }
+
+    private func portraits(_ index: Int, _ done: @escaping ([String:String]) -> Void) {
+        if portraitsBusy {
+            pendingPortraits = { [weak self] in self?.portraits(index, done) }
+            return
+        }
+        portraitsBusy = true
+        invoke("tavern.py", [root.path, String(index)], showProgress: false) { _, output in
+            self.portraitsBusy = false
+            done((try? JSONDecoder().decode([String:String].self, from: Data(output.utf8))) ?? [:])
+            let next = self.pendingPortraits
+            self.pendingPortraits = nil
+            next?()
+        }
+    }
+
+    private let workerHint = NSTextField(wrappingLabelWithString: "")
+    private var botChoices = [NSPopUpButton]()
+    @objc private func estimate() {
+        let auto = GameOptions.workerCount(0)
+        let actual = GameOptions.workerCount(GameOptions.workerModes[botChoices[1].indexOfSelectedItem])
+        let load = actual > 2 ? "высокая" : actual > 1 ? "средняя" : "низкая"
+        workerHint.stringValue = "Рекомендация для Mac · Авто (\\(auto)). Нагрузка на CPU · \\(load).\n" +
+            (actual > auto ? "Выше рекомендации. Возможны задержки и нехватка памяти." : "Больше воркеров требует больше памяти и ядер.")
+        workerHint.textColor = actual > auto ? .systemOrange : .labelColor
+    }
+    @objc private func resetBots() {
+        for (picker, index) in zip(botChoices, [2,0,0,0]) { picker.selectItem(at: index) }
+        estimate()
+    }
+    @objc private func configureBots() {
+        guard !busy else { return }
+        let alert = NSAlert()
+        alert.messageText = "Боты"
+        alert.informativeText = "Сложность меняет силу ИИ. Поиск определяет время на решение, а темп Practice регулирует скорость игры."
+        let controls = [difficulty, workers, speed, pace]
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 462, height: 258))
+        botChoices = []
+        for (i, label) in ["Сложность", "Воркеры", "Скорость поиска", "Темп Practice"].enumerated() {
+            let name = NSTextField(labelWithString: label)
+            let y = CGFloat(225-40*i)
+            name.frame = NSRect(x: 0, y: y, width: 146, height: 24)
+            box.addSubview(name)
+            let picker = NSPopUpButton(frame: NSRect(x: 150,y: y,width: 300,height: 30))
+            picker.addItems(withTitles: controls[i].itemTitles)
+            picker.selectItem(at: controls[i].indexOfSelectedItem)
+            picker.target = self
+            picker.action = #selector(estimate)
+            box.addSubview(picker)
+            botChoices.append(picker)
+        }
+        workerHint.frame = NSRect(x: 0, y: 32, width: 460, height: 63)
+        box.addSubview(workerHint)
+        estimate()
+        let reset = button("По умолчанию", #selector(resetBots))
+        reset.frame = NSRect(x: 0, y: 0, width: 150, height: 30)
+        box.addSubview(reset)
+        alert.accessoryView = box
+        alert.addButton(withTitle: "Сохранить")
+        alert.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn {
+                for (control, choice) in zip(controls, self.botChoices) { control.selectItem(at: choice.indexOfSelectedItem) }
+                self.rememberOptions()
+            }
+            self.botChoices = []
+        }
+    }
+
     private func layout() {
         let heading = NSTextField(labelWithString: "GWENT Reborn")
         heading.font = NSFont.systemFont(ofSize: 24, weight: .semibold)
@@ -407,6 +568,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         progress.style = .bar
         progress.isIndeterminate = true
+        let back = button("‹ В таверну", #selector(home))
         let options = NSStackView(views: [
             option("Тексты карт", language), option("Сложность ИИ", difficulty),
             option("Воркеры", workers), option("Графика", graphics)
@@ -421,8 +583,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let actions = NSStackView(views: [choose, play, profiles, lanModeButton])
         let secondary = NSStackView(views: [openRoot, dependencies, export])
         let network = NSStackView(views: [syncButton, copyLanAddressButton, copyLanCodeButton, copyLanTrustButton])
-        let body = NSStackView(views: [heading, subtitle, options, timing, status, progress, actions, lanStatus, network,
-                                       secondary, maintenance, receiveTests])
+        let body = NSStackView(views: [NSStackView(views: [back, heading, subtitle]), options, timing, status, progress, actions, lanStatus, network,
+                                       secondary, maintenance, receiveTests, effects])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 13
@@ -439,7 +601,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ])
         window.title = "GWENT Reborn"
         window.delegate = self
-        window.contentView = panel
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        let document = TavernSettings(frame: NSRect(x: 0, y: 0, width: 720, height: 720))
+        panel.frame = document.bounds
+        panel.autoresizingMask = [.width, .height]
+        document.addSubview(panel)
+        scroll.documentView = document
+        configureHome(scroll)
         window.isReleasedWhenClosed = false
         window.center()
         play.keyEquivalent = "\r"
@@ -480,6 +649,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         importLegacy.isEnabled = !busy && migrationAvailable
         [language, difficulty, workers, graphics, speed, pace].forEach { $0.isEnabled = !busy }
         if busy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
+        updateHome()
     }
 
     private func finish(_ message: String) {
@@ -549,7 +719,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             var tail = Data()
             while let data = try? pipe.fileHandleForReading.read(upToCount: 4096), !data.isEmpty {
                 tail.append(data)
-                if tail.count > 32768 { tail = tail.suffix(32768) }
+                let limit = script == "tavern.py" ? 4 * 1024 * 1024 : 32768
+                if tail.count > limit { tail = tail.suffix(limit) }
                 if showProgress, let line = String(decoding: data, as: UTF8.self).split(separator: "\n").last {
                     let display = String(line.prefix(180))
                     DispatchQueue.main.async { self.status.stringValue = display }
@@ -591,6 +762,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func rememberOptions() {
         var defaults = settings!
+        tavern.animated = effects.state == .on
+        defaults.set(tavern.animated, forKey: "tavernEffects")
         defaults.set(difficulty.indexOfSelectedItem, forKey: "tier")
         GameOptions.saveWorkerMode(GameOptions.workerModes[workers.indexOfSelectedItem], defaults: &defaults)
         defaults.set(graphics.indexOfSelectedItem == 1 ? "dxmt" : "dxvk", forKey: "graphics")
@@ -770,6 +943,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.finish(self.errorText(output, fallback: "Не удалось загрузить локальные профили."))
                 return
             }
+            self.updateName(catalog)
             completed(catalog)
         }
     }
@@ -793,6 +967,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let profile = catalog.profiles[picker.indexOfSelectedItem]
                 self.invoke("prototype.py", ["--root", self.root.path, "profiles", "--select", String(profile.id)],
                             showProgress: true) { result, details in
+                    if result == 0 { self.profileName = profile.username }
                     if result == 0 && startGame { self.launchGame() }
                     else {
                         self.finish(result == 0 ? "Выбран профиль \(profile.username)." :
@@ -833,6 +1008,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.start("Создание локального профиля…")
             let args = (lan ? ["--lan-profile"] : []) + ["--root", self.root.path, "profile-create"] + (first ? ["--first"] : []) + ["--", username]
             self.invoke("prototype.py", args, showProgress: true) { result, details in
+                if result == 0 { self.profileName = username }
                 if result == 0, let registered { registered() }
                 else if result == 0 && startGame { self.launchGame() }
                 else {
@@ -1424,6 +1600,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         launcher.ready = true
         launcher.settings = try! LauncherSettings(launcher.root.appendingPathComponent("Settings/Launcher.json"))
         launcher.layout()
+        for width: CGFloat in [750, 960, 1420] {
+            launcher.tavern.setFrameSize(NSSize(width: width, height: width / 1.5))
+            launcher.tavern.layoutSubtreeIfNeeded()
+            require(launcher.tavern.buttons.allSatisfy { launcher.tavern.bounds.contains($0.frame) && $0.action != nil && $0.frame.height > 25 }, "Tavern layout")
+        }
+        launcher.showSettings()
+        launcher.home()
+        require(launcher.window.contentView === launcher.tavern, "Tavern navigation")
         launcher.lanDesired = true
         defer { launcher.stopLan() }
 
