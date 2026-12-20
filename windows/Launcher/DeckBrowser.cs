@@ -4,9 +4,9 @@ using System.Text.Json;
 
 internal sealed partial class LauncherForm
 {
-    private record HistoricalDeck(string Name, string Source, string Tip, int F, int Count, int Leader, int[][] Cards);
+    private record HistoricalDeck(string Name, string Source, string Tip, int F, int Count, int Leader, int[][] Cards, int[] Tags, string Family, string Change);
     private record CardInfo(string Name, string Info, string Text);
-    private record Library(HistoricalDeck[] Decks, Dictionary<int,string> Names, Dictionary<int,CardInfo> Details);
+    private record Library(string[] Categories, HistoricalDeck[] Decks, Dictionary<int,string> Names, Dictionary<int,CardInfo> Details);
 
     private async Task<T> ReadLibrary<T>(int? deckIndex, CancellationToken token)
     {
@@ -57,7 +57,11 @@ internal sealed partial class LauncherForm
     {
         using var dialog = new DeckGallery(this);
         var factions = dialog.Factions;
+        var categories = dialog.Categories;
+        categories.Items.AddRange(library.Categories);
         var decks = dialog.Decks;
+        var variants = dialog.Variants;
+        HistoricalDeck[][] groups = [];
         var list = dialog.Cards;
         var rows = new List<int>();
         var art = new Dictionary<int,string>();
@@ -100,17 +104,24 @@ internal sealed partial class LauncherForm
             if (dialog.Pinned == null && index >= 0 && list.SelectedIndex != index) list.SelectedIndex = index;
         }
         list.MouseMove += (_,e) => Hover(list.IndexFromPoint(e.Location));
-        decks.SelectionChanged += async (_,_) =>
+        void ClearSelection()
         {
-            if (decks.SelectedItem is not HistoricalDeck deck) return;
             request?.Cancel();
             dialog.Pinned = null;
-            dialog.Faction = deck.F;
+            dialog.Change = "";
             dialog.Counts.Clear();
             art.Clear();
             list.Items.Clear();
             rows.Clear();
+        }
+        variants.SelectionChanged += async (_,_) =>
+        {
+            ClearSelection();
+            var deck = groups[decks.SelectedIndex][variants.SelectedIndex];
+            dialog.Faction = deck.F;
             dialog.Header = $"{factions.Items[deck.F]} · {deck.Count} карт · {deck.Source}";
+            if (categories.SelectedIndex == 2) dialog.Header += " · Кандидат";
+            dialog.Change = deck.Change;
             dialog.Tip = deck.Tip;
             void Add(int key, int amount)
             {
@@ -136,14 +147,43 @@ internal sealed partial class LauncherForm
             catch (Exception ex) { Log(ex); }
             finally { if (request == current) request = null; }
         };
-        factions.SelectionChanged += (_,_) =>
+        decks.SelectionChanged += (_,_) =>
         {
-            decks.Items.Clear();
-            foreach (var deck in library.Decks.Where(d => factions.SelectedIndex == 0 || d.F == factions.SelectedIndex))
-                decks.Items.Add(deck);
-            decks.Choose(0);
+            var group = groups[decks.SelectedIndex];
+            variants.ResetChoices();
+            variants.Visible = group.Length > 1;
+            for (int i = 0; i < group.Length; i++)
+                variants.Items.Add($"{i+1}/{group.Length}  ·  {group[i].Name}");
+            variants.Choose(0);
         };
+        void Filter(object? sender, EventArgs e)
+        {
+            if (factions.SelectedIndex < 0 || categories.SelectedIndex < 0) return;
+            groups = library.Decks.Where(d =>
+                    (factions.SelectedIndex == 0 || d.F == factions.SelectedIndex) &&
+                    (categories.SelectedIndex == 0 || d.Tags.Contains(categories.SelectedIndex)))
+                .GroupBy(d => d.Family).Select(group => group.ToArray()).ToArray();
+            decks.ResetChoices("Нет колод");
+            decks.Enabled = list.Visible = groups.Length != 0;
+            if (groups.Length == 0)
+            {
+                ClearSelection();
+                variants.ResetChoices();
+                variants.Visible = false;
+                dialog.Header = "Нет колод по выбранным фильтрам";
+                dialog.Tip = "Выберите другую категорию или все фракции.";
+                dialog.ShowCard("", null, null);
+                dialog.LayoutPage();
+                return;
+            }
+            foreach (var group in groups)
+                decks.Items.Add(group.Length == 1 ? group[0].Name : $"{group[0].Family}  ·  {group.Length}");
+            decks.Choose(0);
+        }
+        factions.SelectionChanged += Filter;
+        categories.SelectionChanged += Filter;
         dialog.FormClosed += (_,_) => request?.Cancel();
+        categories.Choose(0);
         factions.Choose(0);
         if (!verify)
         {
@@ -161,13 +201,28 @@ internal sealed partial class LauncherForm
         Pin(0);
         Hover(2);
         if (list.SelectedIndex != 2) throw new InvalidDataException("Unpin");
+        if (groups.Length != 51 || variants.Items.Count != 8) throw new InvalidDataException("Deck families");
+        variants.Choose(3);
+        if (!dialog.Header.Contains("53732") || !dialog.Change.Contains("Мардрём"))
+            throw new InvalidDataException("Historical variant");
         for (int i = 1; i <= 5; i++)
         {
             factions.Choose(i);
             if (dialog.Faction != i || dialog.Pinned != null || list.Items.Count != dialog.Counts.Count)
                 throw new InvalidDataException("Filter or stale card");
         }
+        categories.Choose(4);
+        if (decks.Enabled || list.Items.Count != 0 || variants.Visible || dialog.Pinned != null)
+            throw new InvalidDataException("Stale tournament deck");
         factions.Choose(0);
+        int[] totals = [78,10,10,35,9,34,19];
+        for (int i = 0; i < totals.Length; i++)
+        {
+            categories.Choose(i);
+            if (!decks.Enabled || groups.Sum(g => g.Length) != totals[i])
+                throw new InvalidDataException("Category count");
+        }
+        categories.Choose(0);
         foreach (var (w,h) in new[] { (720,500), (1100,530), (800,850), (1152,728), (960,640) })
         {
             dialog.ClientSize = new(w,h);
@@ -181,11 +236,12 @@ internal sealed partial class LauncherForm
             if (!dialog.Fits) throw new InvalidDataException("Deck preview outside viewport");
             if (w == 960 || w == 720)
                 bitmap.Save(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, $"Deck{w}.png"),System.Drawing.Imaging.ImageFormat.Png);
-            var prose = string.Concat(Enumerable.Repeat("Длинное описание карты в окне. ",6)) + "Конец.";
+            variants.Choose(3);
+            var prose = string.Concat(Enumerable.Repeat("Длинное описание карты в окне. ",8)) + "Конец.";
             dialog.ShowCard("Проверка длинного описания",new CardInfo("Проверка","Серебро",prose),null);
             dialog.DrawToBitmap(bitmap,capture);
             if (!dialog.Fits) throw new InvalidDataException("Long card outside viewport");
-            Preview();
+            variants.Choose(0);
         }
         dialog.Close();
     }
@@ -200,7 +256,7 @@ internal sealed partial class LauncherForm
         Console.WriteLine("Tavern: verifying catalogue without a client");
         var catalog = Task.Run(() => ReadLibrary<Library>(null, CancellationToken.None))
             .WaitAsync(TimeSpan.FromSeconds(35)).GetAwaiter().GetResult();
-        if (catalog.Names.Count != 112 || catalog.Decks.Length != 9 || catalog.Details.Count != 0)
+        if (catalog.Names.Count != 342 || catalog.Decks.Length != 78 || catalog.Details.Count != 0)
             throw new InvalidDataException("Unexpected fallback catalogue.");
         DisplayDecks(catalog,verify: true);
         Console.WriteLine("Tavern: preparing offline UI fixture");

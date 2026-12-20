@@ -42,6 +42,12 @@ internal sealed partial class LauncherForm
             base.Dispose(disposing);
         }
         private static string Caption(object? value) => value is HistoricalDeck deck ? deck.Name : value?.ToString() ?? "";
+        internal void ResetChoices(string empty = "")
+        {
+            Items.Clear();
+            SelectedIndex = -1;
+            AccessibleDescription = Text = empty;
+        }
         internal void Choose(int index)
         {
             if (index < 0 || index >= Items.Count) return;
@@ -97,12 +103,13 @@ internal sealed partial class LauncherForm
     {
         internal const TextFormatFlags Line = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
             TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-        internal readonly GalleryPicker Factions = new("Фракция"), Decks = new("Колода");
+        internal readonly GalleryPicker Factions = new("Фракция"), Categories = new("Категория"),
+            Decks = new("Колода"), Variants = new("Вариант");
         internal readonly ListBox Cards = new() { IntegralHeight = false, BorderStyle = BorderStyle.None,
             BackColor = Ink, ForeColor = Paper, DrawMode = DrawMode.OwnerDrawFixed, AccessibleName = "Карты" };
         internal readonly List<string> Counts = [];
         internal int? Pinned;
-        internal string Header = "", Tip = "";
+        internal string Header = "", Tip = "", Change = "";
         internal int Faction;
         private string name = "", effect = "", metal = "Gold";
         internal bool Fits { get; private set; }
@@ -135,7 +142,7 @@ internal sealed partial class LauncherForm
             }
             Factions.Items.AddRange(["Все фракции","Нильфгаард","Скоя’таэли","Чудовища","Север","Скеллиге"]);
             Cards.DrawItem += DrawRow;
-            Controls.AddRange([Factions,Decks,Cards]);
+            Controls.AddRange([Factions,Categories,Decks,Variants,Cards]);
             MinimumSize = SizeFromClientSize(new(720,500));
             var area = Screen.FromControl(owner).WorkingArea;
             int width = Math.Max(720,Math.Min(1152,Math.Min(area.Width-48,(area.Height-70)*1152/728)));
@@ -144,7 +151,7 @@ internal sealed partial class LauncherForm
             KeyPreview = true;
             KeyDown += (_,e) =>
             {
-                if (e.KeyCode == Keys.Escape && !Factions.DroppedDown && !Decks.DroppedDown)
+                if (e.KeyCode == Keys.Escape && !Factions.DroppedDown && !Categories.DroppedDown && !Decks.DroppedDown && !Variants.DroppedDown)
                 {
                     e.SuppressKeyPress = true;
                     Close();
@@ -169,14 +176,16 @@ internal sealed partial class LauncherForm
         {
             int w = ClientSize.Width, h = ClientSize.Height, m = U(34);
             if (w < 500 || h < 360 || Disposing || IsDisposed) return;
-            int split = w*41/100;
-            foreach (var picker in new[] { Factions, Decks })
-            {
-                picker.Font = Face(U(21));
-            }
-            Factions.Bounds = new(m,U(19),split-m,U(40));
-            Decks.Bounds = new(split+U(16),U(19),w-m-split-U(16),U(40));
-            Cards.Bounds = new(m,U(155),w/2-m-U(12),h-U(155)-m);
+            int gap = U(12), width = w-2*m;
+            int first = width*24/100, second = width*26/100, end = m+first+second+gap*2;
+            foreach (var picker in new[] { Factions, Categories, Decks, Variants })
+                picker.Font = Face(U(19));
+            Factions.Bounds = new(m,U(19),first,U(40));
+            Categories.Bounds = new(m+first+gap,U(19),second,U(40));
+            Decks.Bounds = new(end,U(19),w-end-m,U(40));
+            Variants.Bounds = new(end,U(66),Decks.Width,U(34));
+            int top = U(Change.Length == 0 ? 165 : 192);
+            Cards.Bounds = new(m,top,w/2-m-U(12),h-top-m);
             Cards.ItemHeight = Math.Max(21,Math.Min(U(31),Cards.Height/Math.Clamp(Cards.Items.Count,1,17)));
             Cards.Font = Face(Math.Min(U(20),Cards.ItemHeight*68/100));
             Invalidate(true);
@@ -233,11 +242,16 @@ internal sealed partial class LauncherForm
             g.FillRectangle(ink,inner);
             g.DrawRectangle(pen,inner);
             int m = U(34);
-            TextRenderer.DrawText(g,Header,Face(U(20)),new Rectangle(m,U(63),w-2*m,U(31)),Paper,Line);
-            TextRenderer.DrawText(g,Tip,Face(U(16)),new Rectangle(m,U(96),w-2*m,U(43)),Paper,
+            int line = Cards.Top-U(12);
+            int headerWidth = Variants.Visible ? Variants.Left-m-U(8) : w-2*m;
+            TextRenderer.DrawText(g,Header,Face(U(18)),new Rectangle(m,U(66),headerWidth,U(34)),Paper,Line);
+            TextRenderer.DrawText(g,Tip,Face(U(16)),new Rectangle(m,U(105),w-2*m,U(47)),Paper,
                 TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            g.DrawLine(pen,m,U(141),w-m,U(141));
-            TextRenderer.DrawText(g,"◆",Face(U(14)),new Rectangle(0,U(129),w,U(24)),Brass,Line|TextFormatFlags.HorizontalCenter);
+            if (Change.Length > 0)
+                TextRenderer.DrawText(g,Change,Face(U(16)),new Rectangle(m,U(150),w-2*m,U(25)),Brass,Line);
+            g.DrawLine(pen,m,line,w-m,line);
+            TextRenderer.DrawText(g,"◆",Face(U(14)),new Rectangle(0,line-U(12),w,U(24)),Brass,Line|TextFormatFlags.HorizontalCenter);
+            if (!Decks.Enabled) return;
             g.DrawRoundedRectangle(pen, Rectangle.Inflate(Cards.Bounds,2,2),new Size(6,6));
             DrawPortrait(g,new Rectangle(w/2+U(12),Cards.Top,Cards.Width,Cards.Height));
         }

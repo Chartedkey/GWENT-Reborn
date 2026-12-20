@@ -1,7 +1,7 @@
 name: Windows Tavern candidate
 on:
   push:
-    branches: [exp/w33-windows]
+    branches: [exp/w34-windows]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
         run: |
           dotnet run --project Tests/Tests.csproj -c Release
           if ($LASTEXITCODE) { throw 'Windows tests failed.' }
-          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.35 -p:DebugType=None
+          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.36 -p:DebugType=None
           if ($LASTEXITCODE) { throw 'Launcher build failed.' }
       - name: Repackage the accepted Windows core
         env:
@@ -38,23 +38,23 @@ jobs:
           Expand-Archive -LiteralPath $outer -DestinationPath "$env:RUNNER_TEMP/bootstrap-fixture"
           Expand-Archive -LiteralPath "$env:RUNNER_TEMP/bootstrap-fixture/GWENT-Reborn-Storage-B2-Windows-x64.zip" -DestinationPath "$env:RUNNER_TEMP/accepted"
           $old = "$env:RUNNER_TEMP/accepted/GWENT Reborn"
-          $archive = "$env:RUNNER_TEMP/test.34.zip"
-          curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.34/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '93f68bc22dd4f06cb865f8a995de9e84e840623b0097eb12773cbac9a55d7da7') { throw 'Baseline package hash mismatch.' }
-          $prior = "$old/Core/Windows/0.3.3-test.34"
+          $archive = "$env:RUNNER_TEMP/test.35.zip"
+          curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.35/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '07c7498a605b5283bdc75794e199d6e573be6d23b6020cc61579a63a49708b3b') { throw 'Baseline package hash mismatch.' }
+          $prior = "$old/Core/Windows/0.3.3-test.35"
           $candidateRoot = "$env:RUNNER_TEMP/Unified Профили"
-          $core = "$candidateRoot/Core/Windows/0.3.3-test.35"
+          $core = "$candidateRoot/Core/Windows/0.3.3-test.36"
           Expand-Archive -LiteralPath $archive -DestinationPath $prior
           Expand-Archive -LiteralPath $archive -DestinationPath $core
           $digest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.34`n$digest`n")
+          [IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.35`n$digest`n")
           python windows/tools/BuildUnifiedCandidate.py "$core" windows/Launcher/bin/Release/net10.0-windows assets --presence
           if ($LASTEXITCODE) { throw 'Packaging failed.' }
-          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.35'
+          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.36'
           if ($verification.ExitCode) { throw 'Candidate startup integrity check failed.' }
           Copy-Item -LiteralPath "$old/GWENT Reborn.exe" -Destination "$candidateRoot/GWENT Reborn.exe"
           $candidateDigest = (Get-FileHash "$core/SHA256SUMS").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.35`n$candidateDigest`n")
+          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.36`n$candidateDigest`n")
           "CANDIDATE_CORE=$core" >> $env:GITHUB_ENV
           "BASE_ROOT=$old" >> $env:GITHUB_ENV
       - name: Render the packaged Tavern and verify the catalog
@@ -121,7 +121,7 @@ jobs:
         run: dotnet run --project windows/Tests/Tests.csproj -c Release -- --m42-casual-update "$env:BASE_ROOT" assets
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Windows-Tavern-test.35
+          name: GWENT-Reborn-Windows-Tavern-test.36
           path: assets/*
           if-no-files-found: error
           compression-level: 0
