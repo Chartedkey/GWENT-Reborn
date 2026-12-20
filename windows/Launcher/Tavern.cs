@@ -111,6 +111,9 @@ internal sealed partial class LauncherForm
             TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Cornsilk, UseMnemonic = false };
         private readonly System.Windows.Forms.Timer pulse = new() { Interval = 125 };
         private readonly Bitmap scene;
+        // WinForms can keep an equivalent Font after an assignment. The view owns
+        // all sizes until its children are disposed, including on repeated resizes.
+        private readonly Dictionary<int,Font> faces = new();
         private float intensity;
         private byte transition;
         private bool Animate => app.preferences.TavernEffects && SystemInformation.IsMenuAnimationEnabled;
@@ -149,9 +152,13 @@ internal sealed partial class LauncherForm
             {
                 pulse.Dispose();
                 scene.Dispose();
-                foreach (Control c in Controls) (c.Tag as Font)?.Dispose();
             }
             base.Dispose(disposing);
+            if (disposing)
+            {
+                foreach (var face in faces.Values) face.Dispose();
+                faces.Clear();
+            }
         }
         internal void FocusPlay() { if (Actions[1].Enabled) Actions[1].Focus(); }
         internal void Sync()
@@ -186,11 +193,10 @@ internal sealed partial class LauncherForm
             void Place(Control c, Rectangle r, int size)
             {
                 c.Bounds = r;
-                var old = c.Tag as Font;
-                var font = new Font("Georgia", Math.Max(12, size*ScaleFactor), GraphicsUnit.Pixel);
+                int pixels = Math.Max(12, (int)Math.Round(size * ScaleFactor));
+                if (!faces.TryGetValue(pixels, out var font))
+                    faces.Add(pixels, font = new Font("Georgia", pixels, GraphicsUnit.Pixel));
                 c.Font = font;
-                c.Tag = font;
-                old?.Dispose();
             }
             Place(Actions[0], Frame(450,316,636,55), 33);
             Place(Actions[1], Frame(495,434,544,101), 60);

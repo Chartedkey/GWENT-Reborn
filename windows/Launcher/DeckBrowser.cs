@@ -186,7 +186,7 @@ internal sealed partial class LauncherForm
         status.Text = "Проверка интерфейса";
         tavern.Sync();
         if (!tavern.Actions[1].Enabled) throw new InvalidDataException("Ready state unavailable.");
-        foreach (var (width, height) in new[] { (750,500), (960,640), (1536,1024), (1280,550), (800,850) })
+        foreach (var (width, height) in new[] { (750,500), (960,640), (1536,1024), (1280,550), (1290,550), (800,850), (800,860), (750,500) })
         {
             Console.WriteLine($"Tavern: rendering {width} x {height}");
             sample.ClientSize = new(width, height);
