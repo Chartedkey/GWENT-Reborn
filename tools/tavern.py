@@ -83,29 +83,28 @@ def lz4(data, size):
 
 
 def thumbnail(blocks):
-    # BC1, sample every second pixel of the 248 x 352 art within the 512 x 512 tile.
+    # BC1, read the full 248 x 352 portrait within the 512 x 512 tile.
     def rgb(value):
         return ((value >> 11) * 255 // 31, ((value >> 5) & 63) * 255 // 63, (value & 31) * 255 // 31)
 
     rows = bytearray()
     for y in range(127, 39, -1):
-        top, bottom = bytearray([0]), bytearray([0])
+        scan = [bytearray([0]) for _ in range(4)]
         for a, b, bits in struct.iter_unpack('<HHI', blocks[y * 1024:y * 1024 + 62 * 8]):
             c, d = rgb(a), rgb(b)
             if a > b:
                 palette = (c, d, tuple((2*x+y)//3 for x, y in zip(c, d)), tuple((x+2*y)//3 for x, y in zip(c, d)))
             else:
                 palette = (c, d, tuple((x+y)//2 for x, y in zip(c, d)), (0, 0, 0))
-            for shift, row in ((24, top), (8, bottom)):
-                row.extend(palette[bits >> shift & 3])
-                row.extend(palette[bits >> (shift+4) & 3])
-        rows.extend(top)
-        rows.extend(bottom)
+            for shift, row in zip((24, 16, 8, 0), scan):
+                for pixel in range(shift, shift + 8, 2):
+                    row.extend(palette[bits >> pixel & 3])
+        rows.extend(b''.join(scan))
 
     def chunk(tag, data):
         return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
 
-    png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 124, 176, 8, 2, 0, 0, 0))
+    png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 248, 352, 8, 2, 0, 0, 0))
            + chunk(b'IDAT', zlib.compress(rows, 1)) + chunk(b'IEND', b''))
     return base64.b64encode(png).decode('ascii')
 

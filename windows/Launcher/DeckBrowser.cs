@@ -53,33 +53,12 @@ internal sealed partial class LauncherForm
         finally { browsing = false; tavern?.Sync(); }
     }
 
-    private void DisplayDecks(Library library)
+    private void DisplayDecks(Library library, bool verify = false)
     {
-        using var dialog = new Form { Text = T("Стартовые колоды · Только просмотр", "Starter decks · Preview only"),
-            StartPosition = FormStartPosition.CenterParent, BackColor = Color.FromArgb(8,19,17), ForeColor = Color.Cornsilk,
-            Font = Font, MinimumSize = new(720,520), ClientSize = new(820,575), AutoScroll = true };
-        var factions = Picker("Все фракции","Нильфгаард","Скоя’таэли","Чудовища","Север","Скеллиге");
-        factions.Bounds = new(18,16,215,34);
-        var decks = Picker();
-        decks.Bounds = new(245,16,420,34);
-        var tip = new Label { Bounds = new(18,62,Width - 40,85), UseMnemonic = false };
-        var list = new ListBox { BackColor = dialog.BackColor, ForeColor = Color.Wheat, IntegralHeight = false,
-            BorderStyle = BorderStyle.FixedSingle };
-        var image = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom };
-        var detail = new TextBox { Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical,
-            BackColor = dialog.BackColor, ForeColor = Color.Cornsilk, TextAlign = HorizontalAlignment.Center };
-        dialog.Controls.AddRange([factions, decks, tip, list, image, detail]);
-        void LayoutPage()
-        {
-            int w = dialog.ClientSize.Width, h = dialog.ClientSize.Height;
-            tip.Width = w-36;
-            list.Bounds = new(18,145,w/2-24,h-162);
-            int height = Math.Clamp(h-320, 120, 246);
-            image.Bounds = new(w/2+12,145,w/2-30,height);
-            detail.Bounds = new(w/2+12,155+height,w/2-30,h-height-171);
-        }
-        LayoutPage();
-        dialog.Resize += (_,_) => LayoutPage();
+        using var dialog = new DeckGallery(this);
+        var factions = dialog.Factions;
+        var decks = dialog.Decks;
+        var list = dialog.Cards;
         var rows = new List<int>();
         var art = new Dictionary<int,string>();
         CancellationTokenSource? request = null;
@@ -88,58 +67,68 @@ internal sealed partial class LauncherForm
             var index = list.SelectedIndex;
             if (index < 0 || index >= rows.Count) return;
             int id = rows[index];
-            detail.Text = library.Details.TryGetValue(id,out var card) ?
-                $"{card.Name} · {card.Info}\r\n\r\n{card.Text}" :
-                library.Names[id] + "\r\n\r\nДля описаний и иллюстраций подготовьте клиент Open Beta 0.9.24.3.432.";
-            image.Image?.Dispose();
-            image.Image = null;
-            if (art.TryGetValue(id,out var png))
-            {
-                using var input = new MemoryStream(Convert.FromBase64String(png));
-                using var decoded = Image.FromStream(input);
-                image.Image = new Bitmap(decoded);
-            }
+            var card = library.Details.GetValueOrDefault(id);
+            dialog.ShowCard(card?.Name ?? library.Names[id], card, art.GetValueOrDefault(id));
         }
-        int? pinned = null;
+        void Pin(int index)
+        {
+            if (index < 0 || index >= rows.Count) return;
+            dialog.Pinned = dialog.Pinned == index ? null : index;
+            list.SelectedIndex = index;
+            list.Invalidate();
+        }
         list.MouseDown += (_, e) =>
         {
-            int row = list.IndexFromPoint(e.Location);
-            if (row < 0) return;
-            pinned = pinned == row ? null : row;
-            dialog.Text = pinned.HasValue ? "Карточка закреплена · Щёлкните для открепления" : "Стартовые колоды · Только просмотр";
-            list.SelectedIndex = row;
+            if (e.Button == MouseButtons.Left) Pin(list.IndexFromPoint(e.Location));
+        };
+        list.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode is Keys.Space or Keys.Enter)
+            {
+                Pin(list.SelectedIndex);
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode is Keys.Up or Keys.Down or Keys.Home or Keys.End or Keys.PageDown or Keys.PageUp)
+            {
+                dialog.Pinned = null;
+                list.Invalidate();
+            }
         };
         list.SelectedIndexChanged += (_,_) => Preview();
-        list.MouseMove += (_,e) =>
+        void Hover(int index)
         {
-            var row = list.IndexFromPoint(e.Location);
-            if (pinned == null && row >= 0 && list.SelectedIndex != row) list.SelectedIndex = row;
-        };
-        decks.DisplayMember = nameof(HistoricalDeck.Name);
+            if (dialog.Pinned == null && index >= 0 && list.SelectedIndex != index) list.SelectedIndex = index;
+        }
+        list.MouseMove += (_,e) => Hover(list.IndexFromPoint(e.Location));
         decks.SelectedIndexChanged += async (_,_) =>
         {
             if (decks.SelectedItem is not HistoricalDeck deck) return;
             request?.Cancel();
-            pinned = null;
-            dialog.Text = T("Стартовые колоды · Только просмотр", "Starter decks · Preview only");
+            dialog.Pinned = null;
+            dialog.Faction = deck.F;
+            dialog.Counts.Clear();
             art.Clear();
             list.Items.Clear();
             rows.Clear();
-            tip.Text = $"{factions.Items[deck.F]} · {deck.Count} карт · {deck.Source}\r\n{deck.Tip}";
-            void Add(int key, string amount)
+            dialog.Header = $"{factions.Items[deck.F]} · {deck.Count} карт · {deck.Source}";
+            dialog.Tip = deck.Tip;
+            void Add(int key, int amount)
             {
                 rows.Add(key);
-                list.Items.Add(amount + (library.Details.GetValueOrDefault(key)?.Name ?? library.Names[key]));
+                dialog.Counts.Add(amount == 0 ? "" : $"×{amount}");
+                list.Items.Add((amount == 0 ? "Лидер · " : "") + (library.Details.GetValueOrDefault(key)?.Name ?? library.Names[key]));
             }
-            Add(deck.Leader,"Лидер · ");
-            foreach (var pair in deck.Cards) Add(pair[0],pair[1]+" × ");
-            list.SelectedIndex = 0;
+            Add(deck.Leader,0);
+            foreach (var pair in deck.Cards) Add(pair[0],pair[1]);
+            dialog.LayoutPage();
+            list.SelectedIndex = rows.Count > 1 ? 1 : 0;
+            list.TopIndex = 0;
             if (library.Details.Count == 0) return;
             using var current = request = new CancellationTokenSource();
             try
             {
                 var result = await ReadLibrary<Dictionary<int,string>>(Array.IndexOf(library.Decks,deck),current.Token);
-                if (current.IsCancellationRequested || dialog.IsDisposed) return;
+                if (current.IsCancellationRequested || dialog.IsDisposed || dialog.Disposing) return;
                 art = result;
                 Preview();
             }
@@ -154,9 +143,43 @@ internal sealed partial class LauncherForm
                 decks.Items.Add(deck);
             decks.SelectedIndex = 0;
         };
-        dialog.FormClosed += (_,_) => { request?.Cancel(); image.Image?.Dispose(); };
+        dialog.FormClosed += (_,_) => request?.Cancel();
         factions.SelectedIndex = 0;
-        dialog.ShowDialog(this);
+        if (!verify)
+        {
+            dialog.ShowDialog(this);
+            return;
+        }
+
+        dialog.StartPosition = FormStartPosition.Manual;
+        dialog.Location = new(-3000,-3000);
+        dialog.ShowInTaskbar = false;
+        dialog.Show();
+        Pin(0);
+        Hover(2);
+        if (list.SelectedIndex != 0 || dialog.Icon == null) throw new InvalidDataException("Deck pin or crown");
+        Pin(0);
+        Hover(2);
+        if (list.SelectedIndex != 2) throw new InvalidDataException("Unpin");
+        for (int i = 1; i <= 5; i++)
+        {
+            factions.SelectedIndex = i;
+            if (dialog.Faction != i || dialog.Pinned != null || list.Items.Count != dialog.Counts.Count)
+                throw new InvalidDataException("Filter or stale card");
+        }
+        factions.SelectedIndex = 0;
+        foreach (var (w,h) in new[] { (720,500), (1100,530), (800,850), (1152,728) })
+        {
+            dialog.ClientSize = new(w,h);
+            dialog.PerformLayout();
+            if (!dialog.ClientRectangle.Contains(list.Bounds) || list.Top <= factions.Bottom || list.Top <= decks.Bottom)
+                throw new InvalidDataException("Gallery clipping");
+            using var bitmap = new Bitmap(w,h);
+            dialog.DrawToBitmap(bitmap,dialog.ClientRectangle);
+            if (w == 1152 || w == 720)
+                bitmap.Save(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, $"Deck{w}.png"),System.Drawing.Imaging.ImageFormat.Png);
+        }
+        dialog.Close();
     }
 
     internal void VerifyHome()
@@ -171,6 +194,7 @@ internal sealed partial class LauncherForm
             .WaitAsync(TimeSpan.FromSeconds(35)).GetAwaiter().GetResult();
         if (catalog.Names.Count != 112 || catalog.Decks.Length != 9 || catalog.Details.Count != 0)
             throw new InvalidDataException("Unexpected fallback catalogue.");
+        DisplayDecks(catalog,verify: true);
         Console.WriteLine("Tavern: preparing offline UI fixture");
         using var sample = new Form { ClientSize = new(960,640), ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
             Location = new(-3000,-3000), FormBorderStyle = FormBorderStyle.None };

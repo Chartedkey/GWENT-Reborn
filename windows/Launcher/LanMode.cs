@@ -101,7 +101,7 @@ internal sealed partial class LauncherForm
         invitation.TextChanged += (_, _) => RefreshMode();
         card.TextChanged += (_, _) => RefreshMode();
         RefreshMode();
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (ShowTavernDialog(dialog) != DialogResult.OK) return;
         var linked = modes.SelectedIndex == 3;
         if (!linked && preferences.LinkedPlayer != null)
         {
@@ -412,7 +412,7 @@ internal sealed partial class LauncherForm
         panel.Controls.AddRange([field, confirm, cancel]);
         dialog.AcceptButton = confirm;
         dialog.CancelButton = cancel;
-        return dialog.ShowDialog(this) == DialogResult.OK ? field.Text.Trim() : null;
+        return ShowTavernDialog(dialog) == DialogResult.OK ? field.Text.Trim() : null;
     }
 
     private void CopyLanTrust(object? sender, EventArgs args)

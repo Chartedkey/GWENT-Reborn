@@ -152,7 +152,7 @@ internal sealed partial class LauncherForm
                 dialog.Controls.Add(items);
                 dialog.Controls.Add(restore);
                 dialog.AcceptButton = restore;
-                return dialog.ShowDialog(this) == DialogResult.OK ? items.SelectedItem as QuarantineEntry : null;
+                return ShowTavernDialog(dialog) == DialogResult.OK ? items.SelectedItem as QuarantineEntry : null;
             });
             if (chosen is null) return T("Восстановление отменено.", "Quarantine restore cancelled.");
             Maintenance("undo-quarantine", chosen.id);

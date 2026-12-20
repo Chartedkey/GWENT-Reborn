@@ -537,7 +537,7 @@ internal sealed partial class LauncherForm : Form
                 nickname.Text = "Ведьмак-42";
                 cancel.PerformClick();
             }));
-        return dialog.ShowDialog(this) == DialogResult.OK ? nickname.Text.Trim() : null;
+        return ShowTavernDialog(dialog) == DialogResult.OK ? nickname.Text.Trim() : null;
     }
 
     private int ResolveSearchWorkers() => ResolveSearchWorkers(preferences.Workers);
@@ -794,7 +794,7 @@ internal sealed partial class LauncherForm : Form
         prompt.Controls.Add(digest);
         prompt.Controls.Add(confirm);
         prompt.AcceptButton = confirm;
-        if (prompt.ShowDialog(this) != DialogResult.OK) return;
+        if (ShowTavernDialog(prompt) != DialogResult.OK) return;
         var hash = digest.Text.Trim();
         var source = picker.FileName;
         activeSession = new CancellationTokenSource(TimeSpan.FromMinutes(15));
@@ -953,7 +953,7 @@ internal sealed partial class LauncherForm : Form
         var unify = new Button { Text = T("Перенос Offline / LAN…", "Migrate Offline / LAN…"),
             AutoSize = true, DialogResult = DialogResult.Retry };
         panel.Controls.Add(unify);
-        var response = dialog.ShowDialog(this);
+        var response = ShowTavernDialog(dialog);
         if (response == DialogResult.Retry)
         {
             _ = EnsureUnifiedProfilesAsync(interactive: true);

@@ -13,6 +13,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../tools/tavern-ui/*.png" LogicalName="Gallery.%(Filename).png" />
     <EmbeddedResource Include="Tavern.png" LogicalName="Tavern.png" />
     <ProjectReference Include="../Core/Core.csproj" />
   </ItemGroup>

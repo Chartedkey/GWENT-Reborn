@@ -9,6 +9,8 @@ internal sealed partial class LauncherForm
     private void InstallHome(Control footer)
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        HandleCreated += (_,_) => DarkTitle(this);
+        if (IsHandleCreated) DarkTitle(this);
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         int width = Math.Clamp(Math.Min(area.Width - 48, (area.Height - 80) * 3 / 2), 750, 1152);
         MinimumSize = SizeFromClientSize(new(750, 500));
@@ -17,6 +19,12 @@ internal sealed partial class LauncherForm
         var effects = new CheckBox { AutoSize = true, Checked = preferences.TavernEffects };
         footer.Controls.Add(back);
         footer.Controls.Add(effects);
+        if (!SystemInformation.HighContrast)
+        {
+            BackColor = Ink;
+            ForeColor = Paper;
+            Decorate(this);
+        }
         tavern = new Tavern(this);
         Controls.Add(tavern);
         void Page(bool home)
@@ -59,7 +67,9 @@ internal sealed partial class LauncherForm
         {
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
-            BackColor = Color.Transparent;
+            // A plain button never fills its own surface. Do not let WinForms
+            // reuse bits left by another control in its shared buffered DC.
+            SetStyle(ControlStyles.Opaque | ControlStyles.ResizeRedraw, true);
             DoubleBuffered = true;
             UseMnemonic = false;
         }
@@ -67,8 +77,10 @@ internal sealed partial class LauncherForm
         protected override void OnMouseLeave(EventArgs e) { Hot = false; base.OnMouseLeave(e); Invalidate(); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (Width < 8 || Height < 8) return;
             var g = e.Graphics;
+            if (Parent is Tavern home) home.PaintScene(g, Bounds);
+            else g.Clear(Ink);
+            if (Width < 8 || Height < 8) return;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var gold = Color.FromArgb(235, 182, 85);
             bool lit = Enabled && (Hot || (Focused && ShowFocusCues));
@@ -139,7 +151,7 @@ internal sealed partial class LauncherForm
             Controls.AddRange([version, network, message]);
             pulse.Tick += (_, _) =>
             {
-                if (transition > 0) { transition = (byte)Math.Max(0,transition-40); Invalidate(); }
+                if (transition > 0) { transition = (byte)Math.Max(0,transition-40); Invalidate(true); }
                 if (!Visible || !app.ContainsFocus || !Animate || app.busy) return;
                 intensity = Random.Shared.Next(16, 62);
                 Invalidate(Frame(1170, 180, 364, 385));
@@ -198,7 +210,7 @@ internal sealed partial class LauncherForm
                     faces.Add(pixels, font = new Font("Georgia", pixels, GraphicsUnit.Pixel));
                 c.Font = font;
             }
-            Place(Actions[0], Frame(450,316,636,55), 33);
+            Place(Actions[0], Frame(450,316,636,53), 33);
             Place(Actions[1], Frame(495,434,544,101), 60);
             for (int i=0; i<4; i++) Place(Actions[i+2], Frame(499,559+i*86,538,72), 30);
             Place(Actions[6], Frame(1110,948,410,58), 22);
@@ -208,20 +220,30 @@ internal sealed partial class LauncherForm
         }
         protected override void OnPaintBackground(PaintEventArgs e)
         {
-            var g = e.Graphics;
-            g.Clear(BackColor);
+            PaintScene(e.Graphics, ClientRectangle);
+        }
+        // Paint in the target control's local coordinates, including when its
+        // origin has changed after a DPI change or resize.
+        internal void PaintScene(Graphics g, Rectangle target)
+        {
+            var frame = Frame(0,0,1536,1024);
+            frame.Offset(-target.X,-target.Y);
+            using var brush = new SolidBrush(BackColor);
+            g.FillRectangle(brush, 0, 0, target.Width, target.Height);
+            if (frame.IsEmpty || scene is null) return;
             g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-            g.DrawImage(scene, Frame(0,0,1536,1024));
+            g.DrawImage(scene, frame);
             if (!Animate) return;
             if (transition != 0)
             {
                 using var veil = new SolidBrush(Color.FromArgb(transition,Color.Black));
-                g.FillRectangle(veil, ClientRectangle);
+                g.FillRectangle(veil, 0, 0, target.Width, target.Height);
             }
             foreach (var (x,y) in new[] { (1271,400), (1343,290), (1430,455) })
             {
                 var rect = Frame(x-86,y-86,172,172);
-                if (!rect.IntersectsWith(e.ClipRectangle) || rect.Width < 2) continue;
+                if (!rect.IntersectsWith(target) || rect.Width < 2) continue;
+                rect.Offset(-target.X,-target.Y);
                 using var path = new GraphicsPath();
                 path.AddEllipse(rect);
                 using var glow = new PathGradientBrush(path) { CenterColor = Color.FromArgb((int)intensity, Color.Orange),
@@ -277,7 +299,7 @@ internal sealed partial class LauncherForm
         };
         form.AcceptButton = Add(T("Сохранить","Save"),184,DialogResult.OK);
         form.CancelButton = Add(T("Отмена","Cancel"),350,DialogResult.Cancel);
-        if (form.ShowDialog(this) != DialogResult.OK) return;
+        if (ShowTavernDialog(form) != DialogResult.OK) return;
         loading = true;
         try { for (int i=0;i<4;i++) originals[i].SelectedIndex = copies[i].SelectedIndex; }
         finally { loading = false; }

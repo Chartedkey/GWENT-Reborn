@@ -91,7 +91,7 @@ internal sealed partial class LauncherForm
         panel.Controls.Add(cancel);
         dialog.Controls.Add(panel);
         dialog.CancelButton = cancel;
-        if (dialog.ShowDialog(this) != DialogResult.OK || primary.SelectedItem is not SourceProfile chosen) return null;
+        if (ShowTavernDialog(dialog) != DialogResult.OK || primary.SelectedItem is not SourceProfile chosen) return null;
         var args = new List<string> { "migrate", chosen.Source, chosen.Id.ToString(CultureInfo.InvariantCulture) };
         if (secondary.SelectedItem is SourceProfile other && (decks.Checked || history.Checked))
         {

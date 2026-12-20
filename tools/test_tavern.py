@@ -25,5 +25,15 @@ with tempfile.TemporaryDirectory() as tmp:
     bad.write_bytes(b'unknown client')
     assert not tavern.catalog(root, 0) and bad.read_bytes() == b'unknown client'
     assert tavern.lz4(b'\x32abc\x03\x00\x10!', 10) == b'abcabcabc!'
-    assert tavern.thumbnail(bytes(131072)).startswith('iVBORw0KGgo')
+    import base64, struct, zlib
+    # Red, green, two interpolated colours. Verify BC1 pixel order and vertical orientation.
+    tile = bytearray(131072)
+    struct.pack_into('<HHI', tile, 127*1024, 0xf800, 0x07e0, 0xe4010203)
+    png = base64.b64decode(tavern.thumbnail(tile))
+    assert png[:8] == b'\x89PNG\r\n\x1a\n'
+    assert struct.unpack_from('>II', png, 16) == (248, 352)
+    pixels = zlib.decompress(png[41:])
+    assert len(pixels) == 745*352
+    assert pixels[1:13] == bytes([255,0,0, 0,255,0, 170,85,0, 85,170,0])
+    assert pixels[746:749] == bytes([0,255,0])
 print('PASS: historical decks, read-only fallback, LZ4 and BC1')
