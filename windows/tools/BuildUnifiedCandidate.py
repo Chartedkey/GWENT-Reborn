@@ -20,7 +20,10 @@ changes = {
     "REBORN-VERSION": (version + "\r\n").encode("ascii"),
 }
 if sys.argv[4:] == ["--presence"]:
-    version = "0.3.3-test.33"
+    version = "0.3.3-test.34"
+    changes["GWENT-Reborn.exe"] = (binaries / "GWENT-Reborn.exe").read_bytes()
+    for filename in ("tavern.py", "tavern.json"):
+        changes["tools/" + filename] = (tools / filename).read_bytes()
     for file in ("profile_sync.py","profile_contract.py"):
         changes["tools/"+file] = (tools/file).read_bytes()
     changes["REBORN-VERSION"] = (version + "\r\n").encode("ascii")

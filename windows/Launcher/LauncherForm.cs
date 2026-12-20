@@ -8,7 +8,7 @@ internal sealed partial class LauncherForm : Form
         CardTextOptions? CardText = null, bool CheckOnStartup = true, bool AutoDownload = false,
         int Workers = SearchWorkers.Default, SearchSpeed Speed = SearchSpeed.Stock,
         PracticePace Pace = PracticePace.Original, bool ReceiveTestBuilds = false, RebornUiMode RebornUI = RebornUiMode.Off, string LastLanAddress = "",
-        VoicePilotMode VoicePilot = VoicePilotMode.Disabled, long? LinkedPlayer = null);
+        VoicePilotMode VoicePilot = VoicePilotMode.Disabled, long? LinkedPlayer = null, bool TavernEffects = true);
 
     private CardTextOptions CardText => preferences.CardText ?? new();
 
@@ -93,12 +93,16 @@ internal sealed partial class LauncherForm : Form
         aiSettings.Controls.Add(settings);
         aiSettings.ForeColor = ForeColor;
         Build();
+        if (storageB2) InstallHome(footer);
         readiness.Tick += (_, _) => RefreshPlay();
         readiness.Start();
         if (storageB2)
             Shown += async (_, _) =>
             {
                 if (preferences.CheckOnStartup) await CheckUpdates(startup: true);
+                if (!busy && !IsDisposed && lanProcess is null && preferences.LinkedPlayer is null &&
+                    packageVerified && offline.LaunchBlocker() is null)
+                    await ReadProfileCatalogAsync(silent: true);
                 if (!busy && !IsDisposed && lanProcess is null && preferences.LinkedPlayer is long saved &&
                     packageVerified && offline.LaunchBlocker() is null)
                 {
@@ -245,7 +249,14 @@ internal sealed partial class LauncherForm : Form
         ]);
         pace.Items.Clear();
         pace.Items.AddRange([T("Оригинальный", "Original"), T("Ускоренный", "Fast")]);
-        table.Controls.Add(aiSettings);
+        void Section(string ru, string en)
+        {
+            if (storageB2) table.Controls.Add(new Label { AutoSize = true, ForeColor = Color.Goldenrod,
+                Margin = new Padding(3,14,3,5), Text = T(ru,en) });
+        }
+        if (!storageB2) table.Controls.Add(aiSettings);
+        else AddButton("Боты…", "Bots…", EditBots);
+        Section("Игровое окружение", "Game environment");
         AddButton("Импортировать архив клиента", "Import client archive", Import);
         AddButton("Подготовить окружение", "Prepare environment", StartPreparation);
         AddButton("Проверить целостность", "Verify integrity", () => Perform(() =>
@@ -278,6 +289,7 @@ internal sealed partial class LauncherForm : Form
             offline.Remove();
             return T("Копия восстановлена.", "Client copy restored.");
         }));
+        Section("Профили и подключение", "Profiles and connection");
         AddButton("Локальные профили", "Local profiles", ManageProfiles);
         if (storageB2)
         {
@@ -290,6 +302,7 @@ internal sealed partial class LauncherForm : Form
         }
         if (storageB2)
         {
+            Section("Обслуживание", "Maintenance");
             AddButton("Проверить обновления", "Check for updates", async () => await CheckUpdates());
             AddButton("Установить пакет из CI", "Install a CI package", InstallLocalUpdate);
             if (versions.CanRollback)
@@ -309,6 +322,7 @@ internal sealed partial class LauncherForm : Form
 
         }
         AddButton("История матчей", "Match history", ShowHistory);
+        Section("Локализация, модули и игра", "Localization, modules and game");
         AddLocalizationMenu();
         AddButton("Экспорт аудита локализации", "Export localization audit", ExportLocalization);
         table.Controls.Add(new Label { Text = T("Колоды ИИ", "AI deck selection"), AutoSize = true });
@@ -351,7 +365,7 @@ internal sealed partial class LauncherForm : Form
 
     private void RefreshPlay()
     {
-        if (play is null || gameGate is null || busy) return;
+        if (play is null || gameGate is null || busy) { tavern?.Sync(); return; }
         var blocker = File.Exists(storage.PathFor(PendingRestore)) ? "restore" : offline.LaunchBlocker();
         play.Enabled = packageVerified && blocker is null && (!lanDesired || lanConnection is not null);
         gameGate.Text = blocker switch
@@ -360,6 +374,7 @@ internal sealed partial class LauncherForm : Form
             "preparation" => T("Сначала подготовьте игровое окружение.", "Prepare the game environment first."),
             _ => T("Готово к локальному запуску.", "Ready for local play.")
         };
+        tavern?.Sync();
     }
 
     private void AddLocalizationMenu()
@@ -520,15 +535,17 @@ internal sealed partial class LauncherForm : Form
         return dialog.ShowDialog(this) == DialogResult.OK ? nickname.Text.Trim() : null;
     }
 
-    private int ResolveSearchWorkers()
+    private int ResolveSearchWorkers() => ResolveSearchWorkers(preferences.Workers);
+
+    private int ResolveSearchWorkers(int mode)
     {
         ulong availableMemory = 0;
-        if (preferences.Workers == SearchWorkers.Automatic)
+        if (mode == SearchWorkers.Automatic)
         {
             try { availableMemory = new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory; }
             catch (InvalidOperationException error) { Log(error); }
         }
-        return SearchWorkers.Resolve(preferences.Workers, Environment.ProcessorCount, availableMemory);
+        return SearchWorkers.Resolve(mode, Environment.ProcessorCount, availableMemory);
     }
 
     private static ComboBox Picker(params string[] values)
@@ -879,19 +896,21 @@ internal sealed partial class LauncherForm : Form
         if (catalog is not null && !IsDisposed) ShowProfiles(catalog);
     }
 
-    private async Task<OfflineRuntime.ProfileCatalog?> ReadProfileCatalogAsync(OfflineRuntime? runtime = null)
+    private async Task<OfflineRuntime.ProfileCatalog?> ReadProfileCatalogAsync(OfflineRuntime? runtime = null, bool silent = false)
     {
         busy = true;
         table.Enabled = false;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            return await (runtime ?? offline).ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
+            var catalog = await (runtime ?? offline).ProfilesAsync(AppContext.BaseDirectory, null, timeout.Token);
+            profileName = catalog.Profiles.FirstOrDefault(p => p.Id == catalog.ActiveId)?.Username;
+            return catalog;
         }
         catch (Exception error)
         {
             Log(error);
-            MessageBox.Show(this, error.Message, T("Локальные профили", "Local profiles"));
+            if (!silent) MessageBox.Show(this, error.Message, T("Локальные профили", "Local profiles"));
             return null;
         }
         finally
@@ -941,6 +960,7 @@ internal sealed partial class LauncherForm : Form
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 offline.ProfilesAsync(AppContext.BaseDirectory, profile.Id, timeout.Token).GetAwaiter().GetResult();
+                profileName = profile.Username;
                 return T($"Выбран профиль {profile.Username}.", $"Selected profile {profile.Username}.");
             });
         }
@@ -951,6 +971,7 @@ internal sealed partial class LauncherForm : Form
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
                 offline.CreateProfileAsync(AppContext.BaseDirectory, username, timeout.Token).GetAwaiter().GetResult();
+                profileName = username;
                 return T($"Создан профиль {username}.", $"Created profile {username}.");
             });
         }

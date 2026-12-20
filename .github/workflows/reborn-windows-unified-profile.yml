@@ -1,7 +1,7 @@
-name: Windows Friend Match history candidate
+name: Windows Tavern candidate
 on:
   push:
-    branches: [exp/w28-profile-win]
+    branches: [exp/w31-w32-windows]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
         run: |
           dotnet run --project Tests/Tests.csproj -c Release
           if ($LASTEXITCODE) { throw 'Windows tests failed.' }
-          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.33 -p:DebugType=None
+          dotnet build Launcher/Launcher.csproj -c Release -p:Version=0.3.3-test.34 -p:DebugType=None
           if ($LASTEXITCODE) { throw 'Launcher build failed.' }
       - name: Repackage the accepted Windows core
         env:
@@ -38,28 +38,31 @@ jobs:
           Expand-Archive -LiteralPath $outer -DestinationPath "$env:RUNNER_TEMP/bootstrap-fixture"
           Expand-Archive -LiteralPath "$env:RUNNER_TEMP/bootstrap-fixture/GWENT-Reborn-Storage-B2-Windows-x64.zip" -DestinationPath "$env:RUNNER_TEMP/accepted"
           $old = "$env:RUNNER_TEMP/accepted/GWENT Reborn"
-          $archive = "$env:RUNNER_TEMP/test.32.zip"
-          curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.32/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '89475f46ce5152725de552c9deb3ea6df1a262046008636dc1e678191dae3f38') { throw 'Baseline package hash mismatch.' }
-          $prior = "$old/Core/Windows/0.3.3-test.32"
+          $archive = "$env:RUNNER_TEMP/test.33.zip"
+          curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.33/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '508fa53f48a694f94ecffec630482117a763f588f81166affe0fa2e9195e3e67') { throw 'Baseline package hash mismatch.' }
+          $prior = "$old/Core/Windows/0.3.3-test.33"
           $candidateRoot = "$env:RUNNER_TEMP/Unified Профили"
-          $core = "$candidateRoot/Core/Windows/0.3.3-test.33"
+          $core = "$candidateRoot/Core/Windows/0.3.3-test.34"
           Expand-Archive -LiteralPath $archive -DestinationPath $prior
           Expand-Archive -LiteralPath $archive -DestinationPath $core
           $digest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.32`n$digest`n")
+          [IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.33`n$digest`n")
           python windows/tools/BuildUnifiedCandidate.py "$core" windows/Launcher/bin/Release/net10.0-windows assets --presence
           if ($LASTEXITCODE) { throw 'Packaging failed.' }
-          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.33'
+          $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate','0.3.3-test.34'
           if ($verification.ExitCode) { throw 'Candidate startup integrity check failed.' }
           Copy-Item -LiteralPath "$old/GWENT Reborn.exe" -Destination "$candidateRoot/GWENT Reborn.exe"
           $candidateDigest = (Get-FileHash "$core/SHA256SUMS").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.33`n$candidateDigest`n")
+          [IO.File]::WriteAllText("$candidateRoot/Core/active-version", "0.3.3-test.34`n$candidateDigest`n")
           "CANDIDATE_CORE=$core" >> $env:GITHUB_ENV
           "BASE_ROOT=$old" >> $env:GITHUB_ENV
       - name: Check packaged profiles, Storage E and LAN roles
         run: |
           $core = $env:CANDIDATE_CORE
+          & "$core/runtime/python/python.exe" -B tools/test_tavern.py "$core/tools"
+          if ($LASTEXITCODE) { throw 'Catalogue regression.' }
+          if ((Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--tavern-smoke').ExitCode) { throw 'Tavern UI regression.' }
           dotnet run --project windows/tools/TestCasual -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
           if ($LASTEXITCODE) { throw 'Casual UI regression.' }
           $env:REBORN_DIAGNOSTIC_MODULE = "$core/tools/diagnostic_export.py"
@@ -90,9 +93,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Chartedkey/GWENT-Reborn/actions/artifacts/17056663307/zip > server.zip
-          if ($LASTEXITCODE -or (Get-FileHash server.zip).Hash -ne '7881ea9e8984930ef122a303ada7795d58fc11d569ed4ed4b65e7a71242d1f6a') { throw 'Server candidate hash mismatch' }
-          Expand-Archive server.zip server
+          New-Item -ItemType Directory server | Out-Null
+          curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.9/RebornServerSetup.exe -o server/RebornServerSetup.exe
+          if ($LASTEXITCODE -or (Get-FileHash server/RebornServerSetup.exe).Hash -ne 'bbd676a8df4ba4aabe1e0d8df4d7dda2e347515bd2440b2b505e097e2de2a667') { throw 'Server release hash mismatch' }
           $env:REBORN_CI_VOLUME = [IO.Path]::GetPathRoot($env:RUNNER_TEMP)
           $root = Join-Path $env:REBORN_CI_VOLUME 'Reborn Server'
           if ((Test-Path $root) -or $root.StartsWith($env:SystemDrive)) { throw 'Not a fresh test drive' }
@@ -106,7 +109,7 @@ jobs:
         run: dotnet run --project windows/Tests/Tests.csproj -c Release -- --m42-casual-update "$env:BASE_ROOT" assets
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: GWENT-Reborn-Windows-LAN-Casual-test.33
+          name: GWENT-Reborn-Windows-Tavern-test.34
           path: assets/*
           if-no-files-found: error
           compression-level: 0

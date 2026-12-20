@@ -57,6 +57,12 @@ internal static class Program
             if (interactive && File.Exists(storage.PathFor(LauncherForm.PendingRestore)))
                 LauncherForm.RunStorageMaintenance(storage, new OfflineRuntime(storage.Root, storage), "recover");
             ApplicationConfiguration.Initialize();
+            if (args is ["--tavern-smoke"])
+            {
+                using var test = new LauncherForm(storage, storageB2: true);
+                test.VerifyHome();
+                return 0;
+            }
             if (args is ["--settings-self-test", var screenshot])
             {
                 LauncherForm.VerifySettings(screenshot);

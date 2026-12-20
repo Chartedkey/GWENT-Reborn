@@ -7,11 +7,13 @@
     <Version>0.3.3-test.10</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyName>GWENT-Reborn</AssemblyName>
+    <ApplicationIcon>Reborn.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Tavern.png" LogicalName="Tavern.png" />
     <ProjectReference Include="../Core/Core.csproj" />
   </ItemGroup>
 </Project>
