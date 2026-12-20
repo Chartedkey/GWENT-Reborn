@@ -1,7 +1,8 @@
 name: Server 0.2.9 profile transfer
 on:
   push:
-    branches: [exp/w210-w211-server]
+    branches: [exp/w210-w211-server, exp/w212-server-acceptance]
+    paths-ignore: [tools/reborn-server/windows-setup/W212.md]
 permissions:
   contents: read
 jobs:
