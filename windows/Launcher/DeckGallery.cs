@@ -2,37 +2,89 @@ using System.Drawing.Drawing2D;
 
 internal sealed partial class LauncherForm
 {
-    private sealed class GalleryPicker : ComboBox
+    // Keep an ordinary menu for keyboard and screen-reader navigation. A native
+    // ComboBox would paint a second, system-coloured arrow over the border.
+    private sealed class GalleryPicker : Button
     {
-        public GalleryPicker(string caption)
+        internal readonly List<object> Items = [];
+        internal int SelectedIndex { get; private set; } = -1;
+        internal object? SelectedItem => SelectedIndex >= 0 && SelectedIndex < Items.Count ? Items[SelectedIndex] : null;
+        internal event EventHandler? SelectionChanged;
+        private readonly ContextMenuStrip menu = new() { ShowImageMargin = false, BackColor = Ink, ForeColor = Paper };
+        internal bool DroppedDown => menu.Visible;
+        internal GalleryPicker(string caption)
         {
             AccessibleName = caption;
-            DropDownStyle = ComboBoxStyle.DropDownList;
-            DrawMode = DrawMode.OwnerDrawFixed;
+            AccessibleRole = AccessibleRole.ButtonDropDown;
             FlatStyle = FlatStyle.Flat;
             BackColor = Ink;
             ForeColor = Paper;
+            DoubleBuffered = true;
+            UseMnemonic = false;
+            menu.Renderer = new GoldMenu();
         }
-        protected override void OnDrawItem(DrawItemEventArgs e)
+        private sealed class GoldMenu : ToolStripProfessionalRenderer
         {
-            if (e.Index < 0 || e.Index >= Items.Count) return;
-            bool menu = !e.State.HasFlag(DrawItemState.ComboBoxEdit);
-            using var brush = new SolidBrush(menu && e.State.HasFlag(DrawItemState.Selected) ? Amber : Ink);
-            e.Graphics.FillRectangle(brush,e.Bounds);
-            TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font,
-                Rectangle.Inflate(e.Bounds,-5,0),Paper,DeckGallery.Line);
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                using var brush = new SolidBrush(e.Item.Selected ? Amber : Ink);
+                e.Graphics.FillRectangle(brush,new Rectangle(Point.Empty,e.Item.Size));
+            }
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+            {
+                using var border = new Pen(Brass);
+                e.Graphics.DrawRectangle(border,0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1);
+            }
         }
-        protected override void WndProc(ref Message m)
+        protected override void Dispose(bool disposing)
         {
-            base.WndProc(ref m);
-            // Keep the native popup and keyboard handling. Skin the closed field only.
-            if (m.Msg != 0x000F && m.Msg != 0x0318 || !IsHandleCreated || Width < 50) return;
-            using var g = m.Msg == 0x0318 && m.WParam != IntPtr.Zero ? Graphics.FromHdc(m.WParam) : CreateGraphics();
-            using var ink = new SolidBrush(Ink);
-            g.FillRectangle(ink,ClientRectangle);
+            if (disposing) menu.Dispose();
+            base.Dispose(disposing);
+        }
+        private static string Caption(object? value) => value is HistoricalDeck deck ? deck.Name : value?.ToString() ?? "";
+        internal void Choose(int index)
+        {
+            if (index < 0 || index >= Items.Count) return;
+            SelectedIndex = index;
+            Text = Caption(SelectedItem);
+            AccessibleDescription = Text;
+            SelectionChanged?.Invoke(this,EventArgs.Empty);
+        }
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData is Keys.F4 or (Keys.Alt | Keys.Down)) { PerformClick(); return true; }
+            if (keyData is Keys.Up or Keys.Down)
+            {
+                Choose(SelectedIndex+(keyData == Keys.Down ? 1 : -1));
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg,keyData);
+        }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            foreach (var entry in menu.Items.Cast<ToolStripItem>().ToArray()) entry.Dispose();
+            menu.Items.Clear();
+            menu.Font = Font;
+            menu.MinimumSize = new(Width,0);
+            for (int i=0; i<Items.Count; i++)
+            {
+                int index = i;
+                var entry = menu.Items.Add(Caption(Items[i]));
+                entry.ForeColor = Paper;
+                entry.Click += (_,_) => Choose(index);
+            }
+            menu.Show(this,new Point(0,Height));
+            if (SelectedIndex >= 0) menu.Items[SelectedIndex].Select();
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Ink);
+            if (Width < 50 || Height < 8) return;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using var pen = new Pen(Focused ? Paper : Brass,1);
-            g.DrawRectangle(pen,0,0,Width-1,Height-1);
+            g.DrawRoundedRectangle(pen,new Rectangle(1,1,Width-3,Height-3),new Size(4,4));
             var x = Width-18;
             var y = Height/2;
             pen.Width = 2;
@@ -53,6 +105,7 @@ internal sealed partial class LauncherForm
         internal string Header = "", Tip = "";
         internal int Faction;
         private string name = "", effect = "", metal = "Gold";
+        internal bool Fits { get; private set; }
         private Bitmap? portrait;
         private readonly Dictionary<string,Bitmap> images = new();
         private readonly Dictionary<int,Font> fonts = new();
@@ -81,14 +134,13 @@ internal sealed partial class LauncherForm
                 images.Add(asset,new Bitmap(source));
             }
             Factions.Items.AddRange(["Все фракции","Нильфгаард","Скоя’таэли","Чудовища","Север","Скеллиге"]);
-            Decks.DisplayMember = nameof(HistoricalDeck.Name);
             Cards.DrawItem += DrawRow;
             Controls.AddRange([Factions,Decks,Cards]);
             MinimumSize = SizeFromClientSize(new(720,500));
             var area = Screen.FromControl(owner).WorkingArea;
             int width = Math.Max(720,Math.Min(1152,Math.Min(area.Width-48,(area.Height-70)*1152/728)));
             ClientSize = new(width,Math.Max(500,width*728/1152));
-            Resize += (_,_) => LayoutPage();
+            ClientSizeChanged += (_,_) => LayoutPage();
             KeyPreview = true;
             KeyDown += (_,e) =>
             {
@@ -121,7 +173,6 @@ internal sealed partial class LauncherForm
             foreach (var picker in new[] { Factions, Decks })
             {
                 picker.Font = Face(U(21));
-                picker.ItemHeight = U(36);
             }
             Factions.Bounds = new(m,U(19),split-m,U(40));
             Decks.Bounds = new(split+U(16),U(19),w-m-split-U(16),U(40));
@@ -185,8 +236,8 @@ internal sealed partial class LauncherForm
             TextRenderer.DrawText(g,Header,Face(U(20)),new Rectangle(m,U(63),w-2*m,U(31)),Paper,Line);
             TextRenderer.DrawText(g,Tip,Face(U(16)),new Rectangle(m,U(96),w-2*m,U(43)),Paper,
                 TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            g.DrawLine(pen,m,U(139),w-m,U(139));
-            TextRenderer.DrawText(g,"◆",Face(U(14)),new Rectangle(0,U(127),w,U(24)),Brass,Line|TextFormatFlags.HorizontalCenter);
+            g.DrawLine(pen,m,U(141),w-m,U(141));
+            TextRenderer.DrawText(g,"◆",Face(U(14)),new Rectangle(0,U(129),w,U(24)),Brass,Line|TextFormatFlags.HorizontalCenter);
             g.DrawRoundedRectangle(pen, Rectangle.Inflate(Cards.Bounds,2,2),new Size(6,6));
             DrawPortrait(g,new Rectangle(w/2+U(12),Cards.Top,Cards.Width,Cards.Height));
         }
@@ -194,16 +245,18 @@ internal sealed partial class LauncherForm
         private void DrawPortrait(Graphics g, Rectangle area)
         {
             const TextFormatFlags prose = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter;
+            Fits = false;
             int width = Math.Min(area.Width-U(34),Math.Max(U(340),area.Height*67/100));
             if (width <= U(36)) return;
             var body = Face(Math.Max(13,U(19)));
             var bodyH = TextRenderer.MeasureText(g,effect,body,new Size(width-U(32),int.MaxValue),prose).Height+3;
             int labelH = U(64)+bodyH;
             int artW = Math.Min(width,(area.Height-labelH)*400/510);
-            if (artW < 1) return;
+            if (artW < 12) return;
             int cx = area.Left+area.Width/2;
             var art = new Rectangle(cx-artW/2,area.Top,artW,artW*510/400);
             var plaque = new Rectangle(cx-width/2,art.Bottom,width,labelH);
+            Fits = area.Contains(plaque) && area.Contains(art) && area.Top > U(139);
             var inside = Rectangle.Inflate(art,-artW/50,-artW/50);
             using var leather = new TextureBrush(images["Leather"]);
             g.FillRectangle(leather,plaque);

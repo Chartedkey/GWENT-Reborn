@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
     bad.parent.mkdir(parents=True)
     bad.write_bytes(b'unknown client')
     assert not tavern.catalog(root, 0) and bad.read_bytes() == b'unknown client'
+    assert tavern.rules_text('<b>А</b>\\nБ\nВ') == 'А\nБ\nВ'
     assert tavern.lz4(b'\x32abc\x03\x00\x10!', 10) == b'abcabcabc!'
     import base64, struct, zlib
     # Red, green, two interpolated colours. Verify BC1 pixel order and vertical orientation.

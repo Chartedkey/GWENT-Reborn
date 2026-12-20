@@ -100,7 +100,7 @@ internal sealed partial class LauncherForm
             if (dialog.Pinned == null && index >= 0 && list.SelectedIndex != index) list.SelectedIndex = index;
         }
         list.MouseMove += (_,e) => Hover(list.IndexFromPoint(e.Location));
-        decks.SelectedIndexChanged += async (_,_) =>
+        decks.SelectionChanged += async (_,_) =>
         {
             if (decks.SelectedItem is not HistoricalDeck deck) return;
             request?.Cancel();
@@ -136,15 +136,15 @@ internal sealed partial class LauncherForm
             catch (Exception ex) { Log(ex); }
             finally { if (request == current) request = null; }
         };
-        factions.SelectedIndexChanged += (_,_) =>
+        factions.SelectionChanged += (_,_) =>
         {
             decks.Items.Clear();
             foreach (var deck in library.Decks.Where(d => factions.SelectedIndex == 0 || d.F == factions.SelectedIndex))
                 decks.Items.Add(deck);
-            decks.SelectedIndex = 0;
+            decks.Choose(0);
         };
         dialog.FormClosed += (_,_) => request?.Cancel();
-        factions.SelectedIndex = 0;
+        factions.Choose(0);
         if (!verify)
         {
             dialog.ShowDialog(this);
@@ -163,21 +163,29 @@ internal sealed partial class LauncherForm
         if (list.SelectedIndex != 2) throw new InvalidDataException("Unpin");
         for (int i = 1; i <= 5; i++)
         {
-            factions.SelectedIndex = i;
+            factions.Choose(i);
             if (dialog.Faction != i || dialog.Pinned != null || list.Items.Count != dialog.Counts.Count)
                 throw new InvalidDataException("Filter or stale card");
         }
-        factions.SelectedIndex = 0;
-        foreach (var (w,h) in new[] { (720,500), (1100,530), (800,850), (1152,728) })
+        factions.Choose(0);
+        foreach (var (w,h) in new[] { (720,500), (1100,530), (800,850), (1152,728), (960,640) })
         {
             dialog.ClientSize = new(w,h);
+            dialog.LayoutPage();
             dialog.PerformLayout();
             if (!dialog.ClientRectangle.Contains(list.Bounds) || list.Top <= factions.Bottom || list.Top <= decks.Bottom)
                 throw new InvalidDataException("Gallery clipping");
-            using var bitmap = new Bitmap(w,h);
-            dialog.DrawToBitmap(bitmap,dialog.ClientRectangle);
-            if (w == 1152 || w == 720)
+            using var bitmap = new Bitmap(dialog.Width,dialog.Height);
+            var capture = new Rectangle(Point.Empty,bitmap.Size);
+            dialog.DrawToBitmap(bitmap,capture);
+            if (!dialog.Fits) throw new InvalidDataException("Deck preview outside viewport");
+            if (w == 960 || w == 720)
                 bitmap.Save(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, $"Deck{w}.png"),System.Drawing.Imaging.ImageFormat.Png);
+            var prose = string.Concat(Enumerable.Repeat("Длинное описание карты в окне. ",6)) + "Конец.";
+            dialog.ShowCard("Проверка длинного описания",new CardInfo("Проверка","Серебро",prose),null);
+            dialog.DrawToBitmap(bitmap,capture);
+            if (!dialog.Fits) throw new InvalidDataException("Long card outside viewport");
+            Preview();
         }
         dialog.Close();
     }
