@@ -1651,7 +1651,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 gallery.setContentSize(NSSize(width: CGFloat(w), height: CGFloat(h)))
                 browser.layoutSubtreeIfNeeded()
                 require(browser.verifySelection(), "Pin, filters and layout")
+                require(browser.verifyLongCard(), "Card text and frame fit")
             }
+            require(browser.verifySelection(), "Restore initial selection")
             guard let preview = browser.bitmapImageRepForCachingDisplay(in: browser.bounds) else { exit(1) }
             browser.cacheDisplay(in: browser.bounds, to: preview)
             try! preview.representation(using: .png, properties: [:])!.write(to:

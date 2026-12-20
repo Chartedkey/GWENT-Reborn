@@ -26,6 +26,11 @@ def verified(path, spec):
     return data
 
 
+def rules_text(value):
+    # The beta strings contain a mix of real and escaped line breaks.
+    return re.sub('<[^>]+>', '', value).replace(r'\n', '\n').strip()
+
+
 def details(data):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         templates = {x.get('Id'): x for x in ET.fromstring(archive.read('Templates.xml'))}
@@ -41,7 +46,7 @@ def details(data):
         text = re.sub(r'\{(.*?)\}', lambda m: variables.get(m[1], m[0]), text)
         tier = {'1': 'Лидер', '2': 'Бронза', '4': 'Серебро', '8': 'Золото'}[item.findtext('Tier')]
         power = item.findtext('Power')
-        result[key] = dict(name=strings['cards', key + '_name'], text=re.sub('<[^>]+>', '', text),
+        result[key] = dict(name=strings['cards', key + '_name'], text=rules_text(text),
                            info=tier + (' · Сила ' + power if power != '0' else ''),
                            art=item.find('ArtDefinition').get('ArtId') + '0')
     return result

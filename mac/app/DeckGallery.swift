@@ -105,6 +105,7 @@ final class DeckBrowser: NSView {
     private var pinned = false
     private var pictures = [String:String]()
     private var generation = 0
+    private var fits = false
     private var scale: CGFloat { max(0.65, min(1.6, bounds.width/1152, bounds.height/728)) }
     private var margin: CGFloat { round(34*scale) }
     private var pane: NSRect {
@@ -242,6 +243,7 @@ final class DeckBrowser: NSView {
     }
 
     private func drawPortrait(in area: NSRect) {
+        fits = false
         let s = scale
         let style = NSMutableParagraphStyle()
         style.alignment = .center
@@ -250,10 +252,11 @@ final class DeckBrowser: NSView {
         let textHeight = ceil(body.boundingRect(with: NSSize(width: width-32*s, height: 1000),
             options: [.usesLineFragmentOrigin,.usesFontLeading]).height)+3
         let labelH = 64*s+textHeight
-        let artW = min(width, (area.height-labelH)*400/510)
+        let artW = floor(min(width, (area.height-labelH)*400/510))
         guard artW > 0 else { return }
         let art = NSRect(x: area.midX-artW/2, y: area.minY, width: artW, height: artW*510/400)
         let plaque = NSRect(x: area.midX-width/2, y: art.maxY, width: width, height: labelH)
+        fits = area.insetBy(dx: -1, dy: -1).contains(plaque) && area.insetBy(dx: -1, dy: -1).contains(art)
         let inside = art.insetBy(dx: art.width*0.021, dy: art.width*0.021)
         NSColor(patternImage: Ornament.images["Leather"]!).setFill()
         plaque.fill()
@@ -287,6 +290,17 @@ final class DeckBrowser: NSView {
         paint(title, NSRect(x: plaque.minX+8*s, y: plaque.minY+6*s, width: width-16*s, height: 39*s), size, ivory, centered: true)
         body.draw(with: NSRect(x: plaque.minX+16*s, y: plaque.minY+48*s, width: width-32*s, height: textHeight),
                   options: [.usesLineFragmentOrigin, .usesFontLeading])
+    }
+
+    // Synthetic prose as long as the longest client description. No game files in CI.
+    func verifyLongCard() -> Bool {
+        name = "Проверка длинного описания"
+        effect = String(repeating: "Длинное описание карты в окне. ", count: 6) + "Конец."
+        metal = "Silver"
+        needsDisplay = true
+        guard let bitmap = bitmapImageRepForCachingDisplay(in: bounds) else { return false }
+        cacheDisplay(in: bounds, to: bitmap)
+        return fits
     }
 
     func verifySelection() -> Bool {
