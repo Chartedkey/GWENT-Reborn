@@ -1,10 +1,10 @@
 import AppKit
 
-private let ivory = NSColor(red: 1, green: 0.94, blue: 0.79, alpha: 1)
-private let gold = NSColor(red: 0.94, green: 0.73, blue: 0.34, alpha: 1)
-private let ink = NSColor(red: 0.03, green: 0.07, blue: 0.065, alpha: 1)
+let ivory = NSColor(red: 1, green: 0.94, blue: 0.79, alpha: 1)
+let gold = NSColor(red: 0.94, green: 0.73, blue: 0.34, alpha: 1)
+let ink = NSColor(red: 0.03, green: 0.07, blue: 0.065, alpha: 1)
 
-final class TavernButton: NSButton {
+class TavernButton: NSButton {
     var symbol = ""
     var primary = false
     var plain = false
@@ -137,113 +137,6 @@ struct TavernCatalog: Decodable {
     let names: [String:String]
     let decks: [Deck]
     let details: [String:Detail]
-}
-
-final class DeckBrowser: NSView {
-    private let catalog: TavernCatalog
-    private let factions = NSPopUpButton()
-    private let decks = NSPopUpButton()
-    private let tip = NSTextField(wrappingLabelWithString: "")
-    private let list = NSScrollView()
-    private let image = NSImageView()
-    private let detail = NSTextField(wrappingLabelWithString: "")
-    private let load: (Int, @escaping ([String:String]) -> Void) -> Void
-    private var selected = ""
-    private var pinned = false
-    private var pictures = [String:String]()
-    private var generation = 0
-
-    init(_ catalog: TavernCatalog, load: @escaping (Int, @escaping ([String:String]) -> Void) -> Void) {
-        self.catalog = catalog
-        self.load = load
-        super.init(frame: NSRect(x: 0, y: 0, width: 660, height: 448))
-        wantsLayer = true
-        layer?.backgroundColor = ink.cgColor
-        factions.addItems(withTitles: ["Все фракции", "Нильфгаард", "Скоя’таэли", "Чудовища", "Север", "Скеллиге"])
-        factions.frame = NSRect(x: 12, y: 403, width: 200, height: 32)
-        decks.frame = NSRect(x: 220, y: 403, width: 425, height: 32)
-        factions.target = self
-        decks.target = self
-        factions.action = #selector(filter)
-        decks.action = #selector(changeDeck)
-        tip.frame = NSRect(x: 18, y: 328, width: 624, height: 72)
-        tip.textColor = ivory
-        list.frame = NSRect(x: 12, y: 12, width: 310, height: 314)
-        list.hasVerticalScroller = true
-        list.drawsBackground = false
-        image.frame = NSRect(x: 415, y: 165, width: 112, height: 159)
-        image.imageScaling = .scaleProportionallyUpOrDown
-        detail.frame = NSRect(x: 333, y: 8, width: 313, height: 152)
-        detail.textColor = ivory
-        detail.alignment = .center
-        for v: NSView in [factions, decks, tip, list, image, detail] { addSubview(v) }
-        filter()
-    }
-    required init?(coder: NSCoder) { nil }
-    @objc private func filter() {
-        decks.removeAllItems()
-        let f = factions.indexOfSelectedItem
-        for (index, deck) in catalog.decks.enumerated() where f == 0 || deck.f == f {
-            decks.addItem(withTitle: deck.name)
-            decks.lastItem?.tag = index
-        }
-        changeDeck()
-    }
-    @objc private func changeDeck() {
-        guard let index = decks.selectedItem?.tag else { return }
-        let deck = catalog.decks[index]
-        tip.stringValue = "\(factions.itemTitle(at: deck.f)) · \(deck.count) карт · \(deck.source)\n\(deck.tip)"
-        let rows = [[deck.leader, 1]] + deck.cards
-        let panel = NSView(frame: NSRect(x: 0, y: 0, width: 288, height: CGFloat(rows.count*35)))
-        for (i, pair) in rows.enumerated() {
-            let key = String(pair[0])
-            let row = TavernButton(frame: NSRect(x: 1, y: CGFloat((rows.count-1-i)*35), width: 286, height: 34))
-            row.title = (i == 0 ? "Лидер · " : "\(pair[1]) × ") + (catalog.details[key]?.name ?? catalog.names[key] ?? key)
-            row.toolTip = row.title
-            row.hover = { [weak self] in if self?.pinned == false { self?.showCard(key) } }
-            row.target = self
-            row.action = #selector(selectCard(_:))
-            row.tag = pair[0]
-            panel.addSubview(row)
-        }
-        list.documentView = panel
-        panel.scroll(NSPoint(x: 0, y: max(0, panel.frame.height-list.contentSize.height)))
-        pinned = false
-        pictures = [:]
-        generation += 1
-        showCard(String(deck.leader))
-        let request = generation
-        if !catalog.details.isEmpty {
-            load(index) { [weak self] values in
-                guard let self, self.generation == request else { return }
-                self.pictures = values
-                self.showCard(self.selected)
-            }
-        }
-    }
-    @objc private func selectCard(_ sender: NSButton) {
-        let key = String(sender.tag)
-        pinned = !pinned || selected != key
-        showCard(key)
-    }
-    func verifySelection() -> Bool {
-        guard let row = list.documentView?.subviews.first as? TavernButton else { return false }
-        selectCard(row)
-        let retained = pinned && selected == String(row.tag)
-        selectCard(row)
-        return retained && !pinned
-    }
-    private func showCard(_ key: String) {
-        selected = key
-        image.image = pictures[key].flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
-        if let card = catalog.details[key] {
-            detail.stringValue = "\(card.name) · \(card.info)\n\n\(card.text)"
-        } else {
-            detail.stringValue = (catalog.names[key] ?? key) + "\n\nДля описаний и иллюстраций подготовьте клиент Open Beta 0.9.24.3.432."
-        }
-        if pinned { detail.stringValue = "◆ Закреплено · Нажмите ещё раз\n" + detail.stringValue }
-        detail.toolTip = detail.stringValue
-    }
 }
 
 final class TavernSettings: NSView { override var isFlipped: Bool { true } }

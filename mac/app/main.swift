@@ -392,6 +392,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var preferencesPage: NSView?
     private let effects = NSButton(checkboxWithTitle: "Подсветка свечей и переходы", target: nil, action: nil)
     private var profileName = "Профили"
+    private var gallery: DeckGalleryWindow?
     private var loadingCatalog = false
     private var portraitsBusy = false
     private var pendingPortraits: (() -> Void)?
@@ -456,6 +457,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func browseDecks() {
         guard !loadingCatalog, !busy else { return }
+        if let gallery, gallery.isVisible || gallery.isMiniaturized {
+            gallery.makeKeyAndOrderFront(nil)
+            return
+        }
         loadingCatalog = true
         updateHome()
         invoke("tavern.py", [root.path], showProgress: false) { code, json in
@@ -465,13 +470,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.status.stringValue = "Не удалось открыть каталог колод."
                 return
             }
-            let alert = NSAlert()
-            alert.messageText = "Стартовые колоды · Только просмотр"
-            alert.accessoryView = DeckBrowser(data) { [weak self] index, done in
+            let browser = DeckBrowser(data) { [weak self] index, done in
                 self?.portraits(index, done)
             }
-            alert.addButton(withTitle: "Закрыть")
-            alert.beginSheetModal(for: self.window)
+            let screen = self.window.screen?.visibleFrame.size ?? self.window.frame.size
+            let width = min(1152, screen.width*0.94, (screen.height-58)*1.56)
+            let gallery = DeckGalleryWindow(browser, size: NSSize(width: width, height: width/1.56))
+            gallery.center()
+            self.gallery = gallery
+            gallery.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -508,6 +515,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !busy else { return }
         let alert = NSAlert()
         alert.messageText = "Боты"
+        alert.icon = NSApp.applicationIconImage
+        alert.window.appearance = NSAppearance(named: .darkAqua)
+        alert.window.backgroundColor = ink
         alert.informativeText = "Сложность меняет силу ИИ. Поиск определяет время на решение, а темп Practice регулирует скорость игры."
         let controls = [difficulty, workers, speed, pace]
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 462, height: 258))
@@ -517,7 +527,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let y = CGFloat(225-40*i)
             name.frame = NSRect(x: 0, y: y, width: 146, height: 24)
             box.addSubview(name)
-            let picker = NSPopUpButton(frame: NSRect(x: 150,y: y,width: 300,height: 30))
+            let picker = GoldPicker(frame: NSRect(x: 150,y: y,width: 300,height: 30), pullsDown: false)
             picker.addItems(withTitles: controls[i].itemTitles)
             picker.selectItem(at: controls[i].indexOfSelectedItem)
             picker.target = self
@@ -545,7 +555,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func layout() {
         let heading = NSTextField(labelWithString: "Настройки")
-        heading.font = NSFont.systemFont(ofSize: 24, weight: .semibold)
+        heading.font = NSFont(name: "Georgia", size: 24)
+        heading.textColor = gold
         let subtitle = NSTextField(labelWithString: versionLabel(String(installedTag.dropFirst(5))))
         subtitle.textColor = .secondaryLabelColor
         language.addItems(withTitles: ["Русский", "English"])
@@ -573,7 +584,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let back = button("‹ В таверну", #selector(home))
         func section(_ text: String) -> NSTextField {
             let field = NSTextField(labelWithString: text)
-            field.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+            field.font = NSFont(name: "Georgia", size: 17)
+            field.textColor = gold
             return field
         }
         let options = NSStackView(views: [option("Тексты карт", language), option("Графика", graphics), effects])
@@ -602,10 +614,16 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             lanStatus.widthAnchor.constraint(equalTo: body.widthAnchor),
             progress.widthAnchor.constraint(equalTo: body.widthAnchor)
         ])
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = ink
         window.title = "GWENT Reborn"
         window.delegate = self
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
+        scroll.backgroundColor = ink
+        for group in [actions, secondary, maintenance] {
+            for case let item as NSButton in group.arrangedSubviews { item.contentTintColor = ivory }
+        }
         let document = TavernSettings(frame: NSRect(x: 0, y: 0, width: 720, height: 720))
         panel.frame = document.bounds
         panel.autoresizingMask = [.width, .height]
@@ -954,7 +972,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func showProfiles(_ catalog: LocalProfiles, startGame: Bool = false) {
         let alert = NSAlert()
         alert.messageText = "Локальные профили"
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 28), pullsDown: false)
+        alert.icon = NSApp.applicationIconImage
+        alert.window.appearance = NSAppearance(named: .darkAqua)
+        alert.window.backgroundColor = ink
+        let picker = GoldPicker(frame: NSRect(x: 0, y: 0, width: 280, height: 28), pullsDown: false)
         picker.addItems(withTitles: catalog.profiles.map { $0.username })
         if let active = catalog.profiles.firstIndex(where: { $0.id == catalog.activeId }) {
             picker.selectItem(at: active)
@@ -991,6 +1012,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             registered: (() -> Void)? = nil) {
         let alert = NSAlert()
         alert.messageText = "Введите игровой никнейм"
+        alert.icon = NSApp.applicationIconImage
+        alert.window.appearance = NSAppearance(named: .darkAqua)
+        alert.window.backgroundColor = ink
         let name = InputField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         alert.accessoryView = name
         alert.window.initialFirstResponder = name
@@ -1622,7 +1646,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             sample["details"] = [String:String]()
             let catalog = try! JSONDecoder().decode(TavernCatalog.self, from: JSONSerialization.data(withJSONObject: sample))
             let browser = DeckBrowser(catalog) { _,_ in exit(1) }
-            require(browser.verifySelection(), "Deck leader pin")
+            let gallery = DeckGalleryWindow(browser, size: NSSize(width: 960, height: 640))
+            for (w,h) in [(720,500), (1100,530), (800,850), (1152,728)] {
+                gallery.setContentSize(NSSize(width: CGFloat(w), height: CGFloat(h)))
+                browser.layoutSubtreeIfNeeded()
+                require(browser.verifySelection(), "Pin, filters and layout")
+            }
+            guard let preview = browser.bitmapImageRepForCachingDisplay(in: browser.bounds) else { exit(1) }
+            browser.cacheDisplay(in: browser.bounds, to: preview)
+            try! preview.representation(using: .png, properties: [:])!.write(to:
+                fixture.deletingLastPathComponent().appendingPathComponent("Deck.png"))
+            gallery.close()
         }
         launcher.tavern.setFrameSize(originalSize)
         launcher.showSettings()
