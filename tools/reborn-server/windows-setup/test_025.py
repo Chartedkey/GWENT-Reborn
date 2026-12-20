@@ -40,7 +40,22 @@ try:
                  base=[0,""],data=data,digest=encode(data,28)[1]))
     name = result("backup")["name"]
     del os.environ["REBORN_CI_VOLUME"]
-    run(Path("candidate/RebornServerSetup.exe").resolve(), "--ci")
+    # Fail the final shortcut step after new binaries are in place.
+    link = root / "Reborn Server.lnk"
+    link.unlink()
+    link.mkdir()
+    new = Path("candidate/RebornServerSetup.exe").resolve()
+    assert subprocess.run([new, "--ci"], timeout=170).returncode != 0
+    assert list((root / "Updates").glob("App.failed-*"))
+    assert version.read_text().strip() == "0.2.8.0"
+    assert result("profile-list") == [account]
+    old = result("profile-view", account["id"])
+    assert old["experience"] == 432 and old["Gold"] == 42 and old["revision"] == 1
+    assert any(i["name"] == name and i["valid"] for i in result("backup-list")["items"])
+    assert json.loads(run(cli,"health"))["status"]=="ok"
+    link.rmdir()
+    print("PASS forced rollback from 0.2.9 to 0.2.8 with matching ID, balance, revision and snapshot")
+    run(new,"--ci")
     assert version.read_text().strip() == "0.2.9.0"
     assert result("profile-list") == [account]
     view = result("profile-view",account["id"])

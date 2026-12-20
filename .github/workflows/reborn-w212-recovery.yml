@@ -1,0 +1,37 @@
+name: W2.12 · released installers and fault tests
+on:
+  push:
+    branches: [exp/w212-server-acceptance]
+    paths: ['tools/reborn-server/windows-setup/test*.py', 'tools/reborn-server/windows/test_core.py', '.github/workflows/reborn-w212-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [test_setup, test_025]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch and verify pinned installers
+        run: |
+          function Get-VerifiedInstaller($version, $target, $digest) {
+            New-Item -ItemType Directory -Force $target | Out-Null
+            $path = Join-Path $target 'RebornServerSetup.exe'
+            curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v$version/RebornServerSetup.exe" -o $path
+            if ($LASTEXITCODE -or (Get-FileHash $path).Hash -ne $digest) { throw 'Incorrect release' }
+          }
+          Get-VerifiedInstaller '0.2.9' 'candidate' 'bbd676a8df4ba4aabe1e0d8df4d7dda2e347515bd2440b2b505e097e2de2a667'
+          if ('${{ matrix.suite }}' -eq 'test_025') {
+            Get-VerifiedInstaller '0.2.8' 'original/candidate' 'f5abcaa4252b0eb7cd81546ca2570ee07da4f84bd693fb430e0c0fe42fafd288'
+          }
+      - name: Storage interruption and recovery
+        if: matrix.suite == 'test_setup'
+        run: python -X utf8 -B tools/reborn-server/windows/test_core.py -v
+      - name: Disposable installation
+        run: python -X utf8 -B tools/reborn-server/windows-setup/${{ matrix.suite }}.py

@@ -1,5 +1,7 @@
 """Fresh disposable Windows runners only. No game or user directories."""
 import json
+import zipfile
+import secrets
 import os
 from pathlib import Path
 import subprocess
@@ -95,7 +97,19 @@ try:
     saved = result('backup')
     restored = Path(result('restore',saved['name'])['database'])
     assert restored.is_relative_to(root / 'Restored') and restored.is_file()
+    fake_password, fake_token = secrets.token_hex(18), secrets.token_hex(32)
+    with (root / 'Logs' / 'core.log').open('a', encoding='utf-8') as log:
+        log.write(f"Synthetic password={fake_password} token={fake_token}\n")
     run('pwsh', '-NoProfile', '-NonInteractive', '-File', Path(__file__).with_name('test_share.ps1'))
+    with zipfile.ZipFile(proof / 'synthetic.zip') as archive:
+        assert archive.namelist()==["diagnostics.txt"] and archive.testzip() is None
+        report = archive.read('diagnostics.txt').decode("utf-8-sig")
+        assert "18765" in report and "0.2.9" in report
+        forbidden = [fake_token, fake_password, str(root), "RS1 ", "RS2 ", "Bearer "]
+        for player in before:
+            forbidden.extend(str(player[field]) for field in ("nickname","id","local_id","installation_id"))
+        assert not any(marker in report for marker in forbidden)
+    print("PASS diagnostic ZIP single file, credential canaries, profile identifiers, names and path excluded")
     print('PASS WPF mapped drive to UNC, local SMB delivery after SCM restart, DPAPI, digest', flush=True)
     assert json.loads(run(cli,'health'))['status']=='ok'
     assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','profiles','history','recovery','backups','journal','settings'))
@@ -172,6 +186,6 @@ try:
     print('PASS stopped service stays stopped', flush=True)
 finally:
     if cli.exists():
-        print(run(cli,'logs'))
+        # Do not echo raw service logs or canaries, even on failure.
         if json.loads(run(cli,'status'))['installed']:
             run(cli,'uninstall')

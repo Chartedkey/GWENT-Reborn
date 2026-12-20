@@ -316,6 +316,39 @@ class WindowsCore(unittest.TestCase):
         self.policy()
         self.assertEqual(self.send("backup-status")["state"], "off")
 
+    def test_interrupted_external_write_retries_without_publishing_partial(self):
+        import vault
+        from unittest.mock import patch
+        prepare(self.config)
+        remote = self.root / "Test destination"
+        remote.mkdir()
+        self.policy(remote)
+        manual = self.send("backup")
+        target = remote / manual["name"]
+        source = self.core.cycle.local / manual["name"]
+        interrupted = []
+
+        def partial_copy(item, dest):
+            with item.open("rb") as src, dest.open("xb") as dst:
+                dst.write(src.read(1024))
+                dst.flush()
+                interrupted.append(dest.stat().st_size)
+                raise OSError("Synthetic volume disconnect during write")
+
+        with patch.object(vault, "copy_file", partial_copy):
+            self.core.vault.tick()
+        self.assertEqual(interrupted, [1024])
+        self.assertEqual(self.send("backup-status")["state"], "offline")
+        self.assertFalse(target.exists())
+        self.assertFalse(any(remote.iterdir()))
+        self.assertFalse(self.send("backup-list")["items"][0]["sent"])
+        self.assertEqual(manifest_for(source)["sha256"], manual["sha256"])
+        self.core = Core(self.config)
+        self.core.vault.tick()
+        self.assertEqual(self.send("backup-status")["state"], "ready")
+        self.assertEqual(manifest_for(target), manifest_for(source))
+        self.assertTrue(self.send("backup-list")["items"][0]["sent"])
+
     def test_full_recovery_interruption_and_reversal(self):
         import recovery
         from unittest.mock import patch
