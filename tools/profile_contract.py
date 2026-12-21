@@ -5,7 +5,7 @@ import re
 
 FIELDS = {"cards", "decks", "next_card_id", "currencies", "inventory",
           "experience", "level", "filled_cells"}
-MAX_SIZE = 1_500_000
+MAX_SIZE = 20_000_000
 
 
 def require(condition):
@@ -56,7 +56,7 @@ def encode(data, player):
             number(data[key], int(key == "level"))
     limit = number(data["next_card_id"], 1)
     cards = {}
-    for card in items(data["cards"], 10000):
+    for card in items(data["cards"], 100000):
         shape(card, ("id", "card_definition", "state"))
         cid = number(card["id"], 1)
         require(cid < limit and cid not in cards)

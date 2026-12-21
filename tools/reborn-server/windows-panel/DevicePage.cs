@@ -3,7 +3,7 @@ using System.Windows.Controls;
 
 namespace Reborn.Panel;
 
-internal record DeviceRow(string id,string name,string player,string nickname,bool online,string installation,string activity,bool profiles=false)
+internal record DeviceRow(string id,string name,string player,string nickname,bool online,string installation,string activity,bool profiles=false,string? activePlayer=null)
 {
     public string SyncText=>profiles?"Отключить синхронизацию":"Разрешить синхронизацию";
     public string Caption=>$"{nickname} · {name} · ID {player}";

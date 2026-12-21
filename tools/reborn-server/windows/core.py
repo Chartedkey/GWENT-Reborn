@@ -16,6 +16,8 @@ from server import Config, HealthHandler, HealthServer, backup_worker
 from backups import BackupCycle, check_database, manifest_for, restore, snapshot
 from dependency_archive import ordinary
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "w4"))
+import service_progress as progress
 import recovery
 from vault import Vault
 from profile_recovery import admin
@@ -74,6 +76,9 @@ def prepare(config):
     with connection(path) as db:
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='server_revision'").fetchone():
             verify_revision(db)
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='w4_heads'").fetchone():
+                snapshot(path, ordinary(config.state / "pre-migration"),
+                         datetime.now(timezone.utc).date(), manual=True)
         else:
             if existing:
                 snapshot(path, ordinary(config.state / "pre-migration"),
@@ -94,6 +99,7 @@ def prepare(config):
             received TEXT NOT NULL, seconds INTEGER NOT NULL, f1 INTEGER NOT NULL,
             f2 INTEGER NOT NULL, disputed INTEGER NOT NULL DEFAULT 0)""")
         prepare_profiles(db)
+        progress.w4.prepare(db)
         if db.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
             raise ValueError("WAL unavailable")
 
@@ -129,9 +135,12 @@ def friend_result(db, *, match_id, first, second, side, winner, reason, a, b, f1
                       VALUES(?,?,?,?,?) ON CONFLICT(match_id) DO UPDATE SET disputed=1
                       WHERE seconds<>excluded.seconds OR f1<>excluded.f1 OR f2<>excluded.f2""",
                    (match_id, datetime.now(timezone.utc).isoformat(), seconds, f1, f2))
-        if db.execute("SELECT disputed FROM friend_v1 WHERE match_id=?", (match_id,)).fetchone()[0]:
+        settlement = progress.settle(db, match_id, players, side, winner, reason, a, b, f1, f2, seconds)
+        if db.execute("SELECT disputed FROM friend_v1 WHERE match_id=?", (match_id,)).fetchone()[0] and not settlement:
             db.execute("UPDATE match SET status='conflicted' WHERE match_id=?", (match_id,))
             result["status"] = "conflicted"
+        elif settlement and settlement["warnings"]:
+            logging.warning("Friend match secondary metadata mismatch")
     return result
 
 
@@ -299,10 +308,23 @@ class Core:
                         "schema": SCHEMA_VERSION, "revision": REVISION}
         with connection(self.config.database) as db:
             if action in ("profile-events", "profile-copy", "profile-restore", "profile-label"):
-                return admin(db, action, **args)
+                protected = progress.active(db, args["id"])
+                if protected and action in ("profile-copy", "profile-restore"):
+                    raise ValueError("Restore the complete W4 database including reward history")
+                result = admin(db, action, **args)
+                if protected and action == "profile-events":
+                    result["w4"] = True
+                return result
             if action == "profile-view":
-                return profile_view(db, args["id"])
+                db.execute("BEGIN")
+                return progress.describe(db, args["id"], profile_view(db, args["id"]))
             if action == "profile-sync":
+                body = args["body"]
+                if body.get("op") == "w4.4":
+                    try:
+                        return progress.Service(self).profile(**args)
+                    except (OverflowError, IndexError) as error:
+                        raise ValueError("Invalid W4 command") from error
                 return exchange(db, **args)
             if action == "profile-create":
                 return create_profile(db, args["installation_id"], args["local_id"], args["nickname"])
@@ -358,7 +380,7 @@ def run(config, single_root=False, request_restore=None):
                         if request["action"] not in ("overview", "profile-list", "profile-view", "profile-events", "history", "backup-list", "backup-status"):
                             logging.info("Completed %s", request["action"])
                         respond({"ok": True, "result": result})
-                    except (KeyError, TypeError, ValueError, OSError, sqlite3.Error, AttributeError) as error:
+                    except (KeyError, TypeError, ValueError, OSError, sqlite3.Error, AttributeError, IndexError, OverflowError) as error:
                         logging.warning("Command rejected (%s)", type(error).__name__)
                         respond({"ok": False, "error": type(error).__name__})
             finally:

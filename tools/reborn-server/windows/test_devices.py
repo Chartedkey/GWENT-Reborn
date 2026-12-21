@@ -220,7 +220,7 @@ def check():
         assert state['active'] and not state['card'] and state['address'] == addr
         assert json.loads(run('profile-list'))['result'] == before
         assert one.request()['status'] == 'waiting'
-        print('PASS 0.2.8 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
+        print('PASS 0.2.9 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
     two.enroll('Mac')
     if sys.argv[1:] == ['--upgrade-025']:
         assert two.request()['peer'] == one.player
@@ -280,6 +280,9 @@ def check():
     assert two.request()['status']=='paired'
     two.request('leave')
     assert one.request()['status']=='waiting'
+    sys.path.insert(0,str(here))
+    from test_progress import installed
+    installed(sys.modules[__name__], one, two)
     admin('revoke',two.identity)
     two.request(denied=True)
     assert admin('disable')['enabled'] is False
@@ -292,7 +295,7 @@ def check():
     two.request(denied=True)
     assert one.request()['status']=='waiting'
     admin('disable')
-    assert {str(p['local_id']) for p in json.loads(run('profile-list'))['result']}=={one.player,two.player}
+    assert {str(p['local_id']) for p in json.loads(run('profile-list'))['result']}=={one.player,two.player,'401','402','403'}
     assert json.loads(run('health'))['status']=='ok'
     logs=run('logs')+(root/'Data/devices-v1.json').read_text()
     assert not any(v in logs for v in private)

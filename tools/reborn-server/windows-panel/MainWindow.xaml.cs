@@ -138,7 +138,7 @@ public partial class MainWindow : Window
                 if(People.IsVisible)
                 {
                     var list=await Server.Query<Player[]>("profile-list");
-                    list=list.Select(x=>x with {Presence=DeviceFor(x)?.Presence??(network==null?"Нет данных":"Не привязан")}).ToArray();
+                    list=list.Select(x=>x with {Presence=PresenceFor(x)??(network==null?"Нет данных":"Не привязан")}).ToArray();
                     if(force||!players.SequenceEqual(list)){players=list;BindPlayers();}
                     await RenderDetails();
                 }
@@ -213,6 +213,9 @@ public partial class MainWindow : Window
         await RenderDetails();
     }
     DeviceRow? DeviceFor(Player p)=>network?.devices.FirstOrDefault(d=>d.installation==p.installation_id&&d.player==p.local_id.ToString());
+    DeviceRow? ComputerFor(Player p)=>network?.devices.FirstOrDefault(d=>d.installation==p.installation_id);
+    string? PresenceFor(Player p)=>ComputerFor(p) is {} d ?
+        ((d.activePlayer??d.player)==p.local_id.ToString()?d.Presence:"Не в сети") : null;
     bool binding;
     void BindPlayers()
     {
@@ -261,9 +264,9 @@ public partial class MainWindow : Window
         PlayerName.Text=player?.Display??"Нет выбранного игрока";
         RecoveryTab.IsEnabled=player!=null;
         if(player==null)return;
-        var device=DeviceFor(player);
+        var device=ComputerFor(player);
         PresenceLabel.Text=(player.label==null?"":"Игровой ник · "+player.nickname+"    ")+
-            (device==null?player.Presence:device.Presence+"  ·  "+device.name);
+            (device==null?player.Presence:PresenceFor(player)+"  ·  "+device.name);
         var identity=$"Постоянный ID\n{player.id}\n\nУстановка\n{player.installation_id}\n\nЛокальный ID\n{player.local_id}";
         if(!rows&&Info.Text.Length==0)Info.Text=identity;
         if(!fetch)return;

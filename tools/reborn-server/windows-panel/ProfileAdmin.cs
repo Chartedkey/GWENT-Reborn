@@ -12,7 +12,7 @@ internal record ProfileEvent(DateTimeOffset stamp,string kind,long revision,stri
     };
     public string Header=>$"{Title}   ·   Версия {revision}   ·   {stamp.LocalDateTime:dd.MM.yyyy HH:mm:ss}";
 }
-internal record ProfileJournal(long revision,string label,ProfileEvent[] events,string summary);
+internal record ProfileJournal(long revision,string label,ProfileEvent[] events,string summary,bool w4=false);
 
 public partial class MainWindow
 {
@@ -56,13 +56,14 @@ public partial class MainWindow
         NoCopies.Visibility=list.Length==0?Visibility.Visible:Visibility.Collapsed;
         Events.ItemsSource=data.events.Where(x=>x.token==null);
         AdminBody.IsEnabled=true;
-        SaveCopy.IsEnabled=data.revision>0;
-        RestoreVersion.IsEnabled=Versions.SelectedItem!=null;
+        SaveCopy.IsEnabled=!data.w4&&data.revision>0;
+        if(data.w4)CurrentVersion.Text+="\nW4 · Для сохранения и восстановления прогресса вместе с наградами используйте раздел «Резервные копии».";
+        RestoreVersion.IsEnabled=!data.w4&&Versions.SelectedItem!=null;
     }
 
     void PickVersion(object sender,SelectionChangedEventArgs e)
     {
-        RestoreVersion.IsEnabled=Versions.SelectedItem is ProfileEvent;
+        RestoreVersion.IsEnabled=journal?.w4==false&&Versions.SelectedItem is ProfileEvent;
     }
 
     async void ProfileAction(object sender,RoutedEventArgs e)

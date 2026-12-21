@@ -20,6 +20,7 @@ python -B "$PSScriptRoot/card_names.py" $cards "$server/card-names.json"
 if ($LASTEXITCODE) { throw 'Card index error' }
 Copy-Item tools/reborn-server/profile_recovery.py,tools/reborn-server/profile_data.py,tools/reborn-server/store.py,tools/reborn-server/server.py,tools/reborn-server/backups.py $server
 Copy-Item "$PSScriptRoot/core.py","$PSScriptRoot/vault.py","$PSScriptRoot/recovery.py" "$server/windows/"
+Copy-Item -Recurse "$PSScriptRoot/w4" "$server/windows/w4"
 Copy-Item "$PSScriptRoot/README.md" $kit
 $env:GITHUB_SHA | Set-Content "$kit/commit.txt" -Encoding ascii
 New-Item -ItemType Directory -Path artifacts | Out-Null

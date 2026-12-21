@@ -157,13 +157,18 @@ internal static class Server
 }
 
 internal record SnapshotView(long revision,DateTimeOffset? updated,DateTimeOffset? requested,long level,long experience,int copies,
-    string[]? collection,string[]? decks,long kegs,long Gold,long Scraps,long Powder)
+    string[]? collection,string[]? decks,long kegs,long Gold,long Scraps,long Powder,bool w4=false,int crowns=0,string[]? tasks=null)
 {
     public string Describe(string section,string identity,bool enabled)
     {
         string hint=enabled?"Синхронизация разрешена":"Синхронизация выключена";
         if(revision==0)return $"{hint}\nПрофиль ещё не передан. Разрешите обмен в разделе «Компьютеры» и выберите «Синхронизация» в лаунчере.\n\n{identity}";
         var stamp=$"{hint}   ·   Версия {revision}\nСохранено на сервере   {updated?.LocalDateTime:g}\n\n";
+        if(w4 && section=="id")
+        {
+            stamp+=$"Прогрессия W4   ·   Короны за день   {crowns}   ·   Сброс в 04:00 (UTC+3)\n";
+            stamp+=(tasks is {Length:>0}?string.Join("\n",tasks):"Задания появятся после синхронизации.")+"\n\n";
+        }
         if(requested is {} contact&&section=="id")
             stamp+=$"Последний запрос лаунчера   {contact.LocalDateTime:g}\n\n";
         return stamp+(section switch {

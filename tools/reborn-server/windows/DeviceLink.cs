@@ -37,6 +37,12 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
     long deadline;
     int attempts;
     readonly Dictionary<string,Seen> online=new();
+    readonly Dictionary<string,string> chosenProfiles=new();
+    string Active(Device d)=>d.profiles?chosenProfiles.GetValueOrDefault(d.id,d.player):d.player;
+    bool Available(Device owner,string uid)=>ValidPlayer(uid)
+        && !state.devices.Any(d=>d!=owner&&(Active(d)==uid||d.player==uid))
+        && (pending==null||pending.player!=uid)
+        && (Active(owner)==uid||!online.Values.Any(s=>s.activity is "playing" or "busy"));
     Offer? offer;
     string? session;
 
@@ -207,7 +213,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         {
             Expire();
             return !damaged && !state.devices.Any(d=>d.installation==installation &&
-                d.player==player.ToString() && (d.profiles || transfers.Contains(d.id) || online.ContainsKey(d.id)));
+                (d.profiles || transfers.Contains(d.id) || online.ContainsKey(d.id)));
         }
     }
 
@@ -260,7 +266,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                     {
                         if(transfers.Contains(old.id)||!state.devices.Contains(old))throw new InvalidOperationException();
                         Commit(state with {devices=state.devices.Select(d=>d==old?selected:d).ToArray()});
-                        online.Clear();session=null;offer=null;
+                        chosenProfiles.Remove(old.id);online.Clear();session=null;offer=null;
                     }
                     else Commit(state with {devices=[..state.devices,selected]});
                     Cancel();
@@ -276,6 +282,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                     case "sync-on" or "sync-off" when !transfers.Contains(value)&&state.devices.Any(d=>d.id==value):
                         Commit(state with {devices=state.devices.Select(d=>d.id==value?d with {profiles=op=="sync-on"}:d).ToArray()});
                         Cancel();
+                        if(op=="sync-off"&&chosenProfiles.Remove(value)){online.Remove(value);session=null;offer=null;}
                         log("Profile transfer "+op);break;
                     case "replace" when app!=null&&state.devices.Any(d=>d.id==value&&d.profiles):
                     case "invite" when app!=null&&state.devices.Length<2:
@@ -290,7 +297,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                     case "approve" or "approve-replacement": break;
                     case "revoke" when !transfers.Contains(value)&&state.devices.Any(d=>d.id==value):
                         Commit(state with {devices=state.devices.Where(d=>d.id!=value).ToArray()});
-                        online.Clear();session=null;offer=null;Cancel();
+                        chosenProfiles.Remove(value);online.Clear();session=null;offer=null;Cancel();
                         log("Device revoked "+value[..12]);break;
                     default:throw new InvalidOperationException();
                 }
@@ -299,7 +306,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 return JsonSerializer.Serialize(new {ok=true,result=new {
                     state.address,state.enabled,active=app!=null,awaitingAddress,damaged,port=Port,
                     addresses=Interfaces().Select(i=>i.Address.ToString()).Distinct().ToArray(),
-                    devices=state.devices.Select(d=>new {d.id,d.name,d.player,d.nickname,d.installation,d.profiles,online=online.ContainsKey(d.id),
+                    devices=state.devices.Select(d=>new {d.id,d.name,d.player,d.nickname,d.installation,d.profiles,activePlayer=Active(d),online=online.ContainsKey(d.id),
                         activity=online.GetValueOrDefault(d.id)?.activity??"offline"}).ToArray(),
                     card,pending,replacing=replacement?.id,seconds=Math.Max(0,(deadline-Environment.TickCount64+999)/1000)
                 }});
@@ -327,7 +334,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         res.Headers.Connection="close";
         if(!req.IsHttps||ctx.Connection.LocalIpAddress?.ToString()!=state.address||ctx.Connection.LocalPort!=Port||
            req.Method!="POST"||req.QueryString.HasValue||req.Headers.ContainsKey("Origin")||
-           req.ContentLength is not >0||req.ContentLength>(profile?2_000_000:1024)||req.ContentType!="application/json"||
+           req.ContentLength is not >0||req.ContentLength>(profile?24_000_000:1024)||req.ContentType!="application/json"||
            ctx.Connection.RemoteIpAddress is not {} peer||!LocalPeer(state.address,peer))return;
         var auth=req.Headers.Authorization.ToString();
         if(!auth.StartsWith("Bearer ",StringComparison.Ordinal)||!Hex(auth[7..]))return;
@@ -345,15 +352,36 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
             {
                 var feature=ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
                 if(feature==null||feature.IsReadOnly)return;
-                feature.MaxRequestBodySize=2_000_000;
+                feature.MaxRequestBodySize=24_000_000;
                 using var limit=CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
-                limit.CancelAfter(10000);
+                limit.CancelAfter(30000);
                 using var packet=await JsonDocument.ParseAsync(req.Body,new JsonDocumentOptions{MaxDepth=10},limit.Token);
                 var body=packet.RootElement;
                 if(body.ValueKind!=JsonValueKind.Object||Field(body,"player")!=owner.player)return;
                 lock(gate)if(app==null||!state.enabled||!state.devices.Contains(owner))return;
+                bool multi=Field(body,"op")=="w4.4";
+                bool binding=multi&&Field(body,"action")=="bind";
+                string target=multi?Field(body,"account"):owner.player;
+                lock(gate)
+                {
+                    Expire();
+                    if(binding ? !Available(owner,target) : multi && Active(owner)!=target){res.StatusCode=422;return;}
+                }
                 var reply=await sync(new {owner.installation,owner.player,body});
                 if(!reply.GetProperty("ok").GetBoolean()){res.StatusCode=422;return;}
+                if(binding)
+                {
+                    lock(gate)
+                    {
+                        if(!state.devices.Contains(owner)||!Available(owner,target)||
+                           Field(reply.GetProperty("result"),"account")!=target){res.StatusCode=422;return;}
+                        if(Active(owner)!=target)
+                        {
+                            chosenProfiles[owner.id]=target;
+                            online.Remove(owner.id);session=null;offer=null;
+                        }
+                    }
+                }
                 res.StatusCode=200;
                 await res.WriteAsJsonAsync(reply.GetProperty("result"),limit.Token);
             }
@@ -389,13 +417,14 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
     }
 
     string PairId()=>Convert.ToHexStringLower(SHA256.HashData(
-        System.Text.Encoding.ASCII.GetBytes(state.devices[0].id+state.devices[1].id)));
+        System.Text.Encoding.ASCII.GetBytes(state.devices[0].id+state.devices[1].id+
+        (state.devices.All(d=>d.player==Active(d)) ? "" : ":"+Active(state.devices[0])+":"+Active(state.devices[1])))));
 
     object? Report(Device sender, JsonElement body)
     {
         if(state.devices.Length!=2||Field(body,"pair")!=PairId())return null;
-        var first=state.devices.SingleOrDefault(d=>d.player==Field(body,"p1"));
-        var second=state.devices.SingleOrDefault(d=>d.player==Field(body,"p2"));
+        var first=state.devices.SingleOrDefault(d=>Active(d)==Field(body,"p1"));
+        var second=state.devices.SingleOrDefault(d=>Active(d)==Field(body,"p2"));
         var match_id=Field(body,"match_id");
         if(first==null||second==null||first==second||!Guid.TryParseExact(match_id,"D",out var match)
             ||match==Guid.Empty||match.ToString()!=match_id)return null;
@@ -406,8 +435,8 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         if(a is <0 or >2||b is <0 or >2||seconds is <0 or >86400||
            f1 is not (0 or 2 or 4 or 8 or 16 or 32)||f2 is not (0 or 2 or 4 or 8 or 16 or 32)||
            winner is not ("p1" or "p2" or "draw")||reason is not ("completed" or "conceded"))return null;
-        return new {match_id,first=new {first.installation,first.player},
-            second=new {second.installation,second.player},side=sender==first?1:2,
+        return new {match_id,first=new {first.installation,player=Active(first)},
+            second=new {second.installation,player=Active(second)},side=sender==first?1:2,
             winner,reason,a,b,seconds,f1,f2};
     }
 
@@ -421,7 +450,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
             string selected=Field(body,"player"), nickname=Field(body,"nickname").Trim(), installation=Field(body,"installation");
             if(!ValidPlayer(selected)||nickname.Length is <1 or >40||nickname.Any(char.IsControl)||
                !Guid.TryParseExact(installation,"D",out var guid)||guid.ToString()!=installation||
-               !Label(name)||state.devices.Any(d=>d.id==id||(d!=replacement&&(d.player==selected||d.installation==installation)))||
+               !Label(name)||state.devices.Any(d=>d.id==id||(d!=replacement&&(d.player==selected||Active(d)==selected||d.installation==installation)))||
                (replacement!=null&&replacement.player!=selected)||!Hex(Field(body,"ticket"))||
                !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(ticket),Convert.FromHexString(Field(body,"ticket"))))
             {
@@ -438,7 +467,15 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         }
         if(path=="/v1/check"&&pending?.id==id)return new {status="pending"};
         var device=state.devices.SingleOrDefault(d=>d.id==id);
-        if(device==null||Field(body,"player")!=device.player)return null;
+        if(device==null)return null;
+        // A launcher returning to its original non-W4 profile sends presence without a bind.
+        if(path=="/v1/presence" && Field(body,"player")==device.player &&
+           Active(device)!=device.player && !transfers.Contains(id) && Available(device,device.player))
+        {
+            chosenProfiles.Remove(id);
+            online.Remove(id);session=null;offer=null;
+        }
+        if(Field(body,"player")!=(path=="/v1/check"?device.player:Active(device)))return null;
         if(path=="/v1/check")return new {status="linked",device.installation};
         if(path=="/v1/leave")
         {
