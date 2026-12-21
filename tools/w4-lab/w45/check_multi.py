@@ -30,6 +30,14 @@ def trial(root, first, second):
         menu.command(path, 'create', progression.VERSION, progression.CANDIDATES[choice], name)
         return multi.active(path)
 
+    def resume(config, uid, mode):
+        with patch.object(multi, 'vault', return_value=json.dumps(config).encode()):
+            before = (home / 'Profiles/profile.json').read_bytes()
+            target = menu.command(home, 'resume')
+            check(target['id'] == uid and target['mode'] == mode and set(target) == {'id','mode','name'},
+                  'Unexpected reconnect target for ' + mode)
+            check((home / 'Profiles/profile.json').read_bytes() == before, 'Changed selection during resume')
+
     def sync(path, config, uid):
         with patch.object(multi, 'vault', return_value=json.dumps(config).encode()):
             return menu.command(path, 'sync', str(uid))
@@ -56,10 +64,18 @@ def trial(root, first, second):
         for currency in data['currencies']:
             currency['amount'] = 99999
         db.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(data), old))
+    resume(first, old, 'local')
+    resume(dict(first, player=str(old)), old, 'ready')
     reject(lambda: sync(home, first, old))
     x = create(home, 0, 'Первый')
+    resume(first, x, 'starter')
+    check(not multi.registered(home, x), 'Implicit W4 enrollment')
     start = read(home, x)
     summary = sync(home, first, x)
+    resume(first, x, 'ready')
+    resume(dict(first, pin='0'*64), x, 'local')
+    resume(first, x, 'ready')
+    print('Profile pause, cancellation, legacy, explicit W4 start and foreign server isolation OK', flush=True)
     check(summary['level'] == 1 and not summary['xp'] and start['inventory'] == {'1': 3}, 'Start')
     a = Session(home, first, x)
     a.sync()

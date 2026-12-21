@@ -121,6 +121,8 @@ changes["tools/local_profiles.py"] = local.encode("utf8")"""),
     if lan:
         base_transform = transform''')])
 
+    runpy.run_path(str(HERE / 'profile_switch.py'))['install'](platform, root, change)
+
 
 if __name__ == '__main__':
     prepare(sys.argv[1], Path(sys.argv[2]).resolve(strict=True))
