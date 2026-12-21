@@ -51,3 +51,5 @@ jobs:
           subprocess.run([sys.executable,'-m','pip','install','--no-index','--no-deps',entry['file']],check=True)
       - name: Test isolated .NET listener and launcher over loopback
         run: python -X utf8 -B tools/w4-lab/capacity_link.py adapter/tools
+      - name: Verify the W4 ledger at capacity
+        run: python -X utf8 -B tools/w4-lab/capacity_rewards.py adapter/tools

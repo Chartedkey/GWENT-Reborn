@@ -147,7 +147,7 @@ def local(root, size):
     return row
 
 
-def boundaries():
+def boundaries(padded=False):
     from profile_contract import encode
     data = sample(100_001)
     def reject():
@@ -168,6 +168,8 @@ def boundaries():
         if not left:
             break
     check(len(encode(data, 42)[0]) == MAX_BYTES, "Inclusivity")
+    if padded:
+        return data
     data["cards"][-1]["state"] += "x"
     reject()
     return dict(boundary="PASS", cards=100000, bytes=MAX_BYTES)

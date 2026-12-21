@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import platform
 import secrets
@@ -11,7 +12,7 @@ import sys
 import tempfile
 from uuid import uuid4
 
-from capacity import TOOLS, SIZES, candidate, check, measure, peak, rewrite, sample
+from capacity import TOOLS, SIZES, boundaries, candidate, check, measure, peak, rewrite, sample
 
 
 def stage(root, adapter, server):
@@ -48,7 +49,9 @@ def stage(root, adapter, server):
 @contextmanager
 def listener(command, root):
     from linked import request
-    proc = subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    # macOS /var is a symlink. Pass the resolved temporary directory to .NET.
+    proc = subprocess.Popen(command, cwd=root, env=dict(os.environ, TMPDIR=str(root)),
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True, encoding="utf-8")
     def admin(op, value=""):
         proc.stdin.write(json.dumps(dict(op=op, value=value)) + "\n")
@@ -81,7 +84,7 @@ def listener(command, root):
         check(proc.returncode == 0, "Proof host failed")
 
 
-def trial(root, command, size):
+def trial(root, command, size, padded=False):
     from linked import request
     from profile_sync import sync
     from profile_contract import encode, parse, project
@@ -90,8 +93,10 @@ def trial(root, command, size):
     src, dst = root / "source", root / "target"
     src.mkdir()
     dst.mkdir()
-    data = sample(size)
-    digest = encode(data, 42)[1]
+    data = boundaries(padded=True) if padded else sample(size)
+    raw, digest = encode(data, 42)
+    stats["bytes"] = len(raw)
+    del raw
     with connect(database(src, "offline")) as db, db:
         for name, columns in TABLES.items():
             db.execute(f"CREATE TABLE {name} ({columns})")
@@ -122,3 +127,5 @@ if __name__ == "__main__":
         for size in SIZES:
             with tempfile.TemporaryDirectory(dir=base) as directory:
                 trial(Path(directory), command, size)
+        with tempfile.TemporaryDirectory(dir=base) as directory:
+            trial(Path(directory), command, SIZES[-1], padded=True)
