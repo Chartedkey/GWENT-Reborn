@@ -27,9 +27,10 @@ PRICES = {
 }
 KEG_COST = 100
 MILL_LEVEL = 3
+PREMIUM = "900001"  # Isolated fixture ID only, never send to a live game.
 FIELDS = {
     "craft": ("template", "premium"), "upgrade": ("instance",), "mill": ("instance",),
-    "mill_spares": (), "buy": (), "open": (), "choose": ("opening", "index"),
+    "mill_spares": (), "buy": (), "open": (), "open_premium": (), "choose": ("opening", "index"),
 }
 
 
@@ -164,7 +165,7 @@ def _opening(db, profile, revision):
                          ORDER BY revision DESC""", (profile, revision))
     for row in rows:
         receipt = parse(row[0])
-        if receipt["action"] == "open":
+        if receipt["action"] in ("open", "open_premium"):
             return receipt
         if receipt["action"] == "choose":
             break
@@ -191,11 +192,15 @@ def _apply(data, action, args, request, opening, player):
         _change(data, "Gold", -KEG_COST)
         inventory["1"] = count + 1
         return dict(ore=-KEG_COST, kegs=1)
-    if action == "open":
+    if action in ("open", "open_premium"):
+        item = PREMIUM if action == "open_premium" else "1"
+        count = inventory.get(item, 0)
         if count < 1:
             raise ValueError("No unopened keg")
-        inventory["1"] = count - 1
+        inventory[item] = count - 1
         offers = roll(SystemRandom())
+        if item == PREMIUM:
+            offers = [fid // 100 * 100 + 1 for fid in offers]
         # Do not consume a keg if even one branch cannot fit the portable format.
         for index in range(3):
             preview = deepcopy(data)
@@ -229,5 +234,25 @@ def execute(lab, installation, player, profile, *, request, base, action, **args
         data = parse(row[0])
         result = _apply(data, action, args, request, opening, player)
         receipt = dict(action=action, command=command, revision=head + 1, **result)
+        _record(db, profile, player, head, key, data, receipt)
+        return receipt
+
+
+def grant_premium(lab, installation, player, profile, *, award_id):
+    """Trusted lab fixture, outside the player command set. No roll on grant."""
+    key = "premium-award/" + uuid_text(award_id)
+    with lab.transaction() as db:
+        head = verified_owner(db, installation, player, profile)
+        old = db.execute("SELECT result FROM w4_ledger WHERE profile_id=? AND operation=?",
+                         (profile, key)).fetchone()
+        if old:
+            return parse(old[0])
+        if not head or _opening(db, profile, head):
+            raise Conflict("Complete starter selection and pending choices first")
+        row = db.execute("SELECT payload FROM profile_state_v1 WHERE profile_id=?", (profile,)).fetchone()
+        data = parse(row[0])
+        inventory = data["inventory"]
+        inventory[PREMIUM] = inventory.get(PREMIUM, 0) + 1
+        receipt = dict(item=PREMIUM, count=1, revision=head + 1)
         _record(db, profile, player, head, key, data, receipt)
         return receipt

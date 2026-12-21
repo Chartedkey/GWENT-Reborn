@@ -1,0 +1,127 @@
+"""Transactional replay of a synthetic device's pending work. No network listener."""
+from collections import Counter
+from datetime import datetime
+import json
+from uuid import uuid4
+
+import matches
+import quests
+import rewards
+from economy import _inventory, _opening
+from kegs import CARDS
+from progression import _record, verified_owner
+from profile_contract import encode, number, parse, shape, text
+from store import Conflict, uuid_text
+
+
+def deck(data, key):
+    number(key, 1)
+    return next((d for d in data["decks"] if d["id"] == key), None)
+
+
+def edit(data, key, name, instances):
+    """Edit a deck within its faction. Only instance references may change."""
+    text(name)
+    current = deck(data, key)
+    if (not name.strip() or current is None or type(instances) is not list
+            or not 26 <= len(instances) <= 41):
+        raise ValueError("Invalid deck")
+    owned, _ = _inventory(data)
+    if any(number(ref, 1) not in owned for ref in instances) or len(set(instances)) != len(instances):
+        raise ValueError("Unknown or repeated instance")
+    templates = [owned[ref] // 100 for ref in instances]
+    leader = CARDS[templates[0]]
+    old = CARDS[owned[current["user_cards"][0]["id"]] // 100]
+    tiers = Counter(CARDS[t].tier for t in templates)
+    if (leader.tier != 1 or old.faction != leader.faction or tiers[1] != 1
+            or tiers[4] > 6 or tiers[8] > 4
+            or any(CARDS[t].faction not in (1, leader.faction) or n > CARDS[t].limit
+                   for t, n in Counter(templates).items())):
+        raise ValueError("Invalid composition")
+    current["name"] = name
+    current["user_cards"] = [dict(id=ref, card_definition=None, state="New") for ref in instances]
+
+
+def snapshot(db, uid):
+    return parse(db.execute("SELECT payload FROM profile_state_v1 WHERE profile_id=?",
+                            (uid,)).fetchone()[0])
+
+
+FIELDS = {"casual": ("score", "winner", "reason", "eligible"),
+          "replace": ("quest",), "deck": ("key", "before", "name", "instances")}
+
+
+def apply(db, owner, cmd, at, zone, reset):
+    installation, player, uid = owner
+    action = cmd["action"]
+    if action not in FIELDS:
+        raise ValueError("Not available offline")
+    shape(cmd, ("id", "action", "at", "day") + FIELDS[action])
+    instant = datetime.fromisoformat(cmd["at"])
+    if (quests.stamp(instant) != cmd["at"] or cmd["at"] > quests.stamp(at)
+            or rewards.game_day(instant, zone, reset) != cmd["day"]):
+        raise Conflict("Unconfirmed calendar or future result")
+    if action == "casual":
+        goals = cmd["eligible"]
+        if type(goals) is not list or len(goals) > 3:
+            raise ValueError("Invalid objective references")
+        for goal in goals:
+            uuid_text(goal)
+        if db.execute("SELECT 1 FROM w4_game WHERE id=?", (cmd["id"],)).fetchone():
+            raise Conflict("Game ID already registered")
+        matches._register(db, cmd["id"], mode="casual", p1=uid, finished=instant,
+                          zone=zone, p2=None, reset=reset)
+        return matches._submit(db, *owner, game=cmd["id"], score=cmd["score"],
+                               winner=cmd["winner"], reason=cmd["reason"], eligible=goals)
+    head = verified_owner(db, *owner)
+    data = snapshot(db, uid)
+    if action == "replace":
+        packet = quests.load(db, uid, cmd["day"])
+        if not quests.replace(packet, uuid_text(cmd["quest"]), cmd["at"]):
+            return dict(status="conflict", accepted=packet and packet["replaced"])
+        quests.save(db, uid, packet)
+    else:
+        current = deck(data, cmd["key"])
+        if not current or current != cmd["before"] or _opening(db, uid, head):
+            return dict(status="conflict", server=current)
+        try:
+            edit(data, cmd["key"], cmd["name"], cmd["instances"])
+            encode(data, player)
+        except ValueError:
+            return dict(status="conflict", server=current)
+    response = dict(status="accepted", revision=head + 1)
+    _record(db, uid, player, head, "offline/" + cmd["id"], data, response)
+    return response
+
+
+def exchange(lab, installation, player, profile, events, *, at, zone, reset, reserve):
+    owner = installation, player, profile
+    with lab.transaction() as db:
+        if not verified_owner(db, *owner):
+            raise Conflict("Select a starter deck first")
+        responses = []
+        for cmd in events:
+            key = profile, uuid_text(cmd["id"])
+            raw = json.dumps(cmd, sort_keys=True, allow_nan=False)
+            old = db.execute("SELECT command,response FROM w4_inbox WHERE profile_id=? AND id=?",
+                             key).fetchone()
+            if old:
+                if raw != old[0]:
+                    raise Conflict("Offline ID reused with different data")
+                response = parse(old[1])
+            else:
+                response = apply(db, owner, cmd, at, zone, reset)
+                db.execute("INSERT INTO w4_inbox VALUES (?,?,?,?)",
+                           (*key, raw, json.dumps(response)))
+            responses.append(response)
+        # Refill only after replay. No retroactive quests for an expired cache.
+        before = db.total_changes
+        days = quests.schedule(db, profile, at, zone, reset, reserve)
+        # A restore predating new assignments must trip the external checkpoint
+        # even when those assignments have not yet produced a reward.
+        if db.total_changes > before:
+            head = verified_owner(db, *owner)
+            _record(db, profile, player, head, "schedule/" + str(uuid4()), snapshot(db, profile),
+                    dict(first=days[0]["day"], last=days[-1]["day"]))
+        crowns = {p["day"]: matches._crowns(db, profile, p["day"]) for p in days}
+        return dict(data=snapshot(db, profile), days=days, crowns=crowns, responses=responses)

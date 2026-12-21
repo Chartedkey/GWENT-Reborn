@@ -1,15 +1,14 @@
 """Optional acceptance run with the pinned launcher adapter and a local test transport."""
 from datetime import datetime, timezone
 from pathlib import Path
-from random import Random
-from unittest.mock import patch
 import sys
 import tempfile
 from uuid import uuid4
 
 import progression as w4
-from economy import execute, pending
-from kegs import POOLS, roll
+from economy import PREMIUM, execute, grant_premium, pending
+from offline import Device
+from kegs import POOLS
 from matches import register, submit
 from profile_contract import parse, project
 from profile_data import exchange
@@ -95,8 +94,7 @@ def check(tools):
                 raise AssertionError("Incorrect balances or deck after crafting cycle")
             if inspect(lab, other) != (None, []):
                 raise AssertionError("Wrong profile changed")
-            # Exercise real XP and daily thresholds, then a synthetic all-premium
-            # offer via the existing ordinary item. No shop or rendering claims.
+            # Check thresholds, a separate closed lab item and a deferred choice.
             for _ in range(3):
                 game = str(uuid4())
                 register(lab, game, mode="casual", p1=person["id"],
@@ -107,11 +105,16 @@ def check(tools):
                 raise AssertionError("Wrong day")
             if sync(client, config, "sync", read) != "downloaded":
                 raise AssertionError("Missing reward snapshot")
-            base = report["receipt"]["revision"]
-            offers = [fid // 100 * 100 + 1 for fid in roll(Random(20261221))]
-            with patch("economy.roll", return_value=offers):
-                packet = execute(*session, request=str(uuid4()), base=base, action="open")
-            execute(*session, request=str(uuid4()), base=base + 1, action="choose",
+            award = grant_premium(*session, award_id=str(uuid4()))
+            if sync(client, config, "sync", read) != "downloaded":
+                raise AssertionError("Missing unopened item")
+            with connect(database(client, "offline"), read_only=True) as db:
+                closed = parse(db.execute("SELECT data FROM users WHERE id=42").fetchone()[0])
+            if (closed["inventory"].get(PREMIUM) != 1
+                    or project(closed, 42) != parse(inspect(lab, person)[0]["payload"])):
+                raise AssertionError("Wrong inventory before opening")
+            packet = execute(*session, request=str(uuid4()), base=award["revision"], action="open_premium")
+            execute(*session, request=str(uuid4()), base=packet["revision"], action="choose",
                     opening=packet["opening"], index=1)
             if sync(client, config, "sync", read) != "downloaded":
                 raise AssertionError("Missing collection snapshot")
@@ -122,6 +125,22 @@ def check(tools):
                     or local["currencies"][0]["amount"] < 100
                     or not all(c["card_definition"]["premium"] for c in local["cards"][-5:])):
                 raise AssertionError("Wrong rewards in the downloaded profile")
+            device = Device(root / "cache.sqlite3")
+            at = datetime(2026, 12, 22, 10, tzinfo=timezone.utc)
+            device.sync(*session, at=at, zone=timezone.utc)
+            for _ in range(6):
+                device.play(str(uuid4()), finished=at, score=(2, 0), winner="p1")
+            replies = device.sync(*session, at=at, zone=timezone.utc)
+            if sum("quest" in g for r in replies for g in r["receipt"]["grants"]) != 3:
+                raise AssertionError("Wrong number of daily grants")
+            if sync(client, config, "sync", read) != "downloaded":
+                raise AssertionError("Missing offline progress")
+            with connect(database(client, "offline"), read_only=True) as db:
+                after = parse(db.execute("SELECT data FROM users WHERE id=42").fetchone()[0])
+            if (project(after, 42) != parse(inspect(lab, person)[0]["payload"])
+                    or after["experience"] != 2025
+                    or after["currencies"][0]["amount"] < local["currencies"][0]["amount"] + 240):
+                raise AssertionError("Wrong offline rewards")
             print("PASS", key)
 
 
