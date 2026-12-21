@@ -48,9 +48,13 @@ def stage(root, adapter, server, *, integration=False):
              'async Task<bool> Save(object report) => (await Command("friend-result",report))'
              '.GetProperty("ok").GetBoolean();\n        var devices=new DeviceLink', 1)])
     lan = adapter / "lan-core"
-    rewrite(lan / "linked.py", root / "linked.py", [
+    linked = lan / "linked.py"
+    timeout = (("tls.settimeout(4)", "tls.settimeout(30)", 1)
+               if "def _verified(" in linked.read_text(encoding="utf-8")
+               else ("timeout=4)", "timeout=30 if op == 'profile' else 4)", 1))
+    rewrite(linked, root / "linked.py", [
         ("2_000_000 if op == 'profile'", "24_000_000 if op == 'profile'", 1),
-        ("timeout=4)", "timeout=30 if op == 'profile' else 4)", 1),
+        timeout,
         ("json.dumps(dict(body, player=config['player']))",
          "json.dumps(dict(body, player=config['player']), separators=(',', ':'))", 1)])
     sys.path[:0] = [str(root), str(lan)]

@@ -17,6 +17,7 @@ from check_integration import reject
 
 def play(home, config, uid, previous):
     import linked
+    check(hasattr(linked, '_verified'), 'Missing home discovery in staged DeviceLink')
     import backend
     import multi_client
     from check_game_bridge import serve
