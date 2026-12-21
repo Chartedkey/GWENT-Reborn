@@ -57,7 +57,13 @@ class Worker(core.Core):
             return dict(opening=economy.pending(self.lab, *session))
         require(action in ACTIONS)
         shape(args, ('request', 'base') + economy.FIELDS[action])
-        return economy.execute(self.lab, *session, action=action, **args)
+        try:
+            receipt = economy.execute(self.lab, *session, action=action, **args)
+        except ValueError:
+            # A rejected transaction has rolled back. Transport errors or missing
+            # checkpoints are never acknowledgements.
+            return dict(request=args['request'], status='rejected')
+        return dict(request=args['request'], status='committed', receipt=receipt)
 
     def friend(self, args):
         # The host validated both participants, sender, result and match ID. Use the
@@ -73,7 +79,7 @@ class Worker(core.Core):
             return matches._submit(db, *owners[args['side'] - 1], game=game,
                                    score=[args['a'], args['b']], winner=args['winner'],
                                    reason=args['reason'], seconds=args['seconds'],
-                                   faction=str((args['f1'], args['f2'])))
+                                   faction=str(args['f1'] if args['side'] == 1 else args['f2']))
 
     def command(self, request):
         require(request['version'] == 1)

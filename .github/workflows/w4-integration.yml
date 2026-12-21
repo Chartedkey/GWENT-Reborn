@@ -50,5 +50,18 @@ jobs:
           assert hashlib.sha256(raw).hexdigest()==entry['sha256']
           pathlib.Path(entry['file']).write_bytes(raw)
           subprocess.run([sys.executable,'-m','pip','install','--no-index','--no-deps',entry['file']],check=True)
+      - name: Pinned backend schema and starter deck references
+        shell: python
+        run: |
+          import json, hashlib, urllib.request, pathlib, zipfile, io
+          entry = next(e for e in json.load(open('dependencies/registry.json', encoding='utf8'))['components']
+                       if e['id']=='gwent-ai')
+          raw = urllib.request.urlopen(entry['target_url'], timeout=60).read()
+          assert hashlib.sha256(raw).hexdigest()=='d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11'
+          with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+              pathlib.Path("schema").mkdir()
+              for name in ("db.py","server.py"):
+                  member, = [m for m in archive.namelist() if m.endswith("server/deploy/"+name)]
+                  pathlib.Path("schema",name).write_bytes(archive.read(member))
       - name: Test profile integration with two clients
-        run: python -X utf8 -B tools/w4-lab/check_integration.py adapter/tools
+        run: python -X utf8 -B tools/w4-lab/check_integration.py adapter/tools schema/server.py

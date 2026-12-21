@@ -10,6 +10,7 @@ import progression
 import offline
 import rewards
 from profile_contract import require, encode
+from dependency_archive import ordinary
 import profile_sync
 from linked import request
 
@@ -25,13 +26,13 @@ class Client:
         self.config = dict(config)
         require(config['address'] == '127.0.0.1')
         self.transport = transport
-        self.root = Path(path)
+        self.root = ordinary(Path(path).absolute())
         self.player = int(config['player'])
         self.identity = self.root / 'w4-test.json'
         self.device = offline.Device(self.root / 'queue.sqlite3')
         self.owner = None
         if resume:
-            require(not self.root.is_symlink() and self.device.path.is_file())
+            require(ordinary(self.device.path).is_file() and ordinary(self.identity).is_file())
             self.owner = json.loads(self.identity.read_text(encoding='utf8'))
             require(self.owner[:2] == [config['pin'], self.player])
         else:
@@ -78,10 +79,20 @@ class Client:
             return dict(result, data=snapshot['data'], revision=snapshot['head'][0], responses=replies)
         return self.device.refresh(self.owner, fetch, at=now(), zone=ZONE, reset=rewards.DEFAULT_RESET)
 
+    def recover(self):
+        path = ordinary(self.root / 'operations.sqlite3')
+        if not path.exists():
+            return None
+        with closing(sqlite3.connect(path)) as db:
+            row = db.execute('SELECT payload FROM pending WHERE id=1').fetchone()
+        if row:
+            op = json.loads(row[0])
+            return self.execute(op['action'], **op['args'])
+
     def execute(self, action, **args):
         """One durable in-flight request. Lost network replies never produce a fresh UUID."""
         require(action in ('open', 'choose', 'buy', 'mill', 'mill_spares', 'craft', 'upgrade'))
-        with closing(sqlite3.connect(self.root / 'operations.sqlite3')) as db:
+        with closing(sqlite3.connect(ordinary(self.root / 'operations.sqlite3'))) as db:
             with db:
                 db.execute('BEGIN IMMEDIATE')
                 db.execute('CREATE TABLE IF NOT EXISTS pending(id INTEGER PRIMARY KEY, payload TEXT)')
@@ -94,15 +105,14 @@ class Client:
                         require(state['owner'] == self.owner and not state['queue'])
                         op = dict(action=action, args=args, request=str(uuid4()), base=state['revision'])
                     db.execute('INSERT INTO pending VALUES (1,?)', (json.dumps(op),))
-            try:
-                reply = self.call(action, request=op['request'], base=op['base'], **args)
-            except ValueError as error:
-                # The adapter's explicit 422 rejection is final. Retain the request
-                # on uncertain transport/decoding errors.
-                if str(error) == 'Invalid profile':
-                    with db:
-                        db.execute('DELETE FROM pending WHERE id=1')
-                raise
+            ack = self.call(action, request=op['request'], base=op['base'], **args)
+            require(ack['request'] == op['request'])
+            if ack['status'] == 'rejected':
+                with db:
+                    db.execute('DELETE FROM pending WHERE id=1')
+                raise ValueError('W4 operation rejected')
+            require(ack['status'] == 'committed')
+            reply = ack['receipt']
             require(reply['action'] == action and reply['revision'] == op['base'] + 1)
             self.refresh()
             with db:

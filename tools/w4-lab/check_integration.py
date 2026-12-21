@@ -29,7 +29,7 @@ def lose_reply(client, fn):
     raise AssertionError('Reply was not lost')
 
 
-def trial(root, first, second):
+def trial(root, first, second, source):
     import progression
     from w4_client import Client, now
     from linked import request
@@ -56,7 +56,7 @@ def trial(root, first, second):
     reject(lambda: a.execute('buy'))
     lose_reply(a, lambda: a.execute('open'))
     a = Client(a.root, first, resume=True)
-    pack = a.execute('open')
+    pack = a.recover()
     check(a.call('pending')['opening'] == pack and len(pack['offers']) == 7, 'Opening changed')
     check(read(a)['inventory']['1'] == 2, 'Double debit')
     lose_reply(a, lambda: a.execute('choose', opening=pack['opening'], index=1))
@@ -93,14 +93,34 @@ def trial(root, first, second):
     a.refresh()
     b.refresh()
     check((read(a), read(b)) == snapshots, 'Friend replay')
-    print('W4 Friend Match confirmation, both profiles and repeat OK', flush=True)
+    disputed = dict(report, match_id=str(uuid4()))
+    request(first, 'result', disputed)
+    request(second, 'result', dict(disputed, a=1, b=2, winner='p2'))
+    a.refresh()
+    b.refresh()
+    check((read(a), read(b)) == snapshots, 'Disputed game paid')
+    print('W4 Friend Match confirmation, both profiles, dispute and repeat OK', flush=True)
+    view = b.device.view(now())
+    goal = next(g for g in view['goals'] if g['progress'] < g['target'])
+    b.device.replace(goal['id'], at=now())
+    deck = read(b)['decks'][0]
+    b.device.edit(deck['id'], 'W4', [ref['id'] for ref in deck['user_cards']], at=now())
+    b.refresh()
+    check(read(b)['decks'][0]['name'] == 'W4' and not b.device.view(now())['can_replace'],
+          'Offline deck or daily change lost')
+    check(read(a) == snapshots[0], 'Other profile changed')
+    print('W4 offline deck and daily replacement OK', flush=True)
+    from check_game_bridge import test
+    test(source, a, read)
 
 
 if __name__ == '__main__':
+    if len(sys.argv) not in (3, 4):
+        raise SystemExit('Expected adapter/tools [tools/reborn-server] schema/server.py')
     adapter = Path(sys.argv[1]).resolve()
-    server = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else TOOLS / 'reborn-server'
+    server = Path(sys.argv[2]).resolve() if len(sys.argv) > 3 else TOOLS / 'reborn-server'
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         command = stage(root, adapter, server, integration=True)
         with listener(command, root, paired=True) as pair:
-            trial(root, *pair)
+            trial(root, *pair, Path(sys.argv[-1]).resolve())
