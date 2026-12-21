@@ -22,7 +22,7 @@ if VERSION != "bab0bfb53769a5178fca56af4776c0e08937fb373ea6dd76d64ca0e754a24442"
     raise ValueError("Unexpected W3.4 fixture")
 _catalog = parse(_fixture)
 CANDIDATES = tuple(_catalog["decks"])
-RULES = "w4-lab-1"
+RULES = "w4-lab-2"
 
 
 class Reconcile(RuntimeError):
@@ -114,11 +114,7 @@ class Lab:
     def choose(self, installation, player, profile, *, catalog, choice):
         """installation/player come from an authenticated session in a future adapter."""
         with self.transaction() as db:
-            owner = get_profile(db, profile)
-            if (owner["installation_id"] != uuid_text(installation) or type(player) is not int
-                    or owner["local_id"] != player):
-                raise ValueError("Unbound profile")
-            current = _verified_head(db, profile, player)
+            current = verified_owner(db, installation, player, profile)
             receipt = db.execute("""SELECT result FROM w4_ledger
                                     WHERE profile_id=? AND operation='starter'""", (profile,)).fetchone()
             if receipt:
@@ -133,6 +129,14 @@ class Lab:
                           instances=len(data["cards"]), revision=1)
             _record(db, profile, player, 0, "starter", data, result)
             return result
+
+
+def verified_owner(db, installation, player, profile):
+    owner = get_profile(db, profile)
+    if (owner["installation_id"] != uuid_text(installation) or type(player) is not int
+            or owner["local_id"] != player):
+        raise ValueError("Unbound profile")
+    return _verified_head(db, profile, player)
 
 
 def _verified_head(db, uid, player):

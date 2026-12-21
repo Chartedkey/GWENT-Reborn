@@ -1,0 +1,50 @@
+{
+  "choice_groups": {
+    "2": 799874,
+    "4": 159763,
+    "8": 40363
+  },
+  "choice_seed": 20261222,
+  "first_four": {
+    "1": 3600002,
+    "2": 319845,
+    "4": 63841,
+    "8": 16312
+  },
+  "kegs": 1000000,
+  "kegs_receiving_epic_or_better": 262353,
+  "kegs_receiving_legendary": 55886,
+  "kegs_receiving_premium": 132421,
+  "kegs_showing_premium": 200089,
+  "pool": {
+    "1": 64,
+    "2": 134,
+    "4": 150,
+    "8": 131
+  },
+  "premium_by_slot": [
+    24962,
+    24970,
+    25049,
+    25040,
+    39839,
+    39742,
+    40202
+  ],
+  "premium_chosen": 40015,
+  "premium_received": 140036,
+  "received": {
+    "1": 3600002,
+    "2": 1119719,
+    "4": 223604,
+    "8": 56675
+  },
+  "seed": 20261221,
+  "selection": "uniform",
+  "shown": {
+    "1": 3600002,
+    "2": 2719467,
+    "4": 543130,
+    "8": 137401
+  }
+}

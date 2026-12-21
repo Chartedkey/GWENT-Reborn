@@ -2,8 +2,11 @@
 from pathlib import Path
 import sys
 import tempfile
+from uuid import uuid4
 
 import progression as w4
+from economy import execute, pending
+from kegs import POOLS
 from profile_contract import parse, project
 from profile_data import exchange
 from store import connection
@@ -42,6 +45,50 @@ def check(tools):
                 row, = db.execute("SELECT id,data FROM users").fetchall()
                 if row[0] != 42 or project(parse(row[1]), 42) != parse(inspect(lab, person)[0]["payload"]):
                     raise AssertionError("Mismatch in local SQLite")
+            session = (lab, person["installation_id"], 42, person["id"])
+            opened = execute(*session, request=str(uuid4()), base=1, action="open")
+            if sync(client, config, "sync", read) != "downloaded" or pending(*session) != opened:
+                raise AssertionError("Opening was lost during sync")
+            execute(*session, request=str(uuid4()), base=2, action="choose",
+                    opening=opened["opening"], index=1)
+            if sync(client, config, "sync", read) != "downloaded" or pending(*session) is not None:
+                raise AssertionError("Choice not reflected")
+            if sync(client, config, "sync", read) != "current":
+                raise AssertionError("Unstable profile")
+            with connect(database(client, "offline"), read_only=True) as db:
+                saved = parse(db.execute("SELECT data FROM users WHERE id=42").fetchone()[0])
+                if (project(saved, 42) != parse(inspect(lab, person)[0]["payload"])
+                        or len(saved["cards"]) != len(parse(row[1])["cards"]) + 5
+                        or saved["inventory"] != {"1": 2}):
+                    raise AssertionError("Wrong collection after keg choice")
+            # Test resources only. Use a missing common card for an exact cost cycle.
+            state = project(saved, 42)
+            state.update(level=3, experience=900)
+            for currency, balance in zip(state["currencies"], (100, 30, 100)):
+                currency["amount"] = balance
+            with lab.transaction() as db:
+                w4._record(db, person["id"], 42, 3, "fixture/balance", state, {})
+            owned = {c["card_definition"]["card_template_id"] for c in state["cards"]}
+            tid = next(t for t in POOLS[1] if t not in owned)
+            for base, action in enumerate(("buy", "craft", "upgrade", "mill"), start=4):
+                args = {}
+                if action == "craft":
+                    args = dict(template=tid, premium=False)
+                elif action in ("upgrade", "mill"):
+                    args = dict(instance=instance)
+                result = execute(*session, request=str(uuid4()), base=base, action=action, **args)
+                if action == "craft":
+                    instance = result["instance"]
+                if sync(client, config, "sync", read) != "downloaded":
+                    raise AssertionError(action)
+                with connect(database(client, "offline"), read_only=True) as db:
+                    local = parse(db.execute("SELECT data FROM users WHERE id=42").fetchone()[0])
+                if project(local, 42) != parse(inspect(lab, person)[0]["payload"]):
+                    raise AssertionError("Wrong snapshot after " + action)
+            if ([c["amount"] for c in local["currencies"]] != [0, 10, 20]
+                    or local["inventory"] != {"1": 3} or local["cards"] != saved["cards"]
+                    or local["decks"] != saved["decks"]):
+                raise AssertionError("Incorrect balances or deck after crafting cycle")
             if inspect(lab, other) != (None, []):
                 raise AssertionError("Wrong profile changed")
             print("PASS", key)
