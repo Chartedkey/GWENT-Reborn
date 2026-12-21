@@ -81,19 +81,34 @@ public partial class MainWindow : Window
         if(!await gate.WaitAsync(force?Timeout.Infinite:0))return;
         try
         {
-            Warning.Text="";
-            healthy=false;
             var s=await Server.Query<Status>("status");
             current=s;
             running=s.status=="Running";
             bool stopped=s.status=="Stopped";
-            State.Text=!s.installed?"Служба не установлена":stopped?"Сервер остановлен":running?"Служба работает":"Состояние · "+s.status;
-            Orb.Fill=Brushes.Gray;
-            Stats.Text="127.0.0.1:18765   ·   Нет подключения";
-            if(!IsVisible&&!smoke)return;
-            if(!running)ClearData();
+            // Keep the last completed probe visible until the next result is known.
+            // Running is an SCM state, not a failed health check.
+            if(!running)
+            {
+                healthy=false;
+                Warning.Text="";
+                State.Text=!s.installed?"Служба не установлена":stopped?"Сервер остановлен":"Состояние · "+s.status;
+                Orb.Fill=Brushes.Gray;
+                Stats.Text="127.0.0.1:18765   ·   Нет подключения";
+                if(!IsVisible&&!smoke)return;
+                ClearData();
+            }
             else
             {
+                if(!IsVisible&&!smoke)
+                {
+                    if(!healthy)
+                    {
+                        State.Text="Служба работает";
+                        Orb.Fill=Brushes.Gray;
+                        Stats.Text="Проверка при открытии панели";
+                    }
+                    return;
+                }
                 bool localOnly=false;
                 try { await (checkHealth ?? CheckHealth)(); }
                 catch(System.Net.Http.HttpRequestException)
@@ -103,6 +118,7 @@ public partial class MainWindow : Window
                 }
                 catch(Exception ex)
                 {
+                    healthy=false;
                     State.Text="Сбой проверки сервера";
                     Stats.Text="Служба запущена   ·   /healthz недоступен";
                     Warning.Text=ex.Message;
@@ -115,7 +131,7 @@ public partial class MainWindow : Window
                 healthy=true;
                 State.Text="Сервер работает";
                 Orb.Fill=localOnly?Brushes.Goldenrod:Brushes.LimeGreen;
-                if(localOnly)Warning.Text="Проверка /healthz недоступна. База проверена через локальный канал службы.";
+                Warning.Text=localOnly?"Проверка /healthz недоступна. База проверена через локальный канал службы.":"";
                 Stats.Text=(localOnly?"Локальный канал   ·   ":"127.0.0.1:18765   ·   healthz 200    ")+Server.Metrics(data);
                 Count.Content=data.profiles.ToString();
                 Database.Content=$"{data.database_bytes/1048576.0:N2} МБ";
