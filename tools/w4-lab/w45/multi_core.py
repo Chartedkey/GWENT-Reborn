@@ -65,6 +65,13 @@ class Worker(base.Worker):
             return self.bind(installation, local, body['profile'], body['args'])
         session, _ = self.owner(installation, local)
         require(session[2] == uuid_text(body['profile']) and body['action'] != 'start')
+        if body['action'] == 'head':
+            shape(body['args'], ())
+            with self.lab.transaction() as db:
+                revision = w4.verified_owner(db, *session)
+                result = dict(revision=revision, digest=db.execute(
+                    'SELECT digest FROM guard.heads WHERE profile_id=?', (session[2],)).fetchone()[0])
+            return dict(profile=session[2], account=local, result=result)
         result = super().profile(installation, local, dict(op='w4.1', player=local,
                                 action=body['action'], args=body['args']))
         return dict(profile=session[2], account=local, result=result)

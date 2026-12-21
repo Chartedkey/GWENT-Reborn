@@ -70,8 +70,21 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           global-json-file: windows/global.json
+      - name: Pinned backend schema and starter deck references
+        shell: python
+        run: |
+          import json, hashlib, urllib.request, pathlib, zipfile, io
+          entry = next(e for e in json.load(open('dependencies/registry.json', encoding='utf8'))['components']
+                       if e['id']=='gwent-ai')
+          raw = urllib.request.urlopen(entry['target_url'], timeout=60).read()
+          assert hashlib.sha256(raw).hexdigest()=='d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11'
+          with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+              pathlib.Path("schema").mkdir()
+              for name in ("db.py","server.py"):
+                  member, = [m for m in archive.namelist() if m.endswith("server/deploy/"+name)]
+                  pathlib.Path("schema",name).write_bytes(archive.read(member))
       - name: Verify multi-profile sync through DeviceLink
-        run: python -X utf8 -B tools/w4-lab/w45/check_multi.py candidate
+        run: python -X utf8 -B tools/w4-lab/w45/check_multi.py candidate schema/server.py
       - name: Build Windows launcher
         if: runner.os == 'Windows'
         working-directory: candidate/windows

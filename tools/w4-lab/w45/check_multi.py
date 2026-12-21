@@ -17,7 +17,7 @@ def trial(root, first, second):
     import progression
     from linked import request
     from profile_contract import parse, project
-    from unified_profiles import database, connect, atomic_json
+    from unified_profiles import database, connect
     import w44_profiles as menu
     import multi_client as multi
     from multi_client import Session, now
@@ -34,8 +34,15 @@ def trial(root, first, second):
         with patch.object(multi, 'vault', return_value=json.dumps(config).encode()):
             return menu.command(path, 'sync', str(uid))
 
+    # Run the same selector as both packages with its installed path spelling.
+    selector = {}
+    source = tools / 'local_profiles.py'
+    exec(compile(source.read_text(encoding='utf8').replace('runtime / "server-data"',
+                 'runtime / "ServerData"'), str(source), 'exec'), selector)
+
     def select(uid, name):
-        atomic_json(home / 'Profiles/profile.json', dict(id=uid, username=name))
+        row = selector['select'](home / 'Profiles', uid)
+        check(row['username'] == name, 'Selector returned another profile')
 
     def read(path, uid):
         with connect(database(path, 'offline'), read_only=True) as db:
@@ -69,6 +76,7 @@ def trial(root, first, second):
     print('Two profiles, separate decks and interrupted opening OK', flush=True)
     b.device.play(str(uuid4()), finished=now(), score=[2, 1], winner='p1')
     expected = b.device.view(now())['preview_xp']
+    check(b.compare() == 'current' and b.device.view(now())['pending'] == 1, 'Preview issued a grant')
     select(x, 'Первый')
     a = Session(home, first, x)
     a.sync()
@@ -124,7 +132,12 @@ def trial(root, first, second):
     select(y, 'Второй')
     check(sync(home, first, y) == after and read(home, old) == data, 'Archive or old profile')
     print('Archive, rebind and unchanged legacy profile OK', flush=True)
-    return home, first, y, after
+    from check_game_bridge import test
+    b = Session(home, first, y)
+    b.sync()
+    test(backend, b, lambda client: read(home, client.player))
+    check(read(home, x) == saved and read(home, old) == data, 'Game handler modified another profile')
+    return home, first, y, b.sync()
 
 
 def restart(command, root, home, first, uid, previous):
@@ -146,7 +159,8 @@ def restart(command, root, home, first, uid, previous):
 
 if __name__ == '__main__':
     tools = Path(sys.argv[1]).resolve(strict=True) / 'tools'
-    server = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) > 2 else TOOLS / 'reborn-server'
+    backend = Path(sys.argv[2]).resolve(strict=True)
+    server = Path(sys.argv[3]).resolve(strict=True) if len(sys.argv) > 3 else TOOLS / 'reborn-server'
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         command = stage(root, tools, server)

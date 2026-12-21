@@ -115,6 +115,13 @@ class Session(Client):
         require(status in ('current', 'downloaded', 'acknowledged'))
         self.bound = True
 
+    def compare(self):
+        # A preview must not flush pending matches, claim rewards or install a snapshot.
+        _, marker, digest = local(self.game, self.player)
+        require(marker and marker[:2] == (self.owner[0], self.owner[2]))
+        head = self.call('head')
+        return 'current' if (head['revision'], head['digest']) == (marker[2], digest) else 'diverged'
+
     def sync(self):
         self.guard()
         if self.recover() is None:
@@ -127,8 +134,12 @@ class Session(Client):
 
 
 def command(root, uid):
-    config = parse(vault(path_at(root, 'Settings/LAN/Device.v1')))
-    return Session(root, config, int(uid)).sync()
+    try:
+        config = parse(vault(path_at(root, 'Settings/LAN/Device.v1')))
+        return Session(root, config, int(uid)).sync()
+    except Exception:
+        # Keep server responses, tokens and local paths out of the launcher's stderr.
+        raise ValueError('W4: check the server and selected profile. First connection requires a fresh starter.') from None
 
 
 def registered(root, uid):

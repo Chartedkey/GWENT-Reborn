@@ -31,7 +31,10 @@ def shared(tools):
                 if intent not in ('sync', 'preview'):
                     return {'code': 'conflict'}
                 try:
-                    result = multi_client.Session(root, config, uid).sync()
+                    client = multi_client.Session(root, config, uid)
+                    if intent == 'preview':
+                        return {'code': client.compare()}
+                    result = client.sync()
                     return {'code': 'conflict' if result['conflicts'] else 'current'}
                 except (Rejected, CertificateMismatch, OSError, HTTPException, ValueError):
                     return {'code': 'conflict'}
@@ -77,6 +80,10 @@ def windows(root):
             var close = ActionButton'''),
         ('                case DialogResult.Yes when', '''                case DialogResult.OK when current != null:
                     var sync = await Command<W45Summary>("sync", current.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    if (sync.Conflicts == 0) {
+                        preferences = preferences with { LinkedPlayer = current.Id };
+                        WritePreferences();
+                    }
                     status.Text = T($"{sync.Name} · Ур. {sync.Level} · Опыт {sync.Xp} · Корон {sync.Crowns} · В очереди {sync.Pending} · Конфликтов {sync.Conflicts}",
                                     $"{sync.Name} · Level {sync.Level} · XP {sync.Xp} · Crowns {sync.Crowns} · Pending {sync.Pending} · Conflicts {sync.Conflicts}");
                     return;
@@ -110,6 +117,7 @@ def mac(root):
             sheet.beginSheetModal(for: self.window) { response in
                 if let current = current, response.rawValue == NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 2 {
                     self.w44Command(["sync", String(current.id)]) { (s: W45Summary) in
+                        if s.conflicts == 0 { self.saveLinkedPlayer(String(current.id)) }
                         self.finish("\(s.name) · Ур. \(s.level) · Опыт \(s.xp) · Корон \(s.crowns) · В очереди \(s.pending) · Конфликтов \(s.conflicts)")
                     }
                 } else if response == .alertFirstButtonReturn && deck.''')])
