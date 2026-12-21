@@ -1,0 +1,156 @@
+"""Exercise the launcher action and two approved devices on an isolated loopback host."""
+import asyncio
+import json
+import subprocess
+from pathlib import Path
+import sys
+import tempfile
+from unittest.mock import patch
+from uuid import uuid4
+
+from host import stage
+from capacity_link import listener, TOOLS, check
+from check_integration import reject, lose_reply
+
+
+def trial(root, first, second):
+    import progression
+    from linked import request
+    from profile_contract import parse, project
+    from unified_profiles import database, connect, atomic_json
+    import w44_profiles as menu
+    import multi_client as multi
+    from multi_client import Session, now
+
+    for config in (first, second):
+        config['installation'] = request(config, 'check', {})['installation']
+
+    def create(path, choice, name):
+        path.mkdir(exist_ok=True)
+        menu.command(path, 'create', progression.VERSION, progression.CANDIDATES[choice], name)
+        return multi.active(path)
+
+    def sync(path, config, uid):
+        with patch.object(multi, 'vault', return_value=json.dumps(config).encode()):
+            return menu.command(path, 'sync', str(uid))
+
+    def select(uid, name):
+        atomic_json(home / 'Profiles/profile.json', dict(id=uid, username=name))
+
+    def read(path, uid):
+        with connect(database(path, 'offline'), read_only=True) as db:
+            row = db.execute('SELECT data FROM users WHERE id=?', (uid,)).fetchone()
+            return project(parse(row[0]), uid)
+
+    home, remote = root / 'home', root / 'remote'
+    old = create(home, 3, 'Прежний')
+    with connect(database(home, 'offline')) as db, db:
+        data = read(home, old)
+        for currency in data['currencies']:
+            currency['amount'] = 99999
+        db.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(data), old))
+    reject(lambda: sync(home, first, old))
+    x = create(home, 0, 'Первый')
+    start = read(home, x)
+    summary = sync(home, first, x)
+    check(summary['level'] == 1 and not summary['xp'] and start['inventory'] == {'1': 3}, 'Start')
+    a = Session(home, first, x)
+    a.sync()
+    check(len(a.device.view(now())['goals']) == 3, 'Schedule missing')
+    lose_reply(a, lambda: a.execute('open'))
+    y = create(home, 1, 'Второй')
+    reject(lambda: a.sync())
+    reject(lambda: sync(home, first, x))
+    b = Session(home, first, y)
+    b.sync()
+    check(b.call('pending')['opening'] is None and b.root != a.root, 'Shared opening')
+    check(b.owner[2] != a.owner[2] and summary['profile'] == a.owner[2], 'Identity collision')
+    check(read(home, y) == progression._initial(y, progression.CANDIDATES[1]), 'Wrong deck')
+    print('Two profiles, separate decks and interrupted opening OK', flush=True)
+    b.device.play(str(uuid4()), finished=now(), score=[2, 1], winner='p1')
+    expected = b.device.view(now())['preview_xp']
+    select(x, 'Первый')
+    a = Session(home, first, x)
+    a.sync()
+    pack = a.call('pending')['opening']
+    check(len(pack['offers']) == 7 and read(home, x)['inventory']['1'] == 2, 'Double debit')
+    a.execute('choose', opening=pack['opening'], index=0)
+    saved = read(home, x)
+    check(len(saved['cards']) == len(start['cards']) + 5 and not saved['experience'], 'Cross grant')
+    check(not read(home, y)['experience'], 'Premature settlement')
+    reject(lambda: request(first, 'profile', dict(op='w4.4', account=str(y),
+            profile=b.owner[2], action='sync', args=dict(events=[]))))
+    select(y, 'Второй')
+    b = Session(home, first, y)
+    lose_reply(b, b.refresh)
+    check(sync(home, first, y)['xp'] == expected > 0 and read(home, x) == saved, 'Casual replay')
+    print('Profile-scoped Casual queue and recovery OK', flush=True)
+    z = create(remote, 2, 'Друг')
+    c = Session(remote, second, z)
+    c.sync()
+    reject(lambda: request(second, 'profile', dict(op='w4.4', account=str(x),
+            profile=a.owner[2], action='bind', args=dict(nickname='Первый'))))
+    import linked
+    import profile_sync
+    state = home / 'Settings/LAN'
+    state.mkdir(parents=True)
+    (state / 'Device.v1').write_bytes(b'test placeholder')
+    with patch.object(linked, 'vault', return_value=json.dumps(first).encode()):
+        check(profile_sync.command(home, y) == {'code': 'current'}, 'Automatic W4 sync')
+        play = asyncio.run(linked.enroll(state, dict(invitation='', player=str(y)), None))
+        check(play['player'] == str(y) and play['w4'] == b.owner[2], 'LAN profile selection')
+        check(linked.ResultOutbox(state, play, None).folder.name == b.owner[2], 'Shared Friend outbox')
+    request(play, 'presence', dict(activity='playing'))
+    select(x, 'Первый')
+    reject(lambda: sync(home, first, x))
+    select(y, 'Второй')
+    request(play, 'presence', dict(activity='menu'))
+    pair = request(c.config, 'presence', {})['pair']
+    report = dict(pair=pair, match_id=str(uuid4()), p1=str(y), p2=str(z), a=2, b=1,
+                  winner='p1', reason='completed', seconds=180, f1=2, f2=4)
+    request(b.config, 'result', report)
+    check(b.sync()['xp'] == expected, 'Premature Friend')
+    request(c.config, 'result', report)
+    after = b.sync()
+    check(after['xp'] > expected and c.sync()['xp'] > 0 and read(home, x) == saved, 'Friend')
+    select(x, 'Первый')
+    check(sync(home, first, x)['xp'] == 0, 'Friend leaked to inactive profile')
+    check(request(a.config, 'presence', {})['pair'] != pair, 'Stale pair')
+    print('Active Friend pair, peer isolation and stable server IDs OK', flush=True)
+    entry = next(r for r in menu.command(home, 'list')['profiles'] if r['id'] == y)
+    menu.command(home, 'remove', str(y), entry['token'])
+    archive, = menu.command(home, 'list')['archives']
+    menu.command(home, 'restore', str(y), archive['token'])
+    select(y, 'Второй')
+    check(sync(home, first, y) == after and read(home, old) == data, 'Archive or old profile')
+    print('Archive, rebind and unchanged legacy profile OK', flush=True)
+    return home, first, y, after
+
+
+def restart(command, root, home, first, uid, previous):
+    from multi_client import Session
+    with subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, encoding='utf8') as process:
+        try:
+            process.stdin.write('{"op":"status","value":""}\n')
+            process.stdin.flush()
+            status = json.loads(process.stdout.readline())
+            check(status['ok'] and len(status['result']['devices']) == 2, 'Enrollment after restart')
+            check(Session(home, first, uid).sync() == previous, 'Progression lost on restart')
+            print('DeviceLink + W4 worker restart OK', flush=True)
+        finally:
+            process.stdin.close()
+            process.wait(timeout=45)
+        check(process.returncode == 0, 'Restarted host failed')
+
+
+if __name__ == '__main__':
+    tools = Path(sys.argv[1]).resolve(strict=True) / 'tools'
+    server = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) > 2 else TOOLS / 'reborn-server'
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        command = stage(root, tools, server)
+        sys.path.insert(0, str(tools / 'w45'))
+        with listener(command, root, paired=True) as pair:
+            result = trial(root, *pair)
+        restart(command, root, *result)
