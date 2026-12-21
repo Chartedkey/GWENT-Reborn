@@ -15,7 +15,7 @@ from uuid import uuid4
 from capacity import TOOLS, SIZES, boundaries, candidate, check, measure, peak, rewrite, sample
 
 
-def stage(root, adapter, server):
+def stage(root, adapter, server, *, integration=False):
     candidate(root, adapter)
     tools = root / "tools"
     host = tools / "reborn-server"
@@ -33,6 +33,20 @@ def stage(root, adapter, server):
     rewrite(server / "windows/DeviceLink.cs", windows / "DeviceLink.cs", [
         ("2_000_000", "24_000_000", 2),
         ("limit.CancelAfter(10000);", "limit.CancelAfter(30000);", 1)])
+    worker = windows / "core.py"
+    if integration:
+        directory = tools / "w4-lab"
+        directory.mkdir()
+        for filename in ("progression.py", "delivery.py", "economy.py", "kegs.py", "matches.py",
+                         "quests.py", "rewards.py", "candidates.json", "pool.json", "w4_core.py"):
+            shutil.copyfile(Path(__file__).with_name(filename), directory / filename)
+        worker = directory / "w4_core.py"
+        rewrite(server / "proof-link/Program.cs", proof / "Program.cs", [
+            ("return Task.FromResult(true);",
+             'return Save(report);', 1),
+            ('var devices=new DeviceLink',
+             'async Task<bool> Save(object report) => (await Command("friend-result",report))'
+             '.GetProperty("ok").GetBoolean();\n        var devices=new DeviceLink', 1)])
     lan = adapter / "lan-core"
     rewrite(lan / "linked.py", root / "linked.py", [
         ("2_000_000 if op == 'profile'", "24_000_000 if op == 'profile'", 1),
@@ -43,11 +57,11 @@ def stage(root, adapter, server):
     subprocess.run(["dotnet", "build", str(proof / "Test.csproj"), "-c", "Release",
                     "-o", str(root / "out"), "--disable-build-servers", "-p:NuGetAudit=false"],
                    cwd=root, check=True, timeout=180)
-    return ["dotnet", str(root / "out/Test.dll"), sys.executable, str(windows / "core.py")]
+    return ["dotnet", str(root / "out/Test.dll"), sys.executable, str(worker)]
 
 
 @contextmanager
-def listener(command, root):
+def listener(command, root, *, paired=False):
     from linked import request
     # macOS /var is a symlink. Pass the resolved temporary directory to .NET.
     proc = subprocess.Popen(command, cwd=root, env=dict(os.environ, TMPDIR=str(root)),
@@ -71,7 +85,19 @@ def listener(command, root):
         check(admin("status")["pending"]["id"] == device, "Unexpected pending owner")
         admin("approve", device)
         admin("sync-on", device)
-        yield config
+        if paired:
+            address, pin, ticket = admin("invite")["card"].split()[-3:]
+            check(address == config["address"] and pin == config["pin"], "Wrong test host")
+            peer = dict(config, player="43", token=secrets.token_hex(32))
+            device = sha256(bytes.fromhex(peer["token"])).hexdigest()
+            request(peer, "enroll", dict(name="Peer", nickname="Other",
+                                         installation=str(uuid4()), ticket=ticket))
+            check(admin("status")["pending"]["id"] == device, "Unexpected peer")
+            admin("approve", device)
+            admin("sync-on", device)
+            yield config, peer
+        else:
+            yield config
     finally:
         proc.stdin.close()
         try:

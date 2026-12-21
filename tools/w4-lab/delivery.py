@@ -94,7 +94,7 @@ def apply(db, owner, cmd, at, zone, reset):
     return response
 
 
-def exchange(lab, installation, player, profile, events, *, at, zone, reset, reserve):
+def exchange(lab, installation, player, profile, events, *, at, zone, reset, reserve, with_head=False):
     owner = installation, player, profile
     with lab.transaction() as db:
         if not verified_owner(db, *owner):
@@ -124,4 +124,7 @@ def exchange(lab, installation, player, profile, events, *, at, zone, reset, res
             _record(db, profile, player, head, "schedule/" + str(uuid4()), snapshot(db, profile),
                     dict(first=days[0]["day"], last=days[-1]["day"]))
         crowns = {p["day"]: matches._crowns(db, profile, p["day"]) for p in days}
-        return dict(data=snapshot(db, profile), days=days, crowns=crowns, responses=responses)
+        result = dict(data=snapshot(db, profile), days=days, crowns=crowns, responses=responses)
+        if with_head:
+            result["revision"] = verified_owner(db, *owner)
+        return result

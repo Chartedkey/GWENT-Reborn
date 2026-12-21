@@ -53,14 +53,20 @@ class Device:
 
     def sync(self, lab, installation, player, profile, *, at, zone, reset=rewards.DEFAULT_RESET,
              reserve=7):
+        owner = [installation, player, profile]
+        def fetch(events):
+            return delivery.exchange(lab, *owner, events, at=at, zone=zone, reset=reset,
+                                     reserve=reserve)
+        return self.refresh(owner, fetch, at=at, zone=zone, reset=reset)
+
+    def refresh(self, owner, fetch, *, at, zone, reset):
+        """Keep the queue intact until the complete server response has been accepted."""
         with self._transaction() as (_, state):
-            owner = [installation, player, profile]
             if state and (owner != state["owner"] or quests.stamp(at) < state["at"]):
                 raise Conflict("Wrong cache owner or time regression")
             key = calendar(zone)
             events = state.get("queue", [])
-            result = delivery.exchange(lab, *owner, events, at=at, zone=zone, reset=reset,
-                                       reserve=reserve)
+            result = fetch(events)
             responses = result.pop("responses")
             conflicts = state.get("conflicts", [])
             for cmd, reply in zip(events, responses, strict=True):
