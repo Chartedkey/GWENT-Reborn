@@ -1,12 +1,16 @@
 """Optional acceptance run with the pinned launcher adapter and a local test transport."""
+from datetime import datetime, timezone
 from pathlib import Path
+from random import Random
+from unittest.mock import patch
 import sys
 import tempfile
 from uuid import uuid4
 
 import progression as w4
 from economy import execute, pending
-from kegs import POOLS
+from kegs import POOLS, roll
+from matches import register, submit
 from profile_contract import parse, project
 from profile_data import exchange
 from store import connection
@@ -91,6 +95,33 @@ def check(tools):
                 raise AssertionError("Incorrect balances or deck after crafting cycle")
             if inspect(lab, other) != (None, []):
                 raise AssertionError("Wrong profile changed")
+            # Exercise real XP and daily thresholds, then a synthetic all-premium
+            # offer via the existing ordinary item. No shop or rendering claims.
+            for _ in range(3):
+                game = str(uuid4())
+                register(lab, game, mode="casual", p1=person["id"],
+                         finished=datetime(2026, 12, 21, 12, tzinfo=timezone.utc),
+                         zone=timezone.utc)
+                report = submit(*session, game=game, score=(2, 0), winner="p1")
+            if report["receipt"]["end"] != 6:
+                raise AssertionError("Wrong day")
+            if sync(client, config, "sync", read) != "downloaded":
+                raise AssertionError("Missing reward snapshot")
+            base = report["receipt"]["revision"]
+            offers = [fid // 100 * 100 + 1 for fid in roll(Random(20261221))]
+            with patch("economy.roll", return_value=offers):
+                packet = execute(*session, request=str(uuid4()), base=base, action="open")
+            execute(*session, request=str(uuid4()), base=base + 1, action="choose",
+                    opening=packet["opening"], index=1)
+            if sync(client, config, "sync", read) != "downloaded":
+                raise AssertionError("Missing collection snapshot")
+            with connect(database(client, "offline"), read_only=True) as db:
+                local = parse(db.execute("SELECT data FROM users WHERE id=42").fetchone()[0])
+            if (project(local, 42) != parse(inspect(lab, person)[0]["payload"])
+                    or local["experience"] != 1275 or local["filled_cells"] != 3
+                    or local["currencies"][0]["amount"] < 100
+                    or not all(c["card_definition"]["premium"] for c in local["cards"][-5:])):
+                raise AssertionError("Wrong rewards in the downloaded profile")
             print("PASS", key)
 
 

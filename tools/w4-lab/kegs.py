@@ -41,13 +41,17 @@ def load_pool():
 CARDS, POOLS = load_pool()
 
 
+def basic_rarity(rng):
+    n = rng.randrange(1000)
+    return 1 if n < 900 else 2 if n < 980 else 4 if n < 996 else 8
+
+
 def roll(rng):
     """Seven full definition IDs. The last three share one rarity draw."""
     seen, factions, offers = set(), set(), []
     for pos in range(7):
         if pos < 4:
-            n = rng.randrange(1000)
-            rarity = 1 if n < 900 else 2 if n < 980 else 4 if n < 996 else 8
+            rarity = basic_rarity(rng)
         elif pos == 4:
             n = rng.randrange(100)
             rarity = 2 if n < 80 else 4 if n < 96 else 8

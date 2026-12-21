@@ -22,7 +22,7 @@ if VERSION != "bab0bfb53769a5178fca56af4776c0e08937fb373ea6dd76d64ca0e754a24442"
     raise ValueError("Unexpected W3.4 fixture")
 _catalog = parse(_fixture)
 CANDIDATES = tuple(_catalog["decks"])
-RULES = "w4-lab-2"
+RULES = "w4-lab-3"
 
 
 class Reconcile(RuntimeError):
@@ -62,6 +62,24 @@ def create_lab(directory):
         prepare_profiles(db)
         db.executescript("""
             CREATE TABLE w4_lab(id TEXT PRIMARY KEY NOT NULL);
+            CREATE TABLE w4_game(
+                id TEXT PRIMARY KEY NOT NULL, mode TEXT NOT NULL,
+                p1 TEXT NOT NULL REFERENCES profile(id), p2 TEXT REFERENCES profile(id),
+                finished TEXT NOT NULL, day TEXT NOT NULL
+            );
+            CREATE TABLE w4_report(
+                game TEXT NOT NULL REFERENCES w4_game(id),
+                reporter TEXT NOT NULL REFERENCES profile(id),
+                result TEXT NOT NULL, details TEXT NOT NULL,
+                PRIMARY KEY(game,reporter,result,details)
+            );
+            CREATE INDEX w4_game_day ON w4_game(day);
+            CREATE TABLE w4_grant(
+                profile_id TEXT NOT NULL REFERENCES profile(id),
+                period TEXT NOT NULL, threshold INTEGER NOT NULL,
+                game TEXT NOT NULL REFERENCES w4_game(id),
+                PRIMARY KEY(profile_id, period, threshold)
+            );
             CREATE TABLE w4_ledger(
                 profile_id TEXT NOT NULL REFERENCES profile(id),
                 operation TEXT NOT NULL,
