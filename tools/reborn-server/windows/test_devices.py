@@ -220,7 +220,7 @@ def check():
         assert state['active'] and not state['card'] and state['address'] == addr
         assert json.loads(run('profile-list'))['result'] == before
         assert one.request()['status'] == 'waiting'
-        print('PASS 0.2.10 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
+        print('PASS 0.2.11 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
     two.enroll('Mac')
     if sys.argv[1:] == ['--upgrade-025']:
         assert two.request()['peer'] == one.player
@@ -307,7 +307,7 @@ def check():
     run('stop')
     path = root / 'Data/devices-v1.json'
     settings = json.loads(path.read_bytes())
-    path.write_text(json.dumps(dict(settings, address=other, enabled=True)), encoding='utf8')
+    path.write_text(json.dumps(dict(settings, address=other, enabled=True, binding=None)), encoding='utf8')
     run('start')
     state=admin('status')
     assert state['awaitingAddress'] and not state['active']

@@ -13,7 +13,8 @@ internal record DeviceRow(string id,string name,string player,string nickname,bo
     };
 }
 internal record NetworkView(string address,bool enabled,bool active,bool awaitingAddress,bool damaged,int port,string[] addresses,
-                            DeviceRow[] devices,string? card,DeviceRow? pending,long seconds,string? replacing=null);
+                            DeviceRow[] devices,string? card,DeviceRow? pending,long seconds,string? replacing=null,
+                            string? previous=null,bool automatic=false,bool beaconError=false);
 
 public partial class MainWindow
 {
@@ -33,9 +34,15 @@ public partial class MainWindow
             }
             NetworkState.Text=view.damaged?"Не удалось прочитать настройки подключения":
                 view.active?$"Подключения разрешены   ·   {view.address}:{view.port}":
-                view.awaitingAddress?$"Ожидание адреса {view.address} после загрузки Windows…":
+                view.awaitingAddress?$"Ожидание домашней сети · {view.address}. Проверьте адрес и адаптер. При необходимости отключите домашнюю сеть в панели и выберите адрес заново. Привязки сохранятся.":
                 view.enabled?$"Адрес {view.address}:{view.port} недоступен. Проверьте сеть и включите подключение заново.":
                 "Подключения выключены";
+            if(view.active&&view.address!="127.0.0.1")
+            {
+                if(view.previous!=null)NetworkState.Text+=$"\nАдрес изменился с {view.previous} на {view.address}.";
+                NetworkState.Text+=view.automatic?"\nАвтоматическая смена адреса включена.":"\nДля автоматической смены адреса нужно распознать домашний адаптер и роутер.";
+                if(view.beaconError)NetworkState.Text+=" Не удалось отправить объявление о сервере.";
+            }
             ComputersList.ItemsSource=view.devices;
             DeviceCount.Text=$"Доверенные компьютеры   ·   {view.devices.Length} из 2";
             NoneLinked.Visibility=view.devices.Length==0?Visibility.Visible:Visibility.Collapsed;
@@ -127,3 +134,4 @@ public partial class MainWindow
             await Command("devices","revoke",d.id);
     }
 }
+

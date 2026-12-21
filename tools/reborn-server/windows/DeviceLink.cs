@@ -21,7 +21,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
     record Device(string id,string name,string player,string nickname,string installation,bool profiles=false);
     Device? replacement;
     readonly HashSet<string> transfers=new();
-    record Config(string address,bool enabled,Device[] devices);
+    record Config(string address,bool enabled,Device[] devices,HomeNetwork.Binding? binding=null,string? previous=null);
     record Seen(string player,string address,long tick,string activity);
     record Offer(string invitation,long tick);
     readonly object gate=new();
@@ -109,18 +109,60 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         }
     }
 
-    // Called by the same serialized local control loop as Local().
-    public bool Waiting=>awaitingAddress;
+    // Called by the serialized control loop, even if the panel is closed.
+    public bool Waiting=>state.enabled&&state.address!="127.0.0.1";
+    long nextProbe;
+    bool beaconError;
     public async Task Resume()
     {
-        if(!awaitingAddress)return;
+        if(!state.enabled||Environment.TickCount64<nextProbe)return;
+        nextProbe=Environment.TickCount64+1800;
         try
         {
-            if(!ValidHost(state.address))return;
-            awaitingAddress=false;
-            await Listen();
+            var old=state.address;
+            var options=HomeNetwork.Nearby(old);
+            string? target=null;
+            if(state.binding is {} binding)
+            {
+                target=HomeNetwork.Select(binding,options);
+                // Losing the router cache alone must not tear down a working socket.
+                if(target==null&&app!=null&&options.Any(c=>c.Adapter==binding.Adapter&&
+                    c.Address==old&&c.Home==null))return;
+            }
+            else if(ValidHost(old))
+            {
+                target=old;
+                var exact=options.Where(c=>c.Address==old).ToArray();
+                if(exact.Length==1&&exact[0].Home is {} home)
+                {
+                    lock(gate)Commit(state with {binding=new(exact[0].Adapter,home)});
+                }
+            }
+            if(target!=old)
+            {
+                if(app!=null)await Stop();
+                awaitingAddress=true;
+                if(target==null)return;
+                lock(gate)Commit(state with {address=target,previous=old});
+                log("Home network address changed on verified adapter");
+            }
+            if(app==null)
+            {
+                awaitingAddress=false;
+                await Listen();
+                if(app==null){nextProbe=Environment.TickCount64+14000;return;}
+            }
+            if(state.devices.Length>0&&options.Any(c=>c.Address==state.address))
+            {
+                try{HomeNetwork.Announce(IPAddress.Parse(state.address));beaconError=false;}
+                catch(SocketException){beaconError=true;}
+            }
         }
-        catch(NetworkInformationException){ }
+        catch(Exception e) when(e is NetworkInformationException or IOException or UnauthorizedAccessException or SocketException)
+        {
+            nextProbe=Environment.TickCount64+8000;
+            log("Home network check unavailable "+e.GetType().Name);
+        }
     }
 
     X509Certificate2 Certificate()
@@ -237,7 +279,8 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
             if(op=="enable")
             {
                 if(state.enabled||app!=null||!ValidHost(value))throw new InvalidOperationException();
-                Commit(state with {enabled=true,address=value});
+                Commit(state with {enabled=true,address=value,binding=null,previous=null});
+                nextProbe=0;beaconError=false;
                 await Listen();
             }
             else if(op=="disable")
@@ -305,6 +348,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 if(card!=null&&replacement!=null)card="RS2 "+replacement.player+card[3..];
                 return JsonSerializer.Serialize(new {ok=true,result=new {
                     state.address,state.enabled,active=app!=null,awaitingAddress,damaged,port=Port,
+                    state.previous,automatic=state.binding!=null,beaconError,
                     addresses=Interfaces().Select(i=>i.Address.ToString()).Distinct().ToArray(),
                     devices=state.devices.Select(d=>new {d.id,d.name,d.player,d.nickname,d.installation,d.profiles,activePlayer=Active(d),online=online.ContainsKey(d.id),
                         activity=online.GetValueOrDefault(d.id)?.activity??"offline"}).ToArray(),
@@ -511,3 +555,4 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
             address=host?remote:other.address,invitation=host?null:offer?.invitation};
     }
 }
+

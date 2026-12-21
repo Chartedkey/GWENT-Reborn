@@ -195,7 +195,7 @@ internal sealed class ServerService : ServiceBase
         var connection=pipe.WaitForConnectionAsync(stop.Token);
         while(devices.Waiting&&!connection.IsCompleted)
         {
-            await Task.WhenAny(connection,Task.Delay(5000,stop.Token));
+            await Task.WhenAny(connection,Task.Delay(2000,stop.Token));
             if(stop.IsCancellationRequested)break;
             await devices.Resume();
         }

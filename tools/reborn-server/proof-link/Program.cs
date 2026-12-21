@@ -4,6 +4,7 @@ internal static class Program
     internal static readonly string State=Directory.CreateTempSubdirectory().FullName;
     static async Task Main(string[] args)
     {
+        AddressTests.Run();
         using var child=args.Length==2 ? System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(args[0]){
             UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
             ArgumentList={"-I","-B","-u","-X","utf8",args[1],State}
