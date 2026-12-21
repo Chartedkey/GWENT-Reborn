@@ -1,0 +1,119 @@
+"""Run real launcher bootstrap, profile HTTP requests, restart and cold restore."""
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+import os
+import sys
+import tempfile
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / 'w45'))
+import check_multi as suite
+from host import stage
+from capacity_link import listener, TOOLS, check
+from check_integration import reject
+
+
+def play(home, config, uid, previous):
+    import linked
+    import backend
+    import multi_client
+    from check_game_bridge import serve
+    from reports import after_session
+    import time
+    server = suite.backend
+    code, marker, _ = server.read_text(encoding='utf8').partition(
+        'server = ThreadedHTTPServer((BIND_HOST, 8443), GwentHandler)')
+    check(marker, 'Missing launch point')
+    data = home / 'Profiles/ServerData'
+    spec = data / 'Data_definitions'
+    spec.mkdir()
+    (spec / 'Templates.xml').write_text('<Template Type="CardTemplate" Id="900001" Availability="1">'
+                                       '<Rarity>1</Rarity><Kind>1</Kind></Template>')
+    scope = dict(__file__=str(server), __name__='w46_pilot')
+    sys.path.insert(0, str(server.parent))
+    env = dict(GWENT_USE_SQLITE='1', GWENT_DATA_DIR=str(data), GWENT_BIND_HOST='127.0.0.1')
+    with patch.dict(os.environ, env), patch.object(linked, 'vault', return_value=json.dumps(config).encode()):
+        exec(compile(code, str(server), 'exec'), scope)
+        backend.install(scope)
+    account = '/users/' + str(uid)
+    history = home / 'Profiles/History/ByProfile' / str(uid)
+    history.mkdir(parents=True)
+    time.sleep(0.03)
+    def report(kind, seed, winner):
+        stamp = datetime.now(timezone.utc)
+        name = stamp.strftime('%Y%m%d-%H%M%S-') + str(seed) + '.json'
+        row = dict(schema=1, file=name, started=stamp.isoformat(), kind=kind, seed=seed,
+                   winner=winner, round_winners=['P2','P1','P2'], human='P2', ai='P1', end_reason='Normal')
+        time.sleep(0.02)
+        (history / name).write_text(json.dumps(row), encoding='ascii')
+    with serve(scope['GwentHandler']) as send, serve(scope['InternalHandler']) as internal:
+        send('/login', dict(id=uid, username=previous['name']))
+        send('/users/43/cards', status=409)
+        check(send(account + '/decks')['total_count'] == 1, 'Starter deck')
+        send(account + '/transactions', dict(total_price=0, products=[dict(product_id=1)]), 409)
+        send(account + '/accomplishments', dict(type='match'))
+        before = send(account + '/cards')['total_count']
+        opened = send(account + '/items/1001/consumption', {})
+        pack = account + '/card_packs/' + str(opened['user_card_pack_id'])
+        send(pack + '/choice', dict(chosen_card_index=1))
+        check(send(account + '/cards')['total_count'] == before + 5, 'Keg route')
+        report('practice', 1, 'P2')
+        report('casual', 2, None)
+        internal('/internal/game_finish', dict(user_id=uid, won=True, rounds_won=2))
+        check(scope['load_data'](uid)['experience'] == previous['xp'], 'Untrusted XP')
+        report('casual', 3, 'P2')
+        send(account + '/cards')
+        check(scope['load_data'](uid)['experience'] == previous['xp'] + 125, 'Wrong seat or repeated XP')
+    report('casual', 4, 'P2')
+    after_session(history, uid)
+    after_session(history, uid)
+    final = multi_client.Session(home, config, uid).sync()
+    check(final['xp'] == previous['xp'] + 250 and final['conflicts'] == 0, 'Exit replay')
+    print('W4.6 bootstrap, login, keg, P2 Casual, Practice, interrupted game and exit replay OK', flush=True)
+    import w46_runtime
+    cached = dict(__file__=str(server), __name__='w46_cached')
+    with patch.dict(os.environ, env):
+        exec(compile(code, str(server), 'exec'), cached)
+    reject(lambda: w46_runtime.install(dict(cached, BIND_HOST='0.0.0.0'), home, config))
+    with patch.object(multi_client.Session, '_send', side_effect=OSError('unreachable')):
+        pilot = w46_runtime.install(cached, home, config)
+        check(isinstance(pilot.client, w46_runtime.Cached), 'Expected cached session')
+        with serve(cached['GwentHandler']) as send:
+            send('/login', dict(id=uid, username=previous['name']))
+            report('casual', 5, 'P2')
+            send(account + '/cards')
+            send(account + '/items/1001/consumption', {}, 503)
+            view = pilot.client.device.view(multi_client.now())
+            check(view['pending'] == 1 and view['preview_xp'] == final['xp'] + 125 and
+                  view['data']['experience'] == final['xp'], 'Offline preview or duplicate')
+    after_session(history, uid)
+    resumed = multi_client.Session(home, config, uid).sync()
+    check(resumed['xp'] == final['xp'] + 125 and not resumed['pending'] and
+          not resumed['conflicts'] and multi_client.Session(home, config, uid).sync() == resumed,
+          'Reconnect must deliver exactly once')
+    print('Offline entry, preview, blocked spend and one confirmed reward on reconnect OK', flush=True)
+    return home, config, uid, resumed
+
+
+def run(root, tools, server):
+    cmd = stage(root, tools, server)
+    sys.path.insert(0, str(tools / 'w45'))
+    with listener(cmd, root, paired=True) as pair:
+        result = suite.trial(root, *pair)
+        result = play(*result)
+    # Import the server worker in a clean process to avoid mixing LAN core and server core.
+    import subprocess
+    subprocess.run([sys.executable, '-I', '-B', str(HERE / 'check_copy.py'), str(root)],
+                   check=True, timeout=60)
+    suite.restart(cmd, root, *result)
+    print('W4.6 restored enrollment + progression via DeviceLink OK', flush=True)
+
+
+if __name__ == '__main__':
+    suite.tools = Path(sys.argv[1]).resolve(strict=True) / 'tools'
+    suite.backend = Path(sys.argv[2]).resolve(strict=True)
+    server = Path(sys.argv[3]).resolve(strict=True) if len(sys.argv)>3 else TOOLS / 'reborn-server'
+    with tempfile.TemporaryDirectory() as tmp:
+        run(Path(tmp).resolve(), suite.tools, server)

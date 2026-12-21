@@ -1,0 +1,49 @@
+$ErrorActionPreference = 'Stop'
+$version = '0.3.3-test.37'
+$outer = Join-Path $env:RUNNER_TEMP 'pilot'
+$portable = Join-Path $outer 'Reborn-W46'
+$core = Join-Path $portable "Core/Windows/$version"
+$cache = $env:RUNNER_TEMP
+$archive = Join-Path $cache 'w36.zip'
+curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.36/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'e4704879d5898d4e7b27ed29015cbb69fd463ce465c0eb309774ffe8f612b913') { throw 'Baseline mismatch' }
+Expand-Archive -LiteralPath $archive -DestinationPath $core
+Push-Location candidate/windows
+dotnet build Launcher/Launcher.csproj -c Release -p:Version=$version -p:DebugType=None
+if ($LASTEXITCODE) { throw 'Launcher build failed' }
+python -X utf8 -B tools/BuildUnifiedCandidate.py "$core" Launcher/bin/Release/net10.0-windows assets --presence
+if ($LASTEXITCODE) { throw 'Packaging failed' }
+$verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate',$version
+if ($verification.ExitCode) { throw 'Package integrity failed' }
+$bundle = $core
+$StorageB2 = $true
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (!$vs) { throw 'MSVC x64 tools not found.' }
+    $vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvars64.bat'
+    $entry = Join-Path $portable 'GWENT Reborn.exe'
+    $header = Join-Path $cache 'portable-version.h'
+    Set-Content -Encoding ascii -LiteralPath $header -Value ('#define REBORN_VERSION "' + $version + '"')
+    if ($StorageB2) {
+      Add-Content -Encoding ascii -LiteralPath $header -Value '#define REBORN_STORAGE_B2'
+      $digest = (Get-FileHash -LiteralPath (Join-Path $bundle SHA256SUMS)).Hash.ToLowerInvariant()
+      [IO.File]::WriteAllText((Join-Path $portable 'Core/active-version'), "$Version`n$digest`n")
+    }
+    $source = (Resolve-Path tools/PortableEntry.c).Path
+    $compile = Join-Path $cache 'portable-entry.cmd'
+    @"
+@echo off
+call "$vcvars"
+if errorlevel 1 exit /b 1
+cl /nologo /std:c17 /W4 /O2 /MT /utf-8 /FI"$header" /Fo"$cache\PortableEntry.obj" "$source" /Fe"$entry" /link /SUBSYSTEM:WINDOWS user32.lib bcrypt.lib
+exit /b %errorlevel%
+"@ | Set-Content -LiteralPath $compile -Encoding ascii
+    & cmd.exe /d /c $compile
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
+Pop-Location
+& "$core/runtime/python/python.exe" -B -X utf8 tools/w4-lab/w46/inspect_kit.py "$core/tools"
+if ($LASTEXITCODE) { throw "Packaged Python check failed" }
+$dest = New-Item -ItemType Directory -Path 'artifacts' -Force
+[IO.Compression.ZipFile]::CreateFromDirectory($outer,(Join-Path $dest 'W46-launcher-win-x64.zip'))
+python -X utf8 -B tools/w4-lab/w46/server_kit.py candidate artifacts
+if ($LASTEXITCODE) { throw 'Server kit failed' }
