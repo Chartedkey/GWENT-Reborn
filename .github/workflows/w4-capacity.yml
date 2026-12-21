@@ -16,7 +16,7 @@ jobs:
           - os: windows-2025
             python: '3.13'
             wheel: python-win-websockets
-          - os: macos-26
+          - os: macos-15
             python: '3.12'
             wheel: websockets-mac
     runs-on: ${{ matrix.os }}
