@@ -116,4 +116,14 @@ if __name__ == '__main__':
     suite.backend = Path(sys.argv[2]).resolve(strict=True)
     server = Path(sys.argv[3]).resolve(strict=True) if len(sys.argv)>3 else TOOLS / 'reborn-server'
     with tempfile.TemporaryDirectory() as tmp:
-        run(Path(tmp).resolve(), suite.tools, server)
+        try:
+            run(Path(tmp).resolve(), suite.tools, server)
+        finally:
+            # The pinned game backend retains a SQLite connection per thread.
+            # All HTTP threads have joined. Release the bootstrap thread before Windows cleanup.
+            import gc
+            pool = getattr(sys.modules.get('db'), '_local', None)
+            if getattr(pool, 'conn', None) is not None:
+                pool.conn.close()
+                pool.conn = None
+            gc.collect()

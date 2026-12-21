@@ -40,7 +40,16 @@ exit /b %errorlevel%
 "@ | Set-Content -LiteralPath $compile -Encoding ascii
     & cmd.exe /d /c $compile
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
+$old = Join-Path $cache 'W46 prior'
+$prior = Join-Path $old 'Core/Windows/0.3.3-test.36'
+Expand-Archive -LiteralPath $archive -DestinationPath $prior
+Copy-Item -LiteralPath $entry -Destination "$old/GWENT Reborn.exe"
+$prevDigest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
+[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.36`n$prevDigest`n")
+dotnet run --project Tests/Tests.csproj -c Release -- --m42-casual-update "$old" assets
+if ($LASTEXITCODE) { throw 'Upgrade or rollback failed' }
 Pop-Location
+Move-Item -LiteralPath candidate/windows/assets -Destination channel
 & "$core/runtime/python/python.exe" -B -X utf8 tools/w4-lab/w46/inspect_kit.py "$core/tools"
 if ($LASTEXITCODE) { throw "Packaged Python check failed" }
 $dest = New-Item -ItemType Directory -Path 'artifacts' -Force

@@ -110,3 +110,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: W46-channel-${{ matrix.platform }}
+          path: channel/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

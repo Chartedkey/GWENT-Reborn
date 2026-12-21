@@ -70,6 +70,8 @@ def install(scope):
         ('install_backend_routes(GwentHandler, InternalHandler)', 'install(globals())'),
         ('"install_backend_routes": install_backend_routes', '"install": install')])
     if platform == 'windows':
+        change(root / 'windows/Tests/Program.cs', [
+            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.36", "0.3.3-test.37"')])
         change(root / 'windows/Core/OfflineRuntime.cs', [
             ('        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");', '''        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");
         if (profileModule is not null && createProfile is null && storage is not null &&

@@ -4,8 +4,8 @@ base="$RUNNER_TEMP/w30"
 mkdir -p "$base" artifacts
 curl --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.30/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
 printf '%s  %s\n' e28d1ee40c1ebb5d6075958cba329a84403deb43be47d9181e89fd848cc70fcb "$base.zip" | shasum -a 256 -c
-/usr/bin/ditto -x -k "$base.zip" "$base"
-app="$base/GWENT Reborn/GWENT Reborn.app"
+/usr/bin/ditto -x -k "$base.zip" "$base/install"
+app="$base/install/GWENT Reborn/GWENT Reborn.app"
 /usr/bin/codesign --verify --deep --strict "$app"
 resources="$app/Contents/Resources"
 assets="$RUNNER_TEMP/session-assets"
@@ -21,3 +21,8 @@ checked="$RUNNER_TEMP/check/GWENT Reborn/GWENT Reborn.app"
 /usr/bin/codesign --verify --deep --strict "$checked"
 "$checked/Contents/MacOS/GWENT Reborn" --reborn-ci-profiles
 "$checked/Contents/Resources/python/bin/python3" -B tools/w4-lab/w46/inspect_kit.py "$checked/Contents/Resources/mac"
+
+"$resources/python/bin/python3" -B candidate/mac/ci_storage_update.py "$base" "$RUNNER_TEMP/pilot" mac-v0.1.8-test.30 mac-v0.1.8-test.31
+mkdir channel
+cp "$RUNNER_TEMP/pilot"/{GWENT-Reborn-macOS-Storage-*.zip,GWENT-Reborn-macOS-Storage-update.json,SHA256SUMS} channel/
+(cd channel && shasum -a 256 -c SHA256SUMS)
