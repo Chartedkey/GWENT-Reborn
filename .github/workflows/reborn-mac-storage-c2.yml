@@ -1,0 +1,107 @@
+name: Publish W4.6 macOS test.31
+on:
+  push:
+    branches: [publish/w46-mac-test31]
+    paths: [.github/workflows/reborn-mac-storage-c2.yml]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: reborn-w46-mac-test31
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/publish/w46-mac-test31'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: mac-v0.1.8-test.31
+      PRIOR: mac-v0.1.8-test.30
+      BUILD: 2fa4b6cfaa920c175fa25cb7945ba1c36005b6ff
+      RUN: '50900587873'
+      ARTIFACT: '17480568046'
+      DIGEST: d660e25136a1e5f7804e6664af537b69b93499b47c775e05131975e78adc04e7
+    steps:
+      - name: Verify build provenance and workflow-only tag commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA" | jq -e --arg build "$BUILD" '
+            [.parents[].sha] == [$build] and [.files[].filename] == [".github/workflows/reborn-mac-storage-c2.yml"]'
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg build "$BUILD" '
+            .head_sha == $build and .head_branch == "exp/w4-server-progression" and
+            .path == ".github/workflows/w46-pilot.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" | jq -e --arg build "$BUILD" --argjson run "$RUN" --arg hash "$DIGEST" '
+            .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $build and
+            .name == "W46-channel-mac" and .digest == ("sha256:" + $hash)'
+          gh api "repos/$GH_REPO/releases/tags/server-win-v0.2.9" | jq -e '.immutable and (.draft|not) and (.prerelease|not) and .target_commitish=="e2098956f06ad12084e4e1b7c6846ede195b57bd"'
+          gh api "repos/$GH_REPO/releases/tags/w46-server-win-test.1" | jq -e '.immutable and .prerelease and (.draft|not)'
+          gh api "repos/$GH_REPO/releases/tags/$PRIOR" | jq -e '.immutable and .prerelease'
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG" | jq -e --arg tag "refs/tags/$RELEASE_TAG" 'all(.[]; .ref != $tag)'
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -se --arg tag "$RELEASE_TAG" 'all(.[][]; .tag_name != $tag)'
+      - name: Verify the original CI archive and updater files without rebuilding
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$DIGEST" | sha256sum -c -
+          mkdir assets
+          diff -u <(printf '%s\n' GWENT-Reborn-macOS-Storage-arm64-app.zip GWENT-Reborn-macOS-Storage-arm64.zip GWENT-Reborn-macOS-Storage-update.json SHA256SUMS | sort) <(unzip -Z1 candidate.zip | sort)
+          unzip -q candidate.zip -d assets
+          cd assets
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY_VERIFY'
+          import hashlib, json, os, pathlib, zipfile
+          tag = os.environ['RELEASE_TAG']
+          def digest(path):
+              with path.open('rb') as f:
+                  return hashlib.file_digest(f, 'sha256').hexdigest()
+          files = {p.name: digest(p) for p in pathlib.Path('.').iterdir()}
+          m = json.loads(pathlib.Path('GWENT-Reborn-macOS-Storage-update.json').read_bytes())
+          assert m['schema'] == m['layout'] == 1 and m['tag'] == tag and m['platform'] == 'macos-arm64' and m['min_macos'] == '15.0'
+          assert m['component_sha256'] == files['GWENT-Reborn-macOS-Storage-arm64-app.zip']
+          assert m['full_sha256'] == files['GWENT-Reborn-macOS-Storage-arm64.zip']
+          import plistlib
+          for suffix, root in [('', 'GWENT Reborn/'), ('-app', '')]:
+              with zipfile.ZipFile('GWENT-Reborn-macOS-Storage-arm64'+suffix+'.zip') as z:
+                  assert plistlib.loads(z.read(root + 'GWENT Reborn.app/Contents/Info.plist'))['RebornReleaseTag'] == tag
+          sums = 'SHA256SUMS'
+          listed = dict(line.split('  ', 1)[::-1] for line in pathlib.Path(sums).read_text().splitlines())
+          assert listed == {key: value for key, value in files.items() if key != sums}
+          pathlib.Path('../hashes.json').write_text(json.dumps(files))
+          print(json.dumps(files, indent=2))
+          PY_VERIFY
+      - name: Compare every uploaded digest before publishing the immutable pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          W4.6 · Тестирование серверной прогрессии
+
+          В тестовом канале включите «Получать тестовые сборки» и нажмите «Проверить обновления». Проверены обновление с $PRIOR и откат.
+
+          Для прогрессии нужен [отдельный сервер W4.6](https://github.com/$GH_REPO/releases/tag/w46-server-win-test.1). Используйте отдельное тестовое хранилище. При подключении к другому серверу в прежнем хранилище заменяется привязка устройства. Не удаляйте старые профили.
+
+          В меню профилей «С нуля, удаление и архив…» создайте профиль с одной стартовой колодой. До первой партии выберите «Подключить или синхронизировать W4». На старте доступны три обычные бочки. Результаты Casual без связи ожидают подтверждения сервером. Игровая проверка на реальных устройствах ещё предстоит.
+
+          [Инструкция и ограничения](https://github.com/$GH_REPO/blob/$BUILD/tools/w4-lab/W46.md)
+          [Сборка и CI](https://github.com/$GH_REPO/actions/runs/$RUN) · $BUILD
+          [Публикация](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID) · $GITHUB_SHA
+          Файлы перенесены без пересборки. Коммит тега меняет только сценарий публикации.
+          EOF
+          gh release create "$RELEASE_TAG" assets/* --target "$GITHUB_SHA" --draft --prerelease \
+            --title "GWENT Reborn macOS 0.1.8-test.31" --notes-file notes.md
+          id=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -er --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag and .draft) | .id')
+          verify() {
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg commit "$GITHUB_SHA" --slurpfile sums hashes.json --arg tag "$RELEASE_TAG" --argjson draft "$1" '
+              .target_commitish == $commit and .tag_name == $tag and .draft == $draft and .prerelease and ($draft or .immutable) and
+              all(.assets[]; .state == "uploaded") and
+              ([.assets[] | {key:.name, value:.digest}] | from_entries) == ($sums[0] | with_entries(.value = ("sha256:" + .value)))'
+          }
+          verify true
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --silent
+          verify false
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
