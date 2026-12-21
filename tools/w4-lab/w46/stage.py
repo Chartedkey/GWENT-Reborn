@@ -14,6 +14,31 @@ def prepare(platform, root):
     tools = root / 'tools'
     previous[platform](root)
     previous['shared'](tools)
+    # Inline the shared connection helper into the pinned adapter used by both packages.
+    adapter = tools / 'lan-core/linked.py'
+    source = adapter.read_text(encoding='utf8')
+    begin = source.index("    host = bind_address(config['address'])")
+    end = source.index("        conn = http.client.HTTPSConnection", begin)
+    adapter.write_text(source[:begin] + "    host, tls = _connect(ctx, config, op)\n    with tls:\n" +
+                       source[end:], encoding="utf8")
+    helpers = (HERE / 'home.py').read_text(encoding='utf8')
+    change(adapter, [
+        ('from contextlib import AsyncExitStack, suppress', 'from contextlib import AsyncExitStack, suppress, closing'),
+        ('def vault(path, data=None):', helpers + '\n\ndef vault(path, data=None):'),
+        ('            return value\n    elif sys.platform', '            return _remember_store(path, value)\n    elif sys.platform'),
+        ('return c.string_at(ptr.value, size.value)', 'return _remember_store(path, c.string_at(ptr.value, size.value))'),
+        ("status('unavailable')", "status('searching')")])
+    if platform == 'windows':
+        change(root / 'windows/Launcher/LanMode.cs', [
+            ('"waiting" => T("ожидание второго игрока", "waiting for peer"),',
+             '"waiting" => T("ожидание второго игрока", "waiting for peer"),\n                            "searching" => T("поиск сервера в домашней сети…", "looking for the paired server…"),')])
+        change(root / 'windows/Launcher/Tavern.cs', [
+            ('network.ForeColor = app.lanConnection is null ? Color.Cornsilk : Color.PaleGreen;',
+             'network.ForeColor = app.lanConnection is null || app.lanStatus.Text.Contains("…") ? Color.Cornsilk : Color.PaleGreen;')])
+    else:
+        change(root / 'mac/app/main.swift', [
+            ('case "waiting": lanStatus.stringValue = "Reborn Server · ожидание второго игрока"',
+             'case "waiting": lanStatus.stringValue = "Reborn Server · ожидание второго игрока"\n            case "searching": lanStatus.stringValue = "Reborn Server · поиск сервера в домашней сети…"')])
     w4 = tools / 'w45'
     shutil.copyfile(HERE / 'runtime.py', w4 / 'w46_runtime.py')
     shutil.copyfile(HERE / 'reports.py', w4 / 'reports.py')
@@ -71,7 +96,7 @@ def install(scope):
         ('"install_backend_routes": install_backend_routes', '"install": install')])
     if platform == 'windows':
         change(root / 'windows/Tests/Program.cs', [
-            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.36", "0.3.3-test.37"')])
+            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.37", "0.3.3-test.38"')])
         change(root / 'windows/Core/OfflineRuntime.cs', [
             ('        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");', '''        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");
         if (profileModule is not null && createProfile is null && storage is not null &&
@@ -83,7 +108,7 @@ def install(scope):
 local = (tools / "local_profiles.py").read_text(encoding="utf8")
 local = local.replace('runtime / "server-data"', 'runtime / "ServerData"').replace(' / "profiles" / str(uid)', ' / "ByProfile" / str(uid)')
 changes["tools/local_profiles.py"] = local.encode("utf8")"""),
-            ('0.3.3-test.36', '0.3.3-test.37'),
+            ('0.3.3-test.36', '0.3.3-test.38'),
             ('("linked.py", "launcher_service.py",', '("backend.py", "linked.py", "launcher_service.py",')])
     else:
         change(root / 'mac/prototype.py', [

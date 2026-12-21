@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
-$version = '0.3.3-test.37'
+$version = '0.3.3-test.38'
 $outer = Join-Path $env:RUNNER_TEMP 'pilot'
 $portable = Join-Path $outer 'Reborn-W46'
 $core = Join-Path $portable "Core/Windows/$version"
 $cache = $env:RUNNER_TEMP
 $archive = Join-Path $cache 'w36.zip'
-curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.36/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'e4704879d5898d4e7b27ed29015cbb69fd463ce465c0eb309774ffe8f612b913') { throw 'Baseline mismatch' }
+curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.37/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '5499319275cb9cd60fa8773597e83c968515d1873a987a7605a57b03ace95b17') { throw 'Baseline mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath $core
 Push-Location candidate/windows
 dotnet build Launcher/Launcher.csproj -c Release -p:Version=$version -p:DebugType=None
@@ -41,11 +41,11 @@ exit /b %errorlevel%
     & cmd.exe /d /c $compile
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
 $old = Join-Path $cache 'W46 prior'
-$prior = Join-Path $old 'Core/Windows/0.3.3-test.36'
+$prior = Join-Path $old 'Core/Windows/0.3.3-test.37'
 Expand-Archive -LiteralPath $archive -DestinationPath $prior
 Copy-Item -LiteralPath $entry -Destination "$old/GWENT Reborn.exe"
 $prevDigest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.36`n$prevDigest`n")
+[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.37`n$prevDigest`n")
 dotnet run --project Tests/Tests.csproj -c Release -- --m42-casual-update "$old" assets
 if ($LASTEXITCODE) { throw 'Upgrade or rollback failed' }
 Pop-Location
@@ -54,5 +54,3 @@ Move-Item -LiteralPath candidate/windows/assets -Destination channel
 if ($LASTEXITCODE) { throw "Packaged Python check failed" }
 $dest = New-Item -ItemType Directory -Path 'artifacts' -Force
 [IO.Compression.ZipFile]::CreateFromDirectory($outer,(Join-Path $dest 'W46-launcher-win-x64.zip'))
-python -X utf8 -B tools/w4-lab/w46/server_kit.py candidate artifacts
-if ($LASTEXITCODE) { throw 'Server kit failed' }

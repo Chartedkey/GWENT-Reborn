@@ -1,7 +1,7 @@
-name: W4.6 pilot packages and recovery
+name: Home discovery on Windows and macOS
 on:
   push:
-    branches: [exp/w4-server-progression]
+    branches: [exp/home-discovery-clients]
     paths:
       - 'tools/w4-lab/w46/**'
       - '.github/workflows/w46-pilot.yml'
@@ -61,6 +61,8 @@ jobs:
           assert hashlib.sha256(raw).hexdigest()==entry['sha256']
           pathlib.Path(entry['file']).write_bytes(raw)
           subprocess.run([sys.executable,'-m','pip','install','--no-index','--no-deps',entry['file']],check=True)
+      - name: Reject untrusted announcements and test pinned failover
+        run: python -X utf8 -B tools/w4-lab/w46/test_home.py candidate
       - name: Exercise local profile lifecycle with disposable stores
         run: python -X utf8 -B tools/w4-lab/w44/check_accounts.py candidate
       - name: Build AppKit launcher
@@ -85,7 +87,7 @@ jobs:
                   pathlib.Path("schema",name).write_bytes(archive.read(member))
       - name: Verify multi-profile sync through DeviceLink
         run: python -X utf8 -B tools/w4-lab/w46/check.py candidate schema/server.py
-      - name: Build and verify Windows portable client and isolated host
+      - name: Build and verify Windows portable client
         if: runner.os == 'Windows'
         run: ./tools/w4-lab/w46/windows.ps1
       - name: Build and verify signed Mac pilot

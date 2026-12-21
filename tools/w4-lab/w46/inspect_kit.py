@@ -17,3 +17,7 @@ for module, marker in ((local_profiles, 'after_session'), (w44_profiles, 'synchr
     if marker not in Path(module.__file__).read_text(encoding='utf8'):
         raise ValueError('Missing launcher hook')
 print('Packaged interpreter and W4.6 adapters OK')
+
+import linked
+if not callable(linked._connect):
+    raise ValueError('Missing paired discovery')
