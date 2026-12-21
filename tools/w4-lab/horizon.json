@@ -1,0 +1,42 @@
+{
+  "can_craft_full_set": {
+    "count": 100,
+    "maximum": 473,
+    "median": 425.5,
+    "minimum": 375,
+    "p10": 403.9,
+    "p90": 450.2
+  },
+  "day365_cards": {
+    "count": 100,
+    "maximum": 4532,
+    "median": 4377.0,
+    "minimum": 4219,
+    "p10": 4310.9,
+    "p90": 4459.2
+  },
+  "day365_unique_if_crafted": {
+    "count": 100,
+    "maximum": 473,
+    "median": 456.0,
+    "minimum": 442,
+    "p10": 449.9,
+    "p90": 465.0
+  },
+  "first_over_limit": {
+    "count": 100,
+    "maximum": 855,
+    "median": 838.0,
+    "minimum": 822,
+    "p10": 830.0,
+    "p90": 847.1
+  },
+  "level_at_limit": {
+    "count": 100,
+    "maximum": 88,
+    "median": 87.0,
+    "minimum": 87,
+    "p10": 87.0,
+    "p90": 88.0
+  }
+}
