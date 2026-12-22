@@ -1,7 +1,7 @@
 name: W4.8.1 Saving Deck on Windows and macOS
 on:
   push:
-    branches: [dev/w481-saving-deck]
+    branches: [dev/w481-saving-deck-mac26]
     paths:
       - 'tools/w4-lab/**'
       - '.github/workflows/w46-pilot.yml'
@@ -18,7 +18,7 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
-          - os: macos-15
+          - os: macos-26
             platform: mac
             wheel: websockets-mac
             ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
