@@ -1,7 +1,7 @@
-name: Voice C.2 Foltest on Windows
+name: Voice C.2.1 Foltest startup on Windows
 on:
   push:
-    branches: [dev/voice-c2-foltest]
+    branches: [dev/voice-c21-win]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
@@ -49,6 +49,9 @@ jobs:
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
       - name: Check optional Foltest import and session recovery
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_session.py candidate/tools
+      - name: Check the compiled voice plugin on a fixed Windows drive
+        if: runner.os == 'Windows'
+        run: ./tools/w4-lab/w46/voice-c2/check_windows.ps1 -ModulePath candidate/tools/RebornVoice.C2.dll
       - name: Pinned client dependency
         shell: python
         run: |

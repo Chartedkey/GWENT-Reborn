@@ -15,7 +15,9 @@ KEY = "CIRI_CIRILLA_01040512"
 FOLTEST = "foltest-ru"
 C2_NAME = "RebornVoice.C2"
 C2_DLL = C2_NAME + ".dll"
-C2_SHA = "588e19006e4e14412329a4c64161c4f22702d82583ecb534ca34ee7d62313a00"
+C2_SHA = "66a1375e374debbccfeb551b3e3c2f397317c940336c5c2cdde1773e28322191"
+# Only for recovering interrupted sessions from test.45. Never load this DLL.
+C2_PREVIOUS_SHA = "588e19006e4e14412329a4c64161c4f22702d82583ecb534ca34ee7d62313a00"
 MODES = ("disabled", "en-wem", "ru-pcm", FOLTEST)
 C2_AUDIO = {
     "VO_FLTS_000811_0001.ru.wav": (488680, "f407718be26e9c2fcdd60a2a936d7372bb53be5c7b13463afadde14584e15971"),
@@ -144,8 +146,11 @@ def _cleanup(root, module, pack, audio, modes):
     dll, folder = targets(root, pack)
     if not dll.exists() and not folder.exists():
         return
-    if dll.exists() and small_file(dll, LIB_LIMIT) != small_file(module, LIB_LIMIT):
-        raise ValueError("A different voice module is already present in Plugins.")
+    if dll.exists():
+        existing = small_file(dll, LIB_LIMIT)
+        previous = pack == C2_NAME and hashlib.sha256(existing).hexdigest() == C2_PREVIOUS_SHA
+        if not previous and existing != small_file(module, LIB_LIMIT):
+            raise ValueError("A different voice module is already present in Plugins.")
     files = list(folder.iterdir()) if folder.exists() else []
     for path in files:
         if path.name in audio:

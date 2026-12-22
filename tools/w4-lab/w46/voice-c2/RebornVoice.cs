@@ -12,7 +12,7 @@ using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.2", "0.2.0", "GWENT: Reborn")]
+[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.2", "0.2.1", "GWENT: Reborn")]
 [assembly: MelonGame("CDProjektRED", "Gwent")]
 
 namespace RebornVoice
@@ -53,26 +53,20 @@ namespace RebornVoice
                     if (string.IsNullOrEmpty(client)) return;
                     directory = Path.Combine(Path.Combine(client, "Plugins"), "RebornVoice.C2");
                 }
-                if (directory.Length < 3 || directory[1] != ':' || !Path.IsPathRooted(directory))
-                    return;
-                if (!Directory.Exists(directory)) return;
-                RequireLocalPack(directory);
-                var marker = new FileInfo(Path.Combine(directory, "MODE"));
-                if (!ReadableLocalFile(marker, 16)) return;
-                mode = File.ReadAllText(marker.FullName).Trim();
-                if (mode != requested) return;
+                mode = LocalPack.ReadMode(directory);
+                if (mode != requested) throw new InvalidDataException("Unexpected voice mode");
             }
             catch (Exception error)
             {
-                Write("unavailable reason=" + error.GetType().Name);
+                Write("unavailable stage=pack reason=" + error.GetType().Name);
                 return;
             }
 
             if (harmony != null) return;
-            harmony = new HarmonyLib.Harmony(PatchId);
             MethodInfo original = null;
             try
             {
+                harmony = new HarmonyLib.Harmony(PatchId);
                 original = AccessTools.DeclaredMethod(typeof(CardVoiceManager),
                     "TriggerVoiceover", new[] { typeof(Card) });
                 nativeRead = AccessTools.DeclaredMethod(typeof(VoiceStreamer),
@@ -97,7 +91,7 @@ namespace RebornVoice
                 catch (Exception) { }
                 harmony = null;
                 patchedMethod = null;
-                Write("unavailable reason=" + error.GetType().Name);
+                Write("unavailable stage=hook reason=" + error.GetType().Name);
             }
         }
 
@@ -105,7 +99,7 @@ namespace RebornVoice
         {
             if (ReferenceEquals(patchedMethod, null)) return;
             try { harmony.Unpatch(patchedMethod, HarmonyPatchType.All, PatchId); }
-            catch (Exception error) { Write("unavailable reason=" + error.GetType().Name); }
+            catch (Exception error) { Write("unavailable stage=quit reason=" + error.GetType().Name); }
             patchedMethod = null;
             harmony = null;
             OnUpdate();
@@ -237,11 +231,10 @@ namespace RebornVoice
         {
             try
             {
-                string folder = Path.GetFullPath(directory);
-                RequireLocalPack(folder);
+                string folder = LocalPack.Require(directory);
 
                 var manifest = new FileInfo(Path.Combine(folder, "SHA256SUMS"));
-                if (!ReadableLocalFile(manifest, 1024))
+                if (!LocalPack.ReadableLocalFile(manifest, 1024))
                     throw new InvalidDataException("Invalid checksum manifest");
                 string[] lines = File.ReadAllLines(manifest.FullName);
                 if (lines.Length != PilotPolicy.Keys.Length) throw new InvalidDataException();
@@ -276,7 +269,7 @@ namespace RebornVoice
                 return null;
 
             var file = new FileInfo(Path.Combine(folder, name));
-            if (!ReadableLocalFile(file, PilotPolicy.MaxFile)) return null;
+            if (!LocalPack.ReadableLocalFile(file, PilotPolicy.MaxFile)) return null;
             var bytes = new byte[(int)file.Length];
             using (var input = file.OpenRead())
             {
@@ -294,21 +287,6 @@ namespace RebornVoice
                 string actual = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
                 return string.Equals(found, actual, StringComparison.OrdinalIgnoreCase) ? bytes : null;
             }
-        }
-
-        private static void RequireLocalPack(string folder)
-        {
-            if (new DriveInfo(Path.GetPathRoot(folder)).DriveType != DriveType.Fixed)
-                throw new IOException("Non-local drive");
-            for (var parent = new DirectoryInfo(folder); parent != null; parent = parent.Parent)
-                if ((parent.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException("Linked pack directory");
-        }
-
-        private static bool ReadableLocalFile(FileInfo file, int maximum)
-        {
-            return file.Exists && file.Length > 0 && file.Length <= maximum
-                && (file.Attributes & FileAttributes.ReparsePoint) == 0;
         }
 
         private static AudioDataWrapper PinForSession(byte[] audio)

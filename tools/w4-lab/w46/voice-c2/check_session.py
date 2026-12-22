@@ -44,7 +44,15 @@ def check(root):
         assert set(p.name for p in folder.iterdir()) == {*files, 'MODE', 'SHA256SUMS'}
     assert not pilot.needs_cleanup(root)
     pilot.attach(root, module, pilot.FOLTEST)
-    pilot.attach(root, module, 'disabled')
+    previous = pilot.C2_PREVIOUS_SHA
+    try:
+        # Simulate the exact prior module left behind by a killed launcher.
+        old = b'known previous DLL'
+        pilot.C2_PREVIOUS_SHA = sha256(old).hexdigest()
+        dll.write_bytes(old)
+        pilot.attach(root, module, 'disabled')
+    finally:
+        pilot.C2_PREVIOUS_SHA = previous
     assert not pilot.needs_cleanup(root)
     (root / 'Dependencies' / pilot.C2_NAME / next(iter(files))).write_bytes(b'damaged')
     refuse(lambda: pilot.attach(root, module, pilot.FOLTEST))
@@ -55,6 +63,8 @@ def check(root):
     assert not (root / 'Profiles').exists()
     msg = '[RebornVoice_C.2] [Voice C.2] post key=VO_FLTS_000811_0004 source=ru_pcm result=accepted path=private'
     event = diagnostic_export.voice_event(msg, 'latest')
+    failure = diagnostic_export.voice_event('[Voice C.2] unavailable stage=pack reason=NotImplementedException path=private', 'latest')
+    assert 'stage=pack' in failure and 'reason=NotImplementedException' in failure and 'private' not in failure
     assert 'voice_c2' in event and '0004' in event and 'private' not in event
 
 

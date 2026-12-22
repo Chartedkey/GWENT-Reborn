@@ -17,6 +17,7 @@ def install(platform, root, change):
         ('VOICE_KEYS = {', 'VOICE_KEYS = {"VO_FLTS_000811_0001", "VO_FLTS_000811_0002", "VO_FLTS_000811_0004", '),
         ('"en_cache_fallback"}', '"en_cache_fallback", "native_en_fallback"}'),
         ('"mode": {"en-wem", "ru-pcm"}', '"mode": {"en-wem", "ru-pcm", "foltest-ru"}'),
+        ('"key": VOICE_KEYS,', '"stage": {"pack", "hook", "quit"}, "reason": {"NotImplementedException", "IOException", "InvalidDataException", "HarmonyException", "EntryPointNotFoundException", "DllNotFoundException"}, "key": VOICE_KEYS,'),
         ('"ru_pcm": {"0", "1"}', '"ru_pcm": {"0", "1", "3"}')])
     if platform == 'windows':
         change(root / 'windows/Core/VoicePilotSession.cs', [
