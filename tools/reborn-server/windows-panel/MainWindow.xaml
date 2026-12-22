@@ -165,7 +165,7 @@
         <TextBlock x:Name="PresenceLabel" Style="{StaticResource Caption}" Margin="0,4,0,10"/>
         <Border Background="#17201D" Padding="13,10" CornerRadius="6">
          <StackPanel>
-          <TextBlock Text="FRIEND MATCH   ·   ПОДТВЕРЖДЁННЫЕ МАТЧИ" FontSize="12" FontFamily="Segoe UI" Foreground="{StaticResource Gold}"/>
+          <TextBlock x:Name="RecordTitle" Text="ПОДТВЕРЖДЁННЫЕ МАТЧИ" TextWrapping="Wrap" FontSize="12" FontFamily="Segoe UI" Foreground="{StaticResource Gold}"/>
           <TextBlock x:Name="RecordLine" TextWrapping="Wrap" Margin="0,6,0,0"/>
          </StackPanel>
         </Border>
@@ -204,20 +204,37 @@
           </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
          </ItemsControl>
         </StackPanel>
+        <WrapPanel x:Name="ModeBar" Visibility="Collapsed" Margin="-3,0,0,7">
+         <Button Tag="all" Content="Все матчи" Click="FilterMode" FontSize="16" Padding="12,6"/>
+         <Button Tag="casual" Content="Casual" Click="FilterMode" FontSize="16" Padding="12,6"/>
+         <Button Tag="friend" Content="Friend Match" Click="FilterMode" FontSize="16" Padding="12,6"/>
+        </WrapPanel>
         <TextBox x:Name="Info" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" FontSize="17" MinHeight="214" Padding="0,10" VerticalScrollBarVisibility="Auto" MaxHeight="460"/>
         <ListBox x:Name="Results" Visibility="Collapsed" Background="Transparent" Foreground="#F6E8CA" BorderThickness="0"
                  MaxHeight="390" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
          <ListBox.ItemTemplate><DataTemplate>
           <Border BorderBrush="#493D2A" BorderThickness="0,0,0,1" Padding="2,7,2,12" ToolTip="{Binding match_id}">
            <StackPanel>
-            <WrapPanel><TextBlock Text="{Binding Label}" Foreground="{Binding Tint}" Margin="0,0,15,0"/>
+            <WrapPanel><TextBlock Text="{Binding ModeName}" Foreground="{StaticResource Gold}" FontSize="16" Margin="0,1,16,0"/>
+             <TextBlock Text="{Binding Label}" Foreground="{Binding Tint}" Margin="0,0,15,0"/>
              <TextBlock Text="{Binding Stamp}" Style="{StaticResource Caption}"/></WrapPanel>
             <TextBlock Text="{Binding Pair}" Margin="0,6" TextWrapping="Wrap" FontSize="19"/>
-            <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding Detail}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+             <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+            </Style></TextBlock.Style></TextBlock>
+            <TextBlock Text="{Binding Awards}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+             <Setter Property="Foreground" Value="{StaticResource Gold}"/><Setter Property="Margin" Value="0,5,0,0"/>
+             <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+            </Style></TextBlock.Style></TextBlock>
            </StackPanel>
           </Border>
          </DataTemplate></ListBox.ItemTemplate>
         </ListBox>
+        <WrapPanel x:Name="MatchPages" Visibility="Collapsed" Margin="0,6,0,8">
+         <Button x:Name="EarlierPage" Content="Назад" Click="TurnPage" FontSize="15" Padding="12,6"/>
+         <TextBlock x:Name="PageNumber" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="10,0"/>
+         <Button x:Name="LaterPage" Content="Далее" Click="TurnPage" FontSize="15" Padding="12,6"/>
+        </WrapPanel>
         <TextBlock Style="{StaticResource Caption}" Text="Постоянный ID принадлежит серверу. Локальный ID уникален только в пределах установки."/>
        </StackPanel>
       </Border>

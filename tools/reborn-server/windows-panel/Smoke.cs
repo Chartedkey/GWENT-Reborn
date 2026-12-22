@@ -70,21 +70,29 @@ public partial class MainWindow
             Check(Players.Items.Count==2,"list");
             Players.SelectedItem=players.Single(x=>x.nickname=="Test Mac");
             await RenderDetails();
-            Check(RecordLine.Text.Contains("Матчей 1"),"exclude archived rows from Friend Match statistics");
-            Check(Info.Text.Contains("ещё не передан"),"unpublished profile state");
+            Check(RecordLine.Text.Contains("Матчей 2"),"Casual and Friend, archive excluded");
+            Check(Info.Text.Contains("Прогрессия W4"),"linked profile");
             section="stats";
             await RenderDetails();
-            Check(Info.Text.Contains("Матчей 1"),"stats tab");
+            Check(Info.Text.Contains("Матчей 2")&&Info.Text.Contains("Победы 50")&&
+                Info.Text.Contains("Casual")&&Info.Text.Contains("Friend Match"),"stats tab");
+            Capture("statistics");
             section="id";
             await RenderDetails();
             Capture("profiles");
-            showingHistory=true;
+            section="history";
             await RenderDetails();
             Check(Results.Items.OfType<Match>().Any(m=>m.Confirmed&&m.Pair.Contains("2 : 1")
                 &&m.Detail.Contains("Нильфгаард")&&m.Stamp.Contains("00:06:04")),"history");
             Capture("history");
+            matchMode="casual";
+            await RenderDetails();
+            Check(Results.Items.Count==1&&Results.Items[0] is Match m&&m.Won&&m.Awards.Contains("+125 XP")
+                &&m.Awards.Contains("Короны +2")&&m.Pair.Contains("Бот")&&RecordLine.Text.Contains("Матчей 1"),"Casual");
+            matchMode="friend";
+            await RenderDetails();
+            Check(Results.Items.Count==2&&RecordLine.Text.Contains("Поражений 1"),"Friend filter");
             Search.Text="тест";
-            showingHistory=false;
             section="admin";
             await RenderDetails();
             Check(AdminBody.IsVisible&&SaveCopy.IsEnabled&&Versions.Items.Count==1,"profile archive");

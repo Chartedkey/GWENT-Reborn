@@ -101,6 +101,73 @@ class Integration(unittest.TestCase):
         self.assertGreater(self.view(self.q)['experience'], 0)
         self.assertEqual(self.send('history',id=self.p['profile'])[0]['status'],'agreed')
 
+    def test_combined_history(self):
+        me, other = self.p['profile'], self.q['profile']
+        snapshot = self.link(self.home, packet(self.p))['result']
+        event = victory(snapshot)
+        batch = packet(self.p, events=[event])
+        self.link(self.home, batch)
+        self.link(self.home, batch)
+        row, = self.send('history',id=me)
+        self.assertEqual((row['mode'], row['match_id'], row['p2'], row['rounds']),
+                         ('casual', event['id'], 'Бот', [2,1]))
+        self.assertEqual((row['xp'], row['crowns'], row['seconds']), (125,2,None))
+        self.assertNotIn('instance',row['goods'])
+        self.assertEqual(self.send('history',id=other), [])
+        info = dict(match_id=uid(),first=dict(installation=self.home,player='11'),
+                    second=dict(installation=self.peer,player='22'), winner='p2',
+                    reason='completed',a=1,b=2,f1=2,f2=4,seconds=60)
+        def page(profile=me,mode='all'):
+            return self.send('history',id=profile,mode=mode,page=1)
+        self.send('friend-result', side=2, **info)
+        pending = page()
+        self.assertEqual(pending['totals']['all']['pending'],1)
+        self.assertEqual(pending['totals']['all']['wins'],1)
+        self.assertNotIn('xp',page(mode='friend')['items'][0])
+        for side in (1,1,2):
+            self.send('friend-result', side=side, **info)
+        before = self.view(self.p)
+        both = page()
+        self.assertEqual([x['mode'] for x in both['items']], ['friend','casual'])
+        self.assertEqual(page(mode='casual')['items'],[row])
+        self.assertEqual(page(other)['items'][0]['xp'],125)
+        self.assertEqual(page(other)['totals']['friend']['wins'],1)
+        self.assertEqual(both['items'][0]['xp'],50)
+        self.assertEqual((both['totals']['all']['total'],both['totals']['all']['losses']), (2,1))
+        self.assertEqual((both['totals']['all']['xp'],both['totals']['all']['crowns']), (175,3))
+        self.assertEqual(before,self.view(self.p))
+        self.send('friend-result',side=2,**dict(info,a=2,b=1,winner='p1'))
+        dispute = page()
+        self.assertEqual(dispute['totals']['all']['conflicted'],1)
+        self.assertEqual(dispute['totals']['all']['xp'],125)
+        self.assertNotIn('winner',dispute['items'][0])
+        self.assertEqual(dispute['items'][0]['xp'],50)
+        self.assertEqual(before['experience'],self.view(self.p)['experience'])
+
+    def test_history_pages(self):
+        snap = self.link(self.home,packet(self.p))['result']
+        events = [victory(snap) for _ in range(23)]
+        events[0].update(score=[1,1],winner='draw')
+        events[1].update(score=[0,1],winner='p2',reason='conceded')
+        events[2].update(score=[0,0],winner='p2',reason='conceded')
+        self.link(self.home, packet(self.p, events=events))
+        def page(n,mode='casual'):
+            return self.send('history',id=self.p['profile'],mode=mode,page=n)
+        first,last = page(1),page(2)
+        self.assertEqual((first['pages'],len(first['items']),len(last['items'])),(2,20,2))
+        self.assertEqual(last,page(100))
+        self.assertEqual(first['totals'],last['totals'])
+        totals=first['totals']['casual']
+        self.assertEqual((totals['draws'],totals['losses'],totals['wins']),(1,1,20))
+        rows=first['items']+last['items']
+        self.assertEqual({row['match_id'] for row in rows},{e['id'] for e in events if e is not events[2]})
+        self.assertEqual(sum(r['xp'] for r in rows),self.view(self.p)['experience'])
+        self.assertEqual(sum(r['goods'].get('Gold',0) for r in rows),self.view(self.p)['Gold'])
+        self.assertEqual(page(1,'friend')['items'],[])
+        for n, mode in [(1,'arena'),(1,'ranked'),(0,'all'),(False,'all')]:
+            with self.assertRaises(ValueError):
+                page(n,mode)
+
     def test_anchor_and_keg(self):
         user = bind('1','1',nickname='Old')
         user['profile'] = self.link(self.home,user)['profile']
@@ -116,6 +183,21 @@ class Integration(unittest.TestCase):
             self.link(self.home,dict(player='1',op='publish',profile=user['profile'],base=current['head'],
                                      data=snap['data'], digest=snap['head'][1]))
         self.assertEqual(self.view(user)['kegs'],2)
+
+
+def seed_casual(state, account):
+    """Use the installed core, including the previous release, on isolated Windows runners."""
+    worker = core.Core(core.Config(state))
+    player = str(account['local_id'])
+    def send(body):
+        return worker.command(dict(version=1,action='profile-sync',args=dict(
+            installation=account['installation_id'],player=player,body=body)))
+    user = bind(player,player,nickname=account['nickname'])
+    user['profile'] = send(user)['profile']
+    first = send(packet(user))['result']
+    event = victory(first)
+    send(packet(user,events=[event]))
+    return event['id']
 
 
 def installed(api, one, two):
@@ -146,6 +228,9 @@ def installed(api, one, two):
     two.request('result',player='403',**details)
     assert result('profile-view',y['profile'])['experience']==125
     assert result('profile-view',z['profile'])['experience']>0
+    casual = result('history',x['profile'],'casual','1')
+    assert len(casual['items'])==1 and casual['totals']['all']['wins']==1
+    assert result('history',z['profile'],'friend','1')['totals']['friend']['losses']==1
     api.admin('disable')
     saved = result('backup')
     result('restore-all',saved['name'],saved['sha256'],'--confirm')
@@ -156,6 +241,7 @@ def installed(api, one, two):
     view = result('profile-view',x['profile'])
     assert view['experience']==125 and view['w4'] and view['crowns']==2 and len(view['tasks'])==3
     assert result('profile-view',y['profile'])['experience']==125
+    assert result('history',x['profile'],'casual','1')==casual
     for client in (one,two):
         api.admin('sync-off',client.identity)
     print('PASS W4 on installed service, same pairing, multiple profiles, Friend, panel and full restore',flush=True)

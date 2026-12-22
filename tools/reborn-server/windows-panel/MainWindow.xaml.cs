@@ -13,7 +13,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(10)};
     readonly SemaphoreSlim gate=new(1);
     Player[] players=[];
-    bool running, switching, showingHistory, initialized;
+    bool running, switching, initialized;
     int request;
 
     readonly bool smoke = Environment.GetCommandLineArgs().Contains("--smoke") &&
@@ -242,22 +242,36 @@ public partial class MainWindow : Window
         Players.ItemsSource=list;
         Players.SelectedItem=list.FirstOrDefault(x=>x.id==old?.id)??list.FirstOrDefault();
         binding=false;
-        if(old?.id!=(Players.SelectedItem as Player)?.id)showingHistory=false;
         _=RenderDetails(false);
     }
     async void Selection(object sender,SelectionChangedEventArgs e)
     {
         if(binding)return;
-        showingHistory=false;
         await RenderDetails();
     }
     async void Details(object sender,RoutedEventArgs e)
     {
         section=((Button)sender).Tag.ToString()??"id";
-        showingHistory=section=="history";
         await RenderDetails();
     }
-    string section="id";
+    string section="id", matchMode="all";
+    int matchPage=1;
+    static readonly SolidColorBrush ModeSelection=new(Color.FromRgb(105,68,25));
+    async void FilterMode(object sender,RoutedEventArgs e)
+    {
+        matchMode=(string)((Button)sender).Tag;
+        matchPage=1;
+        Results.ItemsSource=null;
+        Info.Text="";
+        await RenderDetails();
+    }
+    async void TurnPage(object sender,RoutedEventArgs e)
+    {
+        matchPage+=sender==EarlierPage?-1:1;
+        MatchPages.IsEnabled=false;
+        Results.ItemsSource=null;
+        await RenderDetails();
+    }
     string? shown;
     async Task RenderDetails(bool fetch=true)
     {
@@ -267,12 +281,24 @@ public partial class MainWindow : Window
         {
             ClearProfileAdmin();
             shown=player?.id;
+            matchMode="all";
+            matchPage=1;
             Results.ItemsSource=null;
             RecordLine.Text="—";
             Info.Text="";
             PresenceLabel.Text="";
         }
-        bool rows=player!=null&&showingHistory;
+        bool rows=player!=null&&section=="history";
+        bool filtered=player!=null&&(rows||section=="stats");
+        string mode=filtered?matchMode:"all";
+        ModeBar.Visibility=filtered?Visibility.Visible:Visibility.Collapsed;
+        if(!rows||Results.ItemsSource==null)MatchPages.Visibility=Visibility.Collapsed;
+        foreach(Button button in ModeBar.Children)
+        {
+            if((string)button.Tag==mode)button.Background=ModeSelection;
+            else button.ClearValue(Button.BackgroundProperty);
+        }
+        RecordTitle.Text=MatchPage.Title(mode).ToUpperInvariant()+"   ·   ПОДТВЕРЖДЁННЫЕ МАТЧИ";
         Results.Visibility=rows?Visibility.Visible:Visibility.Collapsed;
         bool adminView=player!=null&&section=="admin"&&!rows;
         AdminBody.Visibility=adminView?Visibility.Visible:Visibility.Collapsed;
@@ -288,11 +314,10 @@ public partial class MainWindow : Window
         if(!fetch)return;
         try
         {
-            var history=await Server.Query<Match[]>("history",player.id);
+            var history=await Server.Query<MatchPage>("history",player.id,mode,
+                (rows?matchPage:1).ToString(System.Globalization.CultureInfo.InvariantCulture));
             if(id!=request)return;
-            var valid=history.Where(m=>m.Confirmed).ToArray();
-            int wins=valid.Count(m=>m.Won), draws=valid.Count(m=>m.winner=="draw");
-            RecordLine.Text=$"Матчей {valid.Length}   ·   Побед {wins}   ·   Поражений {valid.Length-wins-draws}   ·   Ничьих {draws}";
+            RecordLine.Text=history.totals[mode].Summary;
             if(adminView)
             {
                 await ReadProfileAdmin(player,id);
@@ -302,7 +327,7 @@ public partial class MainWindow : Window
             {
                 string detail;
                 if(section=="stats")
-                    detail=RecordLine.Text+$"\n\nОжидают подтверждения   {history.Count(m=>m.status=="pending")}\nРасхождения   {history.Count(m=>m.status=="conflicted")}\nПрерваны   {history.Count(m=>m.status=="aborted")}\n\nУчитываются только подтверждённые Friend Match.";
+                    detail=history.Describe(mode);
                 else
                 {
                     var view=await Server.Query<SnapshotView>("profile-view",player.id);
@@ -312,12 +337,25 @@ public partial class MainWindow : Window
                 if(Info.Text!=detail){Info.Text=detail;Info.ScrollToHome();}
                 return;
             }
-            Results.ItemsSource=history;
-            if(history.Length==0)
+            matchPage=history.page;
+            MatchPages.IsEnabled=true;
+            MatchPages.Visibility=history.pages>1?Visibility.Visible:Visibility.Collapsed;
+            EarlierPage.IsEnabled=history.page>1;
+            LaterPage.IsEnabled=history.page<history.pages;
+            PageNumber.Text=$"{history.page} из {history.pages}";
+            // Polling should not jump back to the top while reading a match.
+            if(Results.ItemsSource is not Match[] old ||
+                !old.Select(m=>(m.match_id,m.status,m.Pair,m.Awards)).SequenceEqual(
+                    history.items.Select(m=>(m.match_id,m.status,m.Pair,m.Awards))))
+            {
+                Results.ItemsSource=history.items;
+                if(history.items.Length>0)Results.ScrollIntoView(history.items[0]);
+            }
+            if(history.items.Length==0)
             {
                 Results.Visibility=Visibility.Collapsed;
                 Info.Visibility=Visibility.Visible;
-                Info.Text="Сыгранных матчей пока нет.";
+                Info.Text=mode=="all"?"Сыгранных матчей пока нет.":$"В режиме {MatchPage.Title(mode)} пока нет матчей.";
             }
         }
         catch(Exception ex)
@@ -326,6 +364,7 @@ public partial class MainWindow : Window
             ClearProfileAdmin();
             AdminBody.Visibility=Visibility.Collapsed;
             RecordLine.Text="Данные недоступны";
+            MatchPages.Visibility=Visibility.Collapsed;
             Results.ItemsSource=null;
             Results.Visibility=Visibility.Collapsed;Info.Visibility=Visibility.Visible;Info.Text=ex.Message;
         }

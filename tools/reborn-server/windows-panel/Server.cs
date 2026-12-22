@@ -15,27 +15,6 @@ internal record Player(string id, string installation_id, long local_id, string 
     public bool Matches(string term) => new[] { id, installation_id, nickname, Display, local_id.ToString() }
         .Any(s => s.Contains(term, StringComparison.OrdinalIgnoreCase));
 }
-internal record Match(string match_id,string status,string p1,string p2,int side,
-    DateTimeOffset? received,int? seconds,int? f1,int? f2,string? winner,int[]? rounds,string? reason)
-{
-    public bool Confirmed=>status=="agreed"&&received!=null&&rounds is {Length:2}&&winner is "p1" or "p2" or "draw";
-    public bool Won=>Confirmed&&winner=="p"+side;
-    public string Label=>status switch
-    {
-        "agreed" when Confirmed=>winner=="draw"?"Ничья":Won?"Победа":"Поражение",
-        "agreed"=>"Согласован · архив", "pending"=>"Ожидается подтверждение",
-        "conflicted"=>"Расхождение данных", "aborted"=>"Прерван", _=>"Неизвестно"
-    };
-    static string Faction(int? f)=>f switch {
-        2=>"Чудовища",4=>"Нильфгаард",8=>"Королевства Севера",16=>"Скоя’таэли",32=>"Скеллиге",_=>"—"
-    };
-    public string Pair=>Confirmed?$"{p1}   {rounds![0]} : {rounds[1]}   {p2}":$"{p1}   ·   {p2}";
-    public string Detail=>status=="conflicted"?"Матч не учтён":received==null?"Без метаданных":
-        $"{Faction(f1)}   /   {Faction(f2)}"+(Confirmed&&reason=="conceded"?"   ·   Сдача":"");
-    public string Stamp=>received==null?"":received.Value.ToLocalTime().ToString("dd.MM.yyyy  HH:mm")+
-        (status=="conflicted"?"":"   ·   "+TimeSpan.FromSeconds(seconds??0).ToString("c"));
-    public string Tint=>!Confirmed?"#E5BB75":Won?"#86D79A":winner=="draw"?"#B2CFE7":"#F4AB91";
-}
 internal record OverviewData(int profiles, long database_bytes, DateTimeOffset? backup_utc, int pid, int host_pid);
 internal record Status(bool installed, string? status, string? startup);
 internal record Entry(DateTime At, string Text, string Original)

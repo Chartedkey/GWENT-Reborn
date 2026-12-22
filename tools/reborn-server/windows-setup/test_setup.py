@@ -92,6 +92,10 @@ try:
             head=exchange(db,str(a['installation_id']),str(a['local_id']),
                           dict(op="publish",player=str(a['local_id']),profile=a['id'],
                                base=head,data=data,digest=encode(data,a['local_id'])[1]))["head"]
+    sys.path.append(str(Path(__file__).resolve().parents[1]/'windows'))
+    from test_progress import seed_casual
+    game = seed_casual(state,b)
+    assert result('history',b['id'],'casual','1')['items'][0]['match_id']==game
     before = result('profile-list')
     assert len(before)==2
     saved = result('backup')
@@ -104,7 +108,7 @@ try:
     with zipfile.ZipFile(proof / 'synthetic.zip') as archive:
         assert archive.namelist()==["diagnostics.txt"] and archive.testzip() is None
         report = archive.read('diagnostics.txt').decode("utf-8-sig")
-        assert "18765" in report and "0.2.12" in report
+        assert "18765" in report and "0.2.13" in report
         forbidden = [fake_token, fake_password, str(root), "RS1 ", "RS2 ", "Bearer "]
         for player in before:
             forbidden.extend(str(player[field]) for field in ("nickname","id","local_id","installation_id"))

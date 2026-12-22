@@ -18,6 +18,7 @@ from dependency_archive import ordinary
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "w4"))
 import service_progress as progress
+from match_history import history
 import recovery
 from vault import Vault
 from profile_recovery import admin
@@ -142,27 +143,6 @@ def friend_result(db, *, match_id, first, second, side, winner, reason, a, b, f1
         elif settlement and settlement["warnings"]:
             logging.warning("Friend match secondary metadata mismatch")
     return result
-
-
-def history(db, uid):
-    get_profile(db, uid)
-    rows = db.execute("""
-        SELECT m.match_id, m.origin_id, m.status, x.nickname AS p1, y.nickname AS p2,
-               CASE WHEN m.p1=? THEN 1 ELSE 2 END AS side, d.received, d.seconds, d.f1, d.f2,
-               CASE WHEN m.status='agreed' THEN
-                  (SELECT payload FROM receipt r WHERE r.match_id=m.match_id AND r.origin_id=m.origin_id LIMIT 1)
-               END AS payload
-        FROM match m JOIN profile x ON x.id=m.p1 JOIN profile y ON y.id=m.p2
-        LEFT JOIN friend_v1 d ON d.match_id=m.match_id
-        WHERE m.p1=? OR m.p2=? ORDER BY d.received DESC,m.match_id""", (uid, uid, uid))
-    matches = []
-    for row in rows:
-        item = dict(row)
-        payload = item.pop("payload")
-        if payload:
-            item.update(json.loads(payload))
-        matches.append(item)
-    return matches
 
 
 def prune(parent, vault):
@@ -295,6 +275,9 @@ class Core:
             if self.outcome and self.outcome[0] == args.get("nonce"):
                 return self.outcome[1]
             raise ValueError("Restore not confirmed")
+        if action == "history":
+            with connection(self.config.database, read_only=True) as db:
+                return history(db, args["id"], args.get("mode", "all"), args.get("page"))
         if action in ("overview", "profile-list"):
             with connection(self.config.database, read_only=True) as db:
                 if action == "profile-list":
@@ -330,8 +313,6 @@ class Core:
                 return create_profile(db, args["installation_id"], args["local_id"], args["nickname"])
             if action == "profile-show":
                 return get_profile(db, args["id"])
-            if action == "history":
-                return history(db, args["id"])
             if action == "friend-result":
                 return friend_result(db, **args)
             if action == "receipt":

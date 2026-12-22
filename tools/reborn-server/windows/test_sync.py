@@ -14,7 +14,12 @@ from uuid import uuid4
 
 here = Path(__file__).resolve().parent
 adapter, host, schema = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
-assert (adapter/"profile_contract.py").read_text() == (here.parents[1]/"profile_contract.py").read_text()
+# Keep the old adapter unmodified. Only the two approved capacity limits differ.
+legacy = (adapter/"profile_contract.py").read_text()
+modern = (here.parents[1]/"profile_contract.py").read_text()
+assert 'MAX_SIZE = 1_500_000' in legacy and 'items(data["cards"], 10000)' in legacy
+assert legacy.replace('MAX_SIZE = 1_500_000', 'MAX_SIZE = 20_000_000').replace(
+    'items(data["cards"], 10000)', 'items(data["cards"], 100000)') == modern
 sys.path[:0] = [str(adapter), str(adapter/"lan-core")]
 from linked import request, Rejected, CertificateMismatch
 from profile_sync import sync

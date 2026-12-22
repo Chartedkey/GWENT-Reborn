@@ -1,7 +1,7 @@
-name: Server 0.2.9 profile transfer
+name: Server 0.2.13 profile transfer
 on:
   push:
-    branches: [exp/w210-w211-server, exp/w212-server-acceptance]
+    branches: [dev/w474-history]
     paths-ignore: [tools/reborn-server/windows-setup/W212.md]
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
           - os: windows-2025
             python: '3.13'
             wheel: python-win-websockets
-          - os: macos-26
+          - os: macos-15
             python: '3.12'
             wheel: websockets-mac
     runs-on: ${{ matrix.os }}
@@ -46,6 +46,7 @@ jobs:
           pathlib.Path(entry['file']).write_bytes(raw)
           subprocess.run([sys.executable,'-m','pip','install','--no-index','--no-deps',entry['file']],check=True)
       - run: python -X utf8 -B tools/reborn-server/windows/test_core.py
+      - run: python -X utf8 -B tools/reborn-server/windows/test_progress.py
       # Foundation's standalone CLI intentionally rejects Windows. SCM is tested below.
       - run: python -X utf8 -B tools/reborn-server/test_server.py
         if: runner.os == 'macOS'
@@ -72,4 +73,5 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           dotnet build tools/reborn-server/proof-link/Test.csproj -c Release -o "$RUNNER_TEMP/proof"
+          python -X utf8 -B tools/reborn-server/windows/test_devices.py "$RUNNER_TEMP/proof/Test.dll"
           python -X utf8 -B tools/reborn-server/windows/test_sync.py adapter/tools "$RUNNER_TEMP/proof/Test.dll" schema

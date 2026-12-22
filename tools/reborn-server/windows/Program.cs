@@ -271,12 +271,14 @@ internal static class Program
                     return await Request("profile-restore",new {id=target,revision=long.Parse(expected),value=token});
                 case ["profile-label", var who, var oldLabel, var label]:
                     return await Request("profile-label",new {id=who,previous=oldLabel,value=label});
+                case ["history", var historyId, var mode, var page] when int.TryParse(page, out var number):
+                    return await Request("history", new { id=historyId, mode, page=number });
                 case ["history", var player]: return await Request("history", new { id = player });
                 case ["receipt", var file]:
                     if (new FileInfo(file).Length > 16384) throw new IOException("Receipt exceeds 16 KiB");
                     using (var body = JsonDocument.Parse(File.ReadAllText(file)))
                         return await Request("receipt", body.RootElement);
-                default: throw new ArgumentException("install | uninstall | start | stop | restart | status | health | logs | probe | overview | profile-list | startup auto|manual | backup-list | backup | restore NAME | profile-create INSTALLATION_UUID LOCAL_ID NAME | profile-show ID | history ID | receipt FILE");
+                default: throw new ArgumentException("install | uninstall | start | stop | restart | status | health | logs | probe | overview | profile-list | startup auto|manual | backup-list | backup | restore NAME | profile-create INSTALLATION_UUID LOCAL_ID NAME | profile-show ID | history ID [all|casual|friend PAGE] | receipt FILE");
             }
         }
         catch (Exception e)

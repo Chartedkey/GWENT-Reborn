@@ -22,7 +22,6 @@ public partial class MainWindow
     async void OpenProfile(object sender,RoutedEventArgs e)
     {
         section="admin";
-        showingHistory=false;
         await RenderDetails();
     }
 
