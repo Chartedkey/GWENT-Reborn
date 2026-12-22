@@ -67,3 +67,88 @@ def definitions():
         if goods:  # Native UI supplies its own unlock milestones.
             add('level_up', dict(level=n), [option(goods)])
     return entries
+
+
+def outcome(receipt):
+    """Project a settled server receipt. Never send these objects to inventory listeners."""
+    from economy import _definition
+    before, after = receipt['before'], receipt['after']
+    def change(field):
+        return {'from': before[field], 'to': after[field]}
+    progress = dict(level_change=change('level'), cells_change=change('filled_cells'),
+                    experience_change=change('into'),
+                    crown_pieces={'from': receipt['start'], 'to': receipt['end']},
+                    tier_complete=any(n in rewards.MAJOR for n in receipt['thresholds']),
+                    small_reward_reached=any(n in rewards.SMALL for n in receipt['thresholds']))
+    packs = {tag: dict(currencies_added=[], items_added=[], cards_added=[]) for tag in
+             ('profile_progress_reward', 'tier_progress_reward', 'game_finish_reward')}
+    quests = []
+    for grant in receipt['grants']:
+        goods = grant['goods']
+        if 'level' in grant:
+            pack = packs['profile_progress_reward']
+        elif 'crowns' in grant:
+            pack = packs['tier_progress_reward']
+        elif 'quest' in grant:
+            quests.append(goods['Gold'])
+            continue
+        else:
+            raise ValueError('Unknown award')
+        for index, currency in enumerate(('Gold', 'Scraps', 'Powder'), 1):
+            if currency in goods:
+                pack['currencies_added'].append(dict(id=index, amount_added=goods[currency]))
+        if 'definition' in goods:
+            pack['cards_added'].append(dict(id=goods['instance'], card_definition=_definition(goods['definition'])))
+        pack['items_added'].extend(dict(item_definition=dict(id=1)) for _ in range(goods.get('kegs', 0)))
+    # Daily quests have their own source. The original crown tab shows only one currency.
+    if quests:
+        packs['game_finish_reward']['currencies_added'].append(dict(id=1, amount_added=sum(quests)))
+    return dict(progress=progress, packs=packs, quests=quests, result=receipt['result'])
+
+
+class Results:
+    """Bounded per-launcher cache keyed by the same UUID as reports.collect."""
+    def __init__(self, config, send):
+        from threading import Lock
+        self.account, self.profile = str(config['player']), config['w4']
+        self.send = send
+        self.lock = Lock()
+        self.matches = {}
+
+    def __call__(self, body):
+        code, reply = self.send(body)
+        if code == 200 and body.get('action') == 'sync':
+            # Presentation must never break the queue's acknowledgement.
+            try:
+                self.remember(body, reply)
+            except (TypeError, KeyError, ValueError, AttributeError, IndexError):
+                pass
+        return code, reply
+
+    def remember(self, body, reply):
+        if reply['profile'] != self.profile or reply['account'] != self.account:
+            return
+        for event, response in zip(body['args']['events'], reply['result']['responses'], strict=True):
+            if event['action'] != 'casual' or response.get('status') != 'settled':
+                continue
+            row = response['receipt']
+            if (row['profile'] != self.profile or row['mode'] != 'casual' or row['game'] != event['id']
+                    or any(row['result'][k] != event[k] for k in ('winner', 'score', 'reason'))):
+                continue
+            display = outcome(row)
+            with self.lock:
+                self.matches[row['game']] = display
+                while len(self.matches) > 8:
+                    self.matches.pop(next(iter(self.matches)))
+
+    def read(self, request):
+        from uuid import UUID, uuid5
+        import re
+        name = request.get('report')
+        if (set(request) != {'op', 'report'} or request['op'] != 'w472.result' or
+                not isinstance(name, str) or not re.fullmatch(r'[0-9]{8}-[0-9]{6}--?[0-9]{1,10}\.json', name)):
+            return {}
+        game = str(uuid5(UUID(self.profile), 'casual-record/' + name))
+        with self.lock:
+            data = self.matches.get(game)
+            return dict(data, account=self.account, report=name) if data else {}

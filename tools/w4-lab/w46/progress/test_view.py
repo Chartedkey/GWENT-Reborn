@@ -8,7 +8,7 @@ LAB = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(LAB), str(LAB.parent), str(LAB.parent/'reborn-server'), str(LAB/'w46/progress')]
 import offline
 import rewards
-from w471_view import profile, definitions, plan
+from w471_view import profile, definitions, plan, outcome, Results
 
 ZONE = timezone(timedelta(hours=3))
 
@@ -61,6 +61,64 @@ class Progress(unittest.TestCase):
         self.assertEqual(levels[20]['cards'][0]['amount'], 1)
         self.assertEqual(len(levels[100]['item_definitions']), 10)
         self.assertEqual(levels[100]['currencies'], [dict(id=3, amount=400)])
+
+
+class ResultsTest(unittest.TestCase):
+    def win(self, total=125, start=2):
+        result = dict(score=[2, 1], winner='p1', reason='completed')
+        return dict(rewards.preview(total, start, mode='casual', seat='p1', **result),
+                    result=result, mode='casual', grants=[])
+
+    def test_two_wins(self):
+        row = self.win()
+        row['grants'] = [dict(crowns=4, goods=dict(Gold=15)), dict(quest='a', goods=dict(Gold=40)),
+                         dict(quest='b', goods=dict(Gold=40))]
+        view = outcome(row)
+        self.assertEqual(view['progress']['experience_change'], {'from':125, 'to':250})
+        self.assertEqual(view['progress']['crown_pieces'], {'from':2, 'to':4})
+        self.assertEqual(view['quests'], [40,40])
+        self.assertEqual(view['packs']['game_finish_reward']['currencies_added'], [dict(id=1, amount_added=80)])
+        self.assertEqual(view['packs']['tier_progress_reward']['currencies_added'], [dict(id=1, amount_added=15)])
+
+    def test_level_crossing_and_card(self):
+        row = self.win(375, 0)
+        fid = 100 * next(iter(rewards.GOLD_FRAME)) + 1
+        row['grants'] = [dict(level=2, goods=dict(kegs=1)), dict(crowns=2, goods=dict(definition=fid, instance=55))]
+        view = outcome(row)
+        self.assertEqual(view['progress']['experience_change'], {'from':375, 'to':100})
+        self.assertEqual(view['progress']['level_change'], {'from':1, 'to':2})
+        self.assertEqual(len(view['packs']['profile_progress_reward']['items_added']), 1)
+        card, = view['packs']['tier_progress_reward']['cards_added']
+        self.assertEqual((card['id'], card['card_definition']['id']), (55, fid))
+        self.assertTrue(card['card_definition']['premium'])
+
+    def test_only_confirmed_session_result(self):
+        from uuid import uuid4, uuid5
+        profile = uuid4()
+        report = '20261222-042600--123.json'
+        game = str(uuid5(profile, 'casual-record/' + report))
+        query = dict(op='w472.result', report=report)
+        row = dict(self.win(), game=game, profile=str(profile))
+        response = dict(status='pending', receipt=row)
+        reply = dict(profile=str(profile), account='11', result=dict(responses=[response]))
+        events = [dict(action='casual', id=game, **row['result'])]
+        request = dict(action='sync', args=dict(events=events))
+        def cache():
+            return Results(dict(player=11, w4=str(profile)), lambda _: (200, reply))
+        reader = cache()
+        for status in ('pending','conflicted','excluded'):
+            response['status'] = status
+            self.assertEqual(reader(request), (200, reply))
+            self.assertEqual(reader.read(query), {})
+        response['status'] = 'settled'
+        reply['account'] = '22'
+        reader(request)
+        self.assertEqual(reader.read(query), {})
+        reply['account'] = '11'
+        reader(request)
+        self.assertEqual(reader.read(query)['progress']['crown_pieces']['to'], 4)
+        self.assertEqual(cache().read(query), {})
+        self.assertEqual(reader.read(dict(query, account='11')), {})
 
 
 if __name__ == '__main__':

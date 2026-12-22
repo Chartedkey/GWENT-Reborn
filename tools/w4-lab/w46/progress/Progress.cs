@@ -110,7 +110,13 @@ namespace RebornLan
         // A non-interactive label cannot intercept menu clicks. Use F8 to expand.
         public override void OnGUI()
         {
-            if (!installed || !visible || disabled || UnityEngine.Event.current.type != EventType.Repaint) return;
+            if (!installed || UnityEngine.Event.current.type != EventType.Repaint) return;
+            if (dailyLine != null)
+            {
+                try { DrawDaily(); }
+                catch (Exception) { dailyLine = null; }
+            }
+            if (!visible || disabled) return;
             var saved = GUI.color;
             try
             {

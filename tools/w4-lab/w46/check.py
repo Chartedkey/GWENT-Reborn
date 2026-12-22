@@ -33,7 +33,7 @@ def launcher(home, config, uid):
     link = linked.Link()
     import w471_view
     link.progress_plan = w471_view.plan(play['player'])
-    link.w4 = lambda body: linked.w4_request(play, body)
+    link.w4 = w471_view.Results(play, lambda body: linked.w4_request(play, body))
     ready = Queue()
     async def run():
         async with launcher_service.local_bridge(None, None, None, None, str(uid), bridge=link) as (_, env):
@@ -110,6 +110,16 @@ def exercise(home, config, uid, previous, lan):
                    winner=winner, round_winners=['P2','P1','P2'], human='P2', ai='P1', end_reason='Normal')
         time.sleep(0.02)
         (history / name).write_text(json.dumps(row), encoding='ascii')
+        return name
+    def result(name):
+        from http.client import HTTPConnection
+        from contextlib import closing
+        with closing(HTTPConnection('127.0.0.1', int(lan['REBORN_LAN_HTTP']), timeout=5)) as http:
+            http.request('POST', '/' + lan['REBORN_LAN_LOCAL_TOKEN'] + '/control',
+                         json.dumps(dict(op='w472.result', report=name)))
+            with http.getresponse() as reply:
+                check(reply.status == 200, 'Missing session route')
+                return json.load(reply)
     with serve(scope['GwentHandler']) as send:
         send('/login', dict(id=uid, username=previous['name']))
         send('/users/43/cards', status=409)
@@ -152,12 +162,18 @@ def exercise(home, config, uid, previous, lan):
         check(send('/item_definitions')['items'][0]['item_template']['category'] == 'CardPack', 'Keg missing')
         rows = send('/rewards?limit=100')['items']
         check(len(rows) == 102 and rows == send('/rewards')['items'], 'Non-deterministic preview')
-        report('practice', 1, 'P2')
+        practice = report('practice', 1, 'P2')
         report('casual', 2, None)
         internal('/internal/game_finish', dict(user_id=uid, won=True, rounds_won=2))
         check(scope['load_data'](uid)['experience'] == previous['xp'], 'Untrusted XP')
-        report('casual', 3, 'P2')
+        game = report('casual', 3, 'P2')
         balance = verify_profile(previous['xp']+125, previous['crowns']+2)
+        shown = result(game)
+        check(shown and shown['account'] == str(uid) and shown['report'] == game and
+              shown['result']['score'] == [2,1] and shown['progress']['crown_pieces'] ==
+              {'from': previous['crowns'], 'to': previous['crowns']+2}, 'Missing W4.7.2 receipt')
+        check(not result(practice) and not result('../'+game) and shown == result(game), 'Wrong game')
+        print('W4.7.2 isolated Casual receipt OK', flush=True)
         check(balance == verify_profile(previous['xp']+125, previous['crowns']+2), 'Duplicate rewards')
         check(balance == scope['load_data'](uid)['currencies'], 'Stale wallet')
         check(scope['load_data'](uid)['experience'] == previous['xp'] + 125, 'Wrong seat or repeated XP')

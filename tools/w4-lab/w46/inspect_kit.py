@@ -36,3 +36,8 @@ if (sha256(dll.read_bytes()).hexdigest() != expected or
         'w471.plan' not in Path(bridge.__file__).read_text(encoding='utf8')):
     raise ValueError('Missing W4.7.1 menu or progression data')
 print('W4.7.1 packaged menu and reward definitions OK')
+if (not callable(w471_view.Results.read) or
+        'w472.result' not in Path(bridge.__file__).read_text(encoding='utf8') or
+        'Results(config,' not in Path(linked.__file__).read_text(encoding='utf8')):
+    raise ValueError('Missing W4.7.2 receipt adapter')
+print('W4.7.2 results adapter OK')

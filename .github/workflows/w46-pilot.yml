@@ -1,4 +1,4 @@
-name: W4.7.1 progression on Windows and macOS
+name: W4.7.1 + W4.7.2 progression and match results on Windows and macOS
 on:
   push:
     branches: [exp/w46-keg-recovery, dev/w471-progress]
@@ -62,7 +62,7 @@ jobs:
           assert hashlib.sha256(raw).hexdigest()==entry['sha256']
           pathlib.Path(entry['file']).write_bytes(raw)
           subprocess.run([sys.executable,'-m','pip','install','--no-index','--no-deps',entry['file']],check=True)
-      - name: Check W4.7.1 calendar, experience and preview
+      - name: Check W4.7 calendar, experience, preview and results
         run: python -X utf8 -B tools/w4-lab/w46/progress/test_view.py
       - name: Reject untrusted announcements and test pinned failover
         run: python -X utf8 -B tools/w4-lab/w46/test_home.py candidate
