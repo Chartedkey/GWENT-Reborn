@@ -49,14 +49,18 @@ def stage(root, adapter, server, *, integration=False):
              '.GetProperty("ok").GetBoolean();\n        var devices=new DeviceLink', 1)])
     lan = adapter / "lan-core"
     linked = lan / "linked.py"
-    timeout = (("tls.settimeout(4)", "tls.settimeout(30)", 1)
-               if "def _verified(" in linked.read_text(encoding="utf-8")
-               else ("timeout=4)", "timeout=30 if op == 'profile' else 4)", 1))
-    rewrite(linked, root / "linked.py", [
-        ("2_000_000 if op == 'profile'", "24_000_000 if op == 'profile'", 1),
-        timeout,
-        ("json.dumps(dict(body, player=config['player']))",
-         "json.dumps(dict(body, player=config['player']), separators=(',', ':'))", 1)])
+    if "24_000_000 if op == 'profile'" in linked.read_text(encoding="utf-8"):
+        # Check the shipped adapter verbatim, not a larger test-only limit.
+        shutil.copyfile(linked, root / "linked.py")
+    else:
+        timeout = (("tls.settimeout(4)", "tls.settimeout(30)", 1)
+                   if "def _verified(" in linked.read_text(encoding="utf-8")
+                   else ("timeout=4)", "timeout=30 if op == 'profile' else 4)", 1))
+        rewrite(linked, root / "linked.py", [
+            ("2_000_000 if op == 'profile'", "24_000_000 if op == 'profile'", 1),
+            timeout,
+            ("json.dumps(dict(body, player=config['player']))",
+             "json.dumps(dict(body, player=config['player']), separators=(',', ':'))", 1)])
     sys.path[:0] = [str(root), str(lan)]
     subprocess.run(["dotnet", "build", str(proof / "Test.csproj"), "-c", "Release",
                     "-o", str(root / "out"), "--disable-build-servers", "-p:NuGetAudit=false"],

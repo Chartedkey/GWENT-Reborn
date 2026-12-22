@@ -14,7 +14,7 @@ def install(platform, root, change):
             body['op'] != 'w4.4' or body['profile'] != config['w4'] or
             body['account'] != config['player'] or type(body['args']) is not dict or
             body['action'] not in ('bind', 'sync', 'pending', 'buy', 'open', 'choose',
-                                   'mill', 'mill_spares', 'craft', 'upgrade') or
+                                   'mill', 'mill_selected', 'mill_spares', 'craft', 'upgrade') or
             (body['action'] == 'bind' and set(body['args']) != {'nickname'})):
         return 403, {}
     try:
@@ -37,7 +37,7 @@ class Link:'''),
                     # Run on this HTTP thread, never the presence event loop.
                     if (self.client_address[0] != "127.0.0.1" or "Transfer-Encoding" in self.headers
                             or len(self.headers.get_all("Content-Length", [])) != 1
-                            or not 0 < size <= 2_000_000):
+                            or not 0 < size <= 24_000_000):
                         raise ValueError()
                     self.connection.settimeout(30)
                     code, response = bridge.w4(json.loads(self.rfile.read(size)))
@@ -50,7 +50,7 @@ class Link:'''),
 
         def reply(self, code, payload):
             try:
-                output = json.dumps(payload, ensure_ascii=False).encode()''')])
+                output = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode()''')])
     if platform != 'windows':
         return
     change(root / 'windows/Core/OfflineRuntime.cs', [

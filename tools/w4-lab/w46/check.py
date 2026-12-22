@@ -124,6 +124,11 @@ def exercise(home, config, uid, previous, lan):
         send('/login', dict(id=uid, username=previous['name']))
         send('/users/43/cards', status=409)
         check(send(account + '/decks')['total_count'] == 1, 'Starter deck')
+        starter = send(account + '/decks')['items'][0]
+        created = send(account + '/decks', dict(starter, name='W48', is_current=True))
+        check(created['id'] != starter['id'] and created['is_current'], 'New selection')
+        send(account + '/factions/favourite', dict(faction=starter['faction']))
+        check(scope['load_data'](uid)['favourite_faction'] == starter['faction'], 'Favourite')
         send(account + '/transactions', dict(total_price=0, products=[dict(product_id=1)]), 409)
         send(account + '/accomplishments', dict(type='match'))
         before = send(account + '/cards')['total_count']
@@ -134,6 +139,9 @@ def exercise(home, config, uid, previous, lan):
     scope = boot()
     with serve(scope['GwentHandler']) as send, serve(scope['InternalHandler']) as internal:
         send('/login', dict(id=uid, username=previous['name']))
+        check(internal('/internal/user_battle_deck/' + str(uid))['Name'] == 'W48',
+              'Active battle deck not restored')
+        print('W4.8 DeviceLink deck creation, selection, restart and favourite OK', flush=True)
         def kegs():
             return [x for x in send(account + '/items')['items'] if x['item_definition']['id'] == 1]
         item, = [x for x in kegs() if x['state'] == 'Opened']

@@ -1,10 +1,9 @@
-name: W4.7.3 daily quests and optional XP bar on Windows and macOS
+name: W4.8 profile and collection on Windows and macOS
 on:
   push:
-    branches: [exp/w46-keg-recovery, dev/w471-progress, dev/w473-dailies]
+    branches: [dev/w48-collection]
     paths:
-      - 'tools/w4-lab/w46/**'
-      - 'tools/w4-lab/offline.py'
+      - 'tools/w4-lab/**'
       - '.github/workflows/w46-pilot.yml'
 permissions:
   contents: read
@@ -88,8 +87,18 @@ jobs:
               for name in ("db.py","server.py","arena.py"):
                   member, = [m for m in archive.namelist() if m.endswith("server/deploy/"+name)]
                   pathlib.Path("schema",name).write_bytes(archive.read(member))
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: paired-server
+          ref: da90542cfa85443bb1e69ec8c082886320aefdac
+          sparse-checkout: tools
+      - name: Exercise collection through staged launcher and 0.2.14 worker
+        run: python -I -X utf8 -B tools/w4-lab/checks/collection48.py candidate paired-server schema
       - name: Verify multi-profile sync through DeviceLink
         run: python -X utf8 -B tools/w4-lab/w46/check.py candidate schema/server.py
+      - name: Profile transfer with deployed limits to 100000 cards
+        run: python -X utf8 -B tools/w4-lab/capacity_link.py candidate/tools
       - name: Build and verify Windows portable client
         if: runner.os == 'Windows'
         run: ./tools/w4-lab/w46/windows.ps1

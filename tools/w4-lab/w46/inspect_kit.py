@@ -43,3 +43,11 @@ if (not callable(w471_view.Results.read) or
         'Results(config,' not in Path(linked.__file__).read_text(encoding='utf8')):
     raise ValueError('Missing W4.7.2 receipt adapter')
 print('W4.7.2 results adapter OK')
+
+import profile_contract
+import delivery
+if not (profile_contract.MAX_SIZE == 20_000_000 and callable(delivery.manage)
+        and "24_000_000" in Path(linked.__file__).read_text()
+        and callable(w46_runtime.Pilot.change_deck)):
+    raise ValueError("Missing W4.8 profile integration")
+print("Packaged W4.8 collection and profile limits OK")

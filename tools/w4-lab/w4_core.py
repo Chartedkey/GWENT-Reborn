@@ -17,7 +17,7 @@ from store import connection
 
 # Fixed test clock on both platforms. Never take the reset or zone from a report.
 ZONE = timezone(timedelta(hours=3))
-ACTIONS = frozenset(('open', 'choose', 'buy', 'mill', 'mill_spares', 'craft', 'upgrade'))
+ACTIONS = frozenset(('open', 'choose', 'buy', 'mill', 'mill_selected', 'mill_spares', 'craft', 'upgrade'))
 
 
 class Worker(core.Core):

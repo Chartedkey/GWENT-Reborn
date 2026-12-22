@@ -85,6 +85,7 @@ class Device:
             for cmd, reply in zip(events, responses, strict=True):
                 if reply["status"] == "conflict":
                     conflicts.append(dict(command=cmd, response=reply))
+            state.pop("collection48", None)
             state.update(result, owner=owner, at=quests.stamp(at), zone=key, reset=reset.isoformat(),
                          queue=[], conflicts=conflicts, xp=result["data"]["experience"])
             return responses
@@ -97,7 +98,7 @@ class Device:
                         can_replace=bool(packet and not packet["replaced"] and
                                          any(q["progress"] < q["target"] for q in packet["active"])),
                         preview_xp=state["xp"], preview_crowns=state["crowns"].get(day, 0),
-                        data=state["data"])
+                        data=state["data"], collection48=state.get("collection48"))
 
     def play(self, game, *, finished, score, winner, reason="completed"):
         """Only local Casual. Save one final report and a non-spendable preview."""
@@ -130,6 +131,16 @@ class Device:
                 raise Conflict("Replacement unavailable")
             state["queue"].append(dict(id=str(uuid4()), action="replace", at=instant,
                                        day=day, quest=quest))
+
+    def manage(self, update, *, at):
+        with self._transaction() as (_, state):
+            instant, day, _ = current(state, at)
+            if "collection48" not in state:
+                raise Conflict("Update Reborn Server first")
+            delivery.manage(state["data"], state["collection48"], state["owner"][1], update)
+            encode(state["data"], state["owner"][1])
+            state["queue"].append(dict(id=str(uuid4()), action="manage", at=instant,
+                                       day=day, update=update))
 
     def edit(self, key, name, instances, *, at):
         with self._transaction() as (_, state):

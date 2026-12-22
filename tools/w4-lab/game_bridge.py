@@ -100,7 +100,8 @@ class Bridge:
             try:
                 require(handler.client_address[0] == '127.0.0.1')
                 size = int(handler.headers.get('Content-Length', 0))
-                require(0 <= size <= 16384 and 'Transfer-Encoding' not in handler.headers)
+                bulk = re.fullmatch(r'/users/[0-9]+/cards(?:/mill)?', handler.path.split('?', 1)[0])
+                require(0 <= size <= (24_000_000 if bulk else 16384) and 'Transfer-Encoding' not in handler.headers)
                 body = json.loads(handler.rfile.read(size)) if size else {}
                 require(type(body) is dict)
                 path = handler.path.split('?', 1)[0]

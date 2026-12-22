@@ -15,6 +15,7 @@ from profile_contract import require, parse, number
 from storage_maintenance import path_at
 from reports import collect
 import offline
+import delivery
 import w471_view
 import w473_daily
 
@@ -40,8 +41,8 @@ def loopback():
                     raise ValueError('Invalid W4 request')
                 if result.status != 200:
                     raise OSError('Launcher bridge unavailable')
-                raw = result.read(2_000_001)
-                require(len(raw) <= 2_000_000)
+                raw = result.read(24_000_001)
+                require(len(raw) <= 24_000_000)
                 reply = json.loads(raw)
                 require(type(reply) is dict)
                 return reply
@@ -82,18 +83,82 @@ class Pilot(Bridge):
             except (OSError, HTTPException):
                 pass  # The journal is durable. A later sync will confirm these matches.
 
+    def update_collection(self, update):
+        self.client.device.manage(update, at=now())
+        if not isinstance(self.client, Cached):
+            require(not self.client.sync()['conflicts'])
+
+    def change_deck(self, method, rest, body):
+        view = self.client.device.view(now())
+        data = view['data']
+        before = delivery.roster_stamp(data)
+        if method == 'POST':
+            require(rest == 'decks' and view['collection48'] is not None)
+            key = delivery.next_deck(data, view['collection48'])
+            current = {}
+        else:
+            require(method in ('PUT', 'DELETE') and rest.startswith('decks/'))
+            key = int(rest.split('/')[1])
+            current = delivery.deck(data, key)
+            require(current)
+            if method == 'DELETE':
+                self.update_collection(dict(kind='delete', key=key, before=before))
+                return {}
+        # The game's selection-only PUT omits user_cards, name and faction.
+        cards = body.get('user_cards', current.get('user_cards', []))
+        if cards is None and method == 'POST':
+            cards = []
+        require(type(cards) is list)
+        ids = [number(ref['id'], 1) for ref in cards]
+        faction = body.get('faction', current.get('faction'))
+        if not faction and not ids:
+            faction = 'Neutral'
+        name = body.get('name', current.get('name'))
+        active = body.get('is_current', False)
+        if view['collection48'] is None:
+            # Previously paired devices can still edit an existing deck before
+            # their first contact with a W4.8 server. Never journal unknown events.
+            require(current and current['faction'] == faction and
+                    (not active or current['is_current']))
+            self.client.device.edit(key, name, ids, at=now())
+            if not isinstance(self.client, Cached):
+                require(not self.client.sync()['conflicts'])
+        else:
+            self.update_collection(dict(kind='create' if method == 'POST' else 'edit',
+                                        before=before, key=key, name=name, faction=faction,
+                                        instances=ids, active=active))
+        target = delivery.deck(self.data(), key)
+        require(target)
+        return target
+
     def route(self, handler, method, path, body):
         prefix = f'/users/{self.client.player}/'
         if path.startswith(prefix):
             rest = path[len(prefix):]
-            if method == 'PUT' and re.fullmatch(r'decks/[0-9]+', rest):
-                key = int(rest.split('/')[1])
-                current = next(d for d in self.data()['decks'] if d['id'] == key)
-                require(body.get('faction') == current['faction'])
-                self.client.device.edit(key, body['name'], [c['id'] for c in body['user_cards']], at=now())
-                if not isinstance(self.client, Cached):
-                    require(not self.client.sync()['conflicts'])
-                return next(d for d in self.data()['decks'] if d['id'] == key)
+            if method != 'GET' and re.fullmatch(r'decks(?:/[0-9]+)?', rest):
+                return self.change_deck(method, rest, body)
+            if method == 'PUT' and rest == 'cards':
+                entries = body['items']
+                require(type(entries) is list and all(x['state'] == 'Seen' for x in entries))
+                ids = {number(x['user_card_id'], 1) for x in entries}
+                data = self.data()
+                changed = [c['id'] for c in data['cards'] if c['id'] in ids and c['state'] != 'Seen']
+                if changed:
+                    self.update_collection(dict(kind='seen', ids=changed))
+                return {}
+            if method == 'POST' and rest in ('cards/favourite', 'factions/favourite'):
+                if rest == 'cards/favourite':
+                    self.update_collection(dict(kind='favourite_card_id', value=body['card_definition_id']))
+                else:
+                    self.update_collection(dict(kind='favourite_faction', value=body['faction']))
+                return {}
+            if method == 'POST' and rest == 'cards/mill':
+                require(self.client.device.view(now())['collection48'] is not None)
+                entries = body['items']
+                require(type(entries) is list and 0 < len(entries) <= 100000)
+                ids = sorted(number(row['id'], 1) for row in entries)
+                self.client.execute('mill_selected', ids=ids)
+                return dict(user_currency=self.data()['currencies'][1])
             if method == 'POST' and rest == 'transactions':
                 # One ordinary keg, no client-defined price or arbitrary products.
                 product, = body['products']
@@ -149,6 +214,10 @@ class Pilot(Bridge):
             if str(player) == uid:
                 view = self.client.device.view(now())
                 data.update(view['data'])
+                prefs = view.get('collection48') or {}
+                for key in ('favourite_card_id', 'favourite_faction'):
+                    if key in prefs:
+                        data[key] = prefs[key]
                 data['crown_pieces_today'] = view['preview_crowns']
                 data['inventory'].pop('900001', None)
             return data
@@ -167,6 +236,10 @@ class Pilot(Bridge):
                             return
                         if path.startswith('/internal/user_battle_deck/'):
                             require(path.split('/')[-1] == uid)
+                            data = self.data()
+                            active_deck = next((d for d in data['decks'] if d['is_current']), None)
+                            if not delivery.playable(data, active_deck):
+                                return handler._send_json(409, {'error': 'Select a complete deck before playing'})
                         require(not path.startswith('/internal/arena/'))
                         return getattr(internal, 'do_' + method)(handler)
                     if method == 'GET' and path == '/rewards':
@@ -216,9 +289,7 @@ class Pilot(Bridge):
                                                   rest.startswith('card_packs/')) or
                             method != 'GET' and re.fullmatch(
                                 r'cards(?:/.*)?|items/\d+/consumption|card_packs/.*|accomplishments|'
-                                r'transactions|decks(?:/.*)?', rest)):
-                            if method == 'PUT' and rest == 'cards':
-                                return handler.send_json({})
+                                r'factions/favourite|transactions|decks(?:/.*)?', rest)):
                             return getattr(routes, 'do_' + method)(handler)
                     return getattr(native, 'do_' + method)(handler)
             except (OSError, HTTPException, Rejected):

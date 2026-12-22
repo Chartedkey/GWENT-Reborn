@@ -91,7 +91,7 @@ class Client:
 
     def execute(self, action, **args):
         """One durable in-flight request. Lost network replies never produce a fresh UUID."""
-        require(action in ('open', 'choose', 'buy', 'mill', 'mill_spares', 'craft', 'upgrade'))
+        require(action in ('open', 'choose', 'buy', 'mill', 'mill_selected', 'mill_spares', 'craft', 'upgrade'))
         with closing(sqlite3.connect(ordinary(self.root / 'operations.sqlite3'))) as db:
             with db:
                 db.execute('BEGIN IMMEDIATE')

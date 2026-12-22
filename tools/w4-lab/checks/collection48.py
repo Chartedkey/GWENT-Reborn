@@ -1,4 +1,4 @@
-"""Reproduce the W4.7.3 collection audit against a disposable 0.2.13 Core.
+"""Check W4.8 against a disposable 0.2.14 Core, including old profile routes.
 
 Usage: python -I -B collection48.py <staged launcher> <server checkout> <pinned deploy>
 Runs the profile worker separately so it cannot import the client profile limits.
@@ -177,26 +177,40 @@ def run(root, launcher, deploy, server):
 
         for path in ("cards", "currencies", "decks"):
             assert get(path) == original[path]
-        req("POST", account+"decks", deck, 409)
-        req("DELETE", account+"decks/2", expected=409)
-        req("POST", account+"cards/mill", batch, 409)
+        # Both a complete clone and the empty DTO used by the game.
+        assert req("POST", account+"decks", deck)["id"] == 3
+        blank = req("POST", account+"decks", dict(name="Черновик", user_cards=None))
+        assert not blank["is_current"] and blank["id"] == 4
+        req("PUT", account+"decks/4", dict(is_current=True), 409)
+        req("DELETE", account+"decks/3")
+        req("PUT", account+"decks/4", dict(deck, is_current=True))
+        assert internal("GET", battle)["Name"] == "Clone"
+        req("DELETE", account+"decks/4")
+        assert req("POST", account+"decks", deck)["id"] == 5
+        req("DELETE", account+"decks/5")
+        req("DELETE", account+"decks/5", expected=409)
+        req("POST", account+"cards/mill", dict(items=[dict(id=100001)]), 409)
+        req("POST", account+"cards/mill", dict(items=batch["items"]*2), 409)
         assert get("decks") == original["decks"] and get("cards") == original["cards"]
         assert balances() == [2000]*3
-        print("GAP create, delete, batch mill rejected without mutation")
-        req("POST", account+"cards/favourite", dict(card_definition_id=original["cards"][1]["card_definition"]["id"]), 409)
+        print("PASS create, draft, delete, fallback and stale spare preview")
+        card = original["cards"][1]["card_definition"]["id"]
+        req("POST", account+"cards/favourite", dict(card_definition_id=card))
         req("POST", account+"factions/favourite", dict(faction="Monster"))
-        assert scope["load_data"]("11").get("favourite_faction") != "Monster"
-        print("GAP favorite card rejected and favorite faction not persisted")
         first, second = get("decks")
-        second.update(name="Выбрана", is_current=True)
+        second.update(name="Выбрана")
         req("PUT", account+"decks/2", second)
+        req("PUT", account+"decks/2", dict(id=2,is_current=True))
         req("PUT", account+"cards", {"items":[dict(user_card_id=spare, state="Seen")]})
-        client.refresh()
+        pilot.client = client = start()
+        view = scope["load_data"]("11")
+        assert view["favourite_faction"] == "Monster" and view["favourite_card_id"] == card
         assert get("decks")[1]["name"] == second["name"]
-        assert get("decks")[1]["is_current"] is False
-        assert internal("GET", battle)["Name"] == first["name"]
-        assert next(x for x in get("cards") if x["id"] == spare)["state"] == "New"
-        print("GAP rename saved, selection ignored by battle reader, card remains New")
+        assert [d["is_current"] for d in get("decks")] == [False, True]
+        assert internal("GET", battle)["Name"] == second["name"]
+        assert next(x for x in get("cards") if x["id"] == spare)["state"] == "Seen"
+        print("PASS selection, rename, seen and favorites after restart")
+        second["is_current"] = True
         refs = second["user_cards"]
         for invalid in [refs[:-1], refs[:-1]+refs[-2:-1], refs[:-1]+[dict(id=999999)],
                         refs[1:]+refs[:1]]:
@@ -222,8 +236,12 @@ def run(root, launcher, deploy, server):
         req("POST", account+f"cards/{cid}/mill", {})
         req("POST", account+f"cards/{cid}/mill", {}, 409)
         assert balances() == [2000,1980,1920]
-        assert client.execute("mill_spares")["removed"] == [spare]
-        print("PASS craft, upgrade, mill, repeated request and direct server mill_spares")
+        req("POST", account+"cards/mill", batch)
+        after = balances()
+        assert after[1] == 1980 + economy.PRICES[original["cards"][1]["card_definition"]["rarity"]].mill
+        req("POST", account+"cards/mill", batch, 409)
+        assert balances() == after and spare not in {r["id"] for r in get("cards")}
+        print("PASS craft, upgrade, single and batch mill, repeated request")
         product = dict(products=[dict(product_id=runtime.KEG, count=1)], total_price=100)
         req("POST", account+"transactions", dict(product, total_price=0), 409)
         req("POST", account+"transactions", product)
@@ -247,18 +265,23 @@ def run(root, launcher, deploy, server):
             assert d["user_cards"][1]["id"] == 100002
         req("POST", account+"cards/100002/mill", {})
         assert all(len(d["user_cards"]) == len(first["user_cards"])-1 for d in get("decks"))
-        assert len(internal("GET", battle)["Cards"]) == len(first["user_cards"])-2
-        print("RISK manual mill left battle reader with", len(first["user_cards"])-2, "non-leaders")
+        internal("GET", battle, expected=409)
+        print("PASS incomplete deck blocked before match")
     large = deepcopy(original)
     while len(large["cards"]) < 10000:
         economy._add(large, original["cards"][1]["card_definition"]["id"])
     encode(large, 11)
     economy._add(large, original["cards"][1]["card_definition"]["id"])
     print("PASS server encoded 100000 cards,", full_size, "bytes, rejected 100001")
+    assert len(encode(large, 11)[0]) == size
+    while len(large["cards"]) < 100000:
+        economy._add(large, original["cards"][1]["card_definition"]["id"])
+    assert len(encode(large, 11)[0]) == full_size
+    economy._add(large, original["cards"][1]["card_definition"]["id"])
     try:
         encode(large, 11)
     except ValueError:
-        print("GAP server encoded 10001 cards,", size, "bytes, client rejected")
+        print("PASS client encoded 10001 and 100000, rejected 100001")
     else:
         raise AssertionError("Recheck client limit")
 

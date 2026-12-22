@@ -14,6 +14,9 @@ def prepare(platform, root):
     tools = root / 'tools'
     previous[platform](root)
     previous['shared'](tools)
+    change(tools / 'profile_contract.py', [
+        ('MAX_SIZE = 1_500_000', 'MAX_SIZE = 20_000_000'),
+        ('items(data["cards"], 10000)', 'items(data["cards"], 100000)')])
     # Inline the shared connection helper into the pinned adapter used by both packages.
     adapter = tools / 'lan-core/linked.py'
     source = adapter.read_text(encoding='utf8')
@@ -23,6 +26,10 @@ def prepare(platform, root):
                        source[end:], encoding="utf8")
     helpers = (HERE / 'home.py').read_text(encoding='utf8')
     change(adapter, [
+        ("2_000_000 if op == 'profile'", "24_000_000 if op == 'profile'"),
+        ("json.dumps(dict(body, player=config['player']))",
+         "json.dumps(dict(body, player=config['player']), separators=(',', ':'))"),
+        ("    with tls:", "    if op == 'profile':\n        tls.settimeout(30)\n    with tls:"),
         ('from contextlib import AsyncExitStack, suppress', 'from contextlib import AsyncExitStack, suppress, closing'),
         ('def vault(path, data=None):', helpers + '\n\ndef vault(path, data=None):'),
         ('            return value\n    elif sys.platform', '            return _remember_store(path, value)\n    elif sys.platform'),
@@ -100,7 +107,7 @@ def install(scope):
         ('"install_backend_routes": install_backend_routes', '"install": install')])
     if platform == 'windows':
         change(root / 'windows/Tests/Program.cs', [
-            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.40", "0.3.3-test.41"')])
+            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.41", "0.3.3-test.42"')])
         change(root / 'windows/Core/OfflineRuntime.cs', [
             ('        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");', '''        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");
         if (profileModule is not null && createProfile is null && storage is not null &&
@@ -112,7 +119,7 @@ def install(scope):
 local = (tools / "local_profiles.py").read_text(encoding="utf8")
 local = local.replace('runtime / "server-data"', 'runtime / "ServerData"').replace(' / "profiles" / str(uid)', ' / "ByProfile" / str(uid)')
 changes["tools/local_profiles.py"] = local.encode("utf8")"""),
-            ('0.3.3-test.36', '0.3.3-test.41'),
+            ('0.3.3-test.36', '0.3.3-test.42'),
             ('("linked.py", "launcher_service.py",', '("backend.py", "bridge.py", "linked.py", "launcher_service.py",')])
     else:
         change(root / 'mac/prototype.py', [
