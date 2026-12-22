@@ -1,8 +1,9 @@
-name: W4.8.2 Purchased kegs on Windows and macOS
+name: Voice C.2 Foltest on Windows and macOS
 on:
   push:
-    branches: [dev/w482-keg-purchase]
+    branches: [dev/voice-c2-foltest]
     paths:
+      - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
       - '.github/workflows/w46-pilot.yml'
 permissions:
@@ -51,6 +52,8 @@ jobs:
           cp adapter/tools/{profile_sync,profile_contract}.py candidate/tools/
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
+      - name: Check optional Foltest import and session recovery
+        run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_session.py candidate/tools
       - name: Pinned client dependency
         shell: python
         run: |

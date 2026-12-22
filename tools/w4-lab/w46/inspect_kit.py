@@ -61,3 +61,11 @@ source = Path(__file__).parent.parent / 'game_bridge.py'
 if Path(game_bridge.__file__).read_text(encoding='utf8') != source.read_text(encoding='utf8'):
     raise ValueError('Packaged W4 item handler differs from the tested module')
 print('W4.8.2 shop and deck adapters verified')
+
+import voice_pilot
+voice_base = base / 'session-assets' if base.name == 'mac' else base
+if (voice_pilot.FOLTEST not in voice_pilot.MODES or
+        sha256((voice_base / voice_pilot.C2_DLL).read_bytes()).hexdigest() != voice_pilot.C2_SHA or
+        any((voice_base / name).exists() for name in voice_pilot.C2_AUDIO)):
+    raise ValueError('Missing or invalid Foltest module or unexpected private content')
+print('Voice C.2 module verified')
