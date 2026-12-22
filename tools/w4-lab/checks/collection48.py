@@ -16,6 +16,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from threading import Thread
 from unittest.mock import patch
 
@@ -278,21 +279,66 @@ def run(root, launcher, deploy, server):
         assert balances() == after and spare not in {r["id"] for r in get("cards")}
         print("PASS craft, upgrade, single and batch mill, repeated request")
         product = dict(products=[dict(product_id=runtime.KEG, count=1)], total_price=100)
+        def consume(item):
+            return account+f"items/{item}/consumption?_version=14&_data_version=431"
+
+        def ticks():
+            # The in-game shop constructs a UserItem using DateTime.UtcNow.Ticks.
+            return 621355968000000000 + time.time_ns() // 100
+
+        def finish(item):
+            pack = req("POST", consume(item), {})["user_card_pack_id"]
+            req("POST", account+f"card_packs/{pack}/choice", dict(chosen_card_index=1))
+
+        slots = [x["id"] for x in get("items") if x["item_definition"]["id"] == 1]
+        assert slots == [1001, 1002, 1003], slots
         req("POST", account+"transactions", dict(product, total_price=0), 409)
-        req("POST", account+"transactions", product)
+        req("POST", consume(ticks()), {}, 409)
+        txn = req("POST", account+"transactions", product)["transaction"]["id"]
+        for _ in range(2):
+            req("POST", account+f"transactions/{txn}/delivery", {})
+        item = ticks()
         assert balances()[0] == 1900
         n = len(get("cards"))
-        opening = req("POST", account+"items/1001/consumption", {})
+        for bad in (0, 1005, item - 6000000000, item + 6000000000):
+            req("POST", consume(bad), {}, 409)
+        opening = req("POST", consume(item), {})
         url = account+"card_packs/"+str(opening["user_card_pack_id"])
         initial = req("GET", url)
         pilot.client = start()
-        assert req("POST", account+"items/1001/consumption", {}) == opening
+        assert req("POST", consume(item), {}) == opening
         assert req("GET", url)["choosable_card_definitions"] == initial["choosable_card_definitions"]
         req("POST", url+"/choice", dict(chosen_card_index=3), 409)
         req("POST", url+"/choice", dict(chosen_card_index=0))
         req("POST", url+"/choice", dict(chosen_card_index=0), 409)
+        req("POST", consume(item), {}, 409)
+        req("POST", consume(ticks()), {}, 409)
         assert len(get("cards")) == n+5 and pilot.data()["inventory"]["1"] == 3
-        print("PASS buy, reopen, choose once and add exactly five")
+        assert balances()[0] == 1900
+        print("PASS shop ticks, duplicate delivery, retry, choose once and add exactly five")
+        finish(slots[0])
+        req("POST", consume(slots[0]), {}, 409)
+        finish(slots[1])
+        assert [x["id"] for x in get("items") if x["item_definition"]["id"] == 1] == slots[2:]
+        req("POST", account+"transactions", product)
+        other = ticks()
+        req("POST", consume(item), {}, 409)
+        finish(other)
+        finish(slots[2])
+        assert pilot.data()["inventory"]["1"] == 0 and len(get("cards")) == n+25 and balances()[0] == 1800
+        print("PASS consecutive starter and shop kegs in one session")
+        # A fresh inventory fetch after buying replaces temporary shop items.
+        for _ in range(2):
+            req("POST", account+"transactions", product)
+        stale = ticks()
+        restored = [x["id"] for x in get("items") if x["item_definition"]["id"] == 1]
+        assert len(restored) == 2 and not set(restored).intersection(slots)
+        req("POST", consume(stale), {}, 409)
+        finish(restored[1])
+        finish(restored[0])
+        assert pilot.data()["inventory"]["1"] == 0 and len(get("cards")) == n+35
+        assert balances()[0] == 1600
+        print("PASS inventory refresh after two purchases and opening in reverse order")
         # Test in-use cards before altering the deck. A premium upgrade must preserve its ID.
         req("POST", account+"cards/100002/upgrade", {})
         assert internal("GET", battle)["Cards"][0]["Premium"]

@@ -1,5 +1,6 @@
 """Install W4 routes into the selected local backend before it starts listening."""
 import re
+import time
 import os
 import json
 from contextlib import closing
@@ -20,6 +21,7 @@ import w471_view
 import w473_daily
 
 KEG = '49085943257433578'
+TICKS_PER_SECOND = 10_000_000
 
 
 def loopback():
@@ -72,7 +74,50 @@ class Cached:
     call = execute = sync = unavailable
 
 
+def utc_ticks():
+    # .NET DateTime.UtcNow.Ticks used by the shop's OnDeliverySuccess callback.
+    return 621355968000000000 + time.time_ns() // 100
+
+
 class Pilot(Bridge):
+    def __init__(self, client):
+        super().__init__(client)
+        # One local game session, protected by the same lock as the W4 routes.
+        self.keg_slots = []
+        self.next_slot = 1001
+        self.purchases = []
+        self.used_ticks = set()
+
+    def slots(self, count):
+        # The native handler numbers items from 1001 on each GET. Keep the
+        # remaining IDs stable when another keg is removed from the same list.
+        require(count >= 0)
+        del self.keg_slots[count:]
+        while len(self.keg_slots) < count:
+            self.keg_slots.append(self.next_slot)
+            self.next_slot += 1
+        return self.keg_slots
+
+    def open_keg(self, item):
+        count = self.data()['inventory'].get('1', 0)
+        require(count > 0)
+        if item in self.slots(count - len(self.purchases)):
+            pack = self.client.execute('open')
+            self.keg_slots.remove(item)
+            return pack
+
+        # One temporary item per confirmed purchase, never per /delivery.
+        # Check creation time against purchase time, not how long the player
+        # waited to open it. W4 still checks ownership, stock and revision.
+        require(item not in self.used_ticks and item <= utc_ticks() + 2 * TICKS_PER_SECOND)
+        eligible = (t for t in self.purchases
+                    if -2 * TICKS_PER_SECOND <= item - t <= 120 * TICKS_PER_SECOND)
+        bought = min(eligible, key=lambda t: abs(item - t))
+        pack = self.client.execute('open')
+        self.purchases.remove(bought)
+        self.used_ticks.add(item)
+        return pack
+
     def poll(self):
         c = self.client
         require(active(c.game) == c.player)
@@ -171,6 +216,7 @@ class Pilot(Bridge):
                 require(str(product['product_id']) == KEG and number(product.get('count', 1)) == 1
                         and number(body['total_price']) == 100 and body.get('currency', 'VIRTUAL') == 'VIRTUAL')
                 receipt = self.client.execute('buy')
+                self.purchases.append(utc_ticks())
                 txn = receipt['revision']
                 when = now().isoformat()
                 return dict(transaction=dict(id=txn, user_id=str(self.client.player),
@@ -322,6 +368,12 @@ class Pilot(Bridge):
 
             def collection_response(handler, items):
                 pack = getattr(handler, 'opening', None)
+                if handler.path.partition('?')[0] == f'/users/{uid}/items':
+                    # A full inventory fetch replaces the shop's temporary IDs.
+                    kegs = [x for x in items if x['item_definition']['id'] == 1]
+                    self.purchases.clear()
+                    for row, slot in zip(kegs, self.slots(len(kegs))):
+                        row['id'] = slot
                 if pack and handler.path.partition('?')[0] == f'/users/{uid}/items':
                     # The last keg can be in progress even when no new kegs remain.
                     definition = w471_view.keg()

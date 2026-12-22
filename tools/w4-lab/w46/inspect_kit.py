@@ -56,4 +56,8 @@ print("Packaged W4.8 collection and profile limits OK")
 expected = Path(__file__).with_name('runtime.py').read_text(encoding='utf8')
 if Path(w46_runtime.__file__).read_text(encoding='utf8') != expected:
     raise ValueError('Packaged W4 deck adapter differs from the tested module')
-print('W4.8.1 Saving Deck adapter verified')
+import game_bridge
+source = Path(__file__).parent.parent / 'game_bridge.py'
+if Path(game_bridge.__file__).read_text(encoding='utf8') != source.read_text(encoding='utf8'):
+    raise ValueError('Packaged W4 item handler differs from the tested module')
+print('W4.8.2 shop and deck adapters verified')

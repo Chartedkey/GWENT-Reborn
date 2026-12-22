@@ -48,6 +48,10 @@ class Bridge:
         require(pack and pack['revision'] == pack_id)
         return pack
 
+    def open_keg(self, item):
+        require(1 <= item - 1000 <= self.data()['inventory'].get('1', 0))
+        return self.client.execute('open')
+
     def route(self, handler, method, path, body):
         account, rest = re.fullmatch(r'/users?/(\d+)/(.+)', path).groups()
         require(account == str(self.client.player))
@@ -68,8 +72,7 @@ class Bridge:
         if consume:
             pack = self.client.call('pending')['opening']
             if not pack:
-                require(1 <= int(consume[1]) - 1000 <= self.data()['inventory'].get('1', 0))
-                pack = self.client.execute('open')
+                pack = self.open_keg(int(consume[1]))
             return dict(user_card_pack_id=pack['revision'])
         choice = re.fullmatch(r'card_packs/(\d+)/choice', rest)
         if choice:
