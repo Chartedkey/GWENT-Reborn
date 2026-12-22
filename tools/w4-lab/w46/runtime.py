@@ -16,6 +16,7 @@ from storage_maintenance import path_at
 from reports import collect
 import offline
 import w471_view
+import w473_daily
 
 KEG = '49085943257433578'
 
@@ -109,7 +110,35 @@ class Pilot(Bridge):
                     platform_payload=dict(order_id=str(txn), checkout_url=None, signed_offers=[]))
         return super().route(handler, method, path, body)
 
+    def daily(self, handler, method, tail, existing=()):
+        # The account and the local origin have already been checked by dispatch.
+        client = self.client
+        at = now()
+        view = client.device.view(at)
+        rows = w473_daily.assignments(client.player, view)
+        if not tail:
+            require(method == 'GET')
+            items = w473_daily.merged(existing, self.last_daily, rows)
+            self.last_daily = rows
+            return handler.send_json(handler.collection_response(items))
+        match = re.fullmatch(r'/([1-9][0-9]{0,15})(/abandonment)?', tail)
+        require(match and int(match[1]) in rows)
+        key = int(match[1])
+        if not match[2]:
+            require(method == 'GET')
+            return handler.send_json(rows[key])
+        require(method == 'POST' and view['can_replace'] and rows[key]['state'] == 'active')
+        goal = view['goals'][list(rows).index(key)]
+        client.device.replace(goal['id'], at=at)
+        if not isinstance(client, Cached):
+            try:
+                client.sync()
+            except (OSError, HTTPException):
+                pass  # The existing journal retains this operation until reconnect.
+        return handler.send_json({})
+
     def install(self, scope):
+        self.last_daily = {}
         native, internal = scope['GwentHandler'], scope['InternalHandler']
         routes, _ = self.handlers(native, internal)
         original = scope['load_data']
@@ -163,6 +192,17 @@ class Pilot(Bridge):
                     if match:
                         require(match[1] == uid)
                         rest = match[2] or ''
+                        if rest == 'quests':
+                            query = parse_qs(handler.path.partition('?')[2], keep_blank_values=True,
+                                             strict_parsing=True, max_num_fields=8)
+                            if 'type' not in query and method == 'GET':
+                                require(query.get('state', ['active']) == ['active'])
+                                handler.include_daily = True
+                            if query.get('type') == [w473_daily.KIND]:
+                                require(query.get('state', ['active']) == ['active'])
+                                return self.daily(handler, method, '')
+                        if re.fullmatch(r'quests/[0-9]{16}(?:/abandonment)?', rest) and int(rest.split('/')[1]) >= 1 << 51:
+                            return self.daily(handler, method, rest[len('quests'):])
                         if method == 'GET' and rest == 'items' and not isinstance(self.client, Cached):
                             handler.opening = self.client.call('pending')['opening']
                         if method == 'GET' and rest == 'card_packs':
@@ -191,6 +231,11 @@ class Pilot(Bridge):
 
             def send_json(handler, obj, status=200):
                 path = handler.path.partition('?')[0]
+                if getattr(handler, 'include_daily', False) and status == 200:
+                    handler.include_daily = False
+                    return self.daily(handler, 'GET', '', obj['items'])
+                if handler.command == 'GET' and status == 200 and path == '/quest_definitions':
+                    obj = handler.collection_response([*obj['items'], *w473_daily.definitions()])
                 if (handler.command == 'GET' and status == 200 and
                         path in (f'/users/{uid}', f'/users/{uid}/public') and
                         isinstance(obj, dict) and 'progress_bar' in obj):

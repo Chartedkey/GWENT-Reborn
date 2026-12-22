@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
+PREVIOUS = '436b5179c9df48f6f98b1960587e180c1928977fed99419c3275e7de92da7680'
 OLD = '850e36b5eeaa05c7604d886fab105cc7d77971ee46f2295251b4d731683232a4'
 
 
@@ -24,7 +25,7 @@ def source(client):
     text = path.read_text(encoding='utf8')
     for old, new in [
         ('public sealed class Client', 'public sealed partial class Client'),
-        ('if (installed) MatchTrace.Install();', 'if (installed) { MatchTrace.Install(); InstallResults(); }'),
+        ('if (installed) MatchTrace.Install();', 'if (installed) { MatchTrace.Install(); InstallResults(); InstallDaily(); }'),
         ('bool menu = AtMenu();', 'UpdateResults();\n            bool menu = AtMenu();\n            ProgressUpdate(menu);'),
         ('var response = Request(new JObject', 'ReadPlan();\n                var response = Request(new JObject'),
         ('string id = matchId;', 'TrackReturn();\n            string id = matchId;')]:
@@ -74,10 +75,10 @@ def install(platform, root, change):
             link.w4 = Results(config, lambda body: w4_request(config, body))''')])
     if platform == 'windows':
         change(root/'windows/Core/LanConnection.cs', [
-            ('actual != test29)', 'actual != test29 && actual != "' + OLD + '")')])
+            ('actual != test29)', 'actual != test29 && actual != "' + OLD + '" && actual != "' + PREVIOUS + '")')])
     else:
         change(root/'mac/launch_options.py', [
-            ('        if allow_previous:', '        if allow_previous:\n            accepted.add("' + OLD + '")')])
+            ('        if allow_previous:', '        if allow_previous:\n            accepted.update(("' + OLD + '", "' + PREVIOUS + '"))')])
 
 
 if __name__ == '__main__':

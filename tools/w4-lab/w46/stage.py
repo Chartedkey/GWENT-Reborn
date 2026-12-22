@@ -42,8 +42,11 @@ def prepare(platform, root):
     w4 = tools / 'w45'
     shutil.copyfile(HERE / 'runtime.py', w4 / 'w46_runtime.py')
     shutil.copyfile(HERE / 'progress/w471_view.py', w4 / 'w471_view.py')
+    shutil.copyfile(HERE / 'progress/w473_daily.py', w4 / 'w473_daily.py')
     shutil.copyfile(HERE / 'reports.py', w4 / 'reports.py')
     change(w4 / 'offline.py', [
+        ('goals=packet["active"] if packet else [],',
+         'goals=packet["active"] if packet else [],\n                        replaced_slot=packet["replaced"]["slot"] if packet and packet["replaced"] else None,'),
         ('def play(self, game, *, finished, score, winner, reason="completed"):',
          'def play(self, game, *, finished, score, winner, reason="completed", recorded_at=None, report_name=None):'),
         ('            instant, day, packet = current(state, finished)', '''            if recorded_at is not None:
@@ -97,7 +100,7 @@ def install(scope):
         ('"install_backend_routes": install_backend_routes', '"install": install')])
     if platform == 'windows':
         change(root / 'windows/Tests/Program.cs', [
-            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.39", "0.3.3-test.40"')])
+            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.40", "0.3.3-test.41"')])
         change(root / 'windows/Core/OfflineRuntime.cs', [
             ('        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");', '''        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");
         if (profileModule is not null && createProfile is null && storage is not null &&
@@ -109,7 +112,7 @@ def install(scope):
 local = (tools / "local_profiles.py").read_text(encoding="utf8")
 local = local.replace('runtime / "server-data"', 'runtime / "ServerData"').replace(' / "profiles" / str(uid)', ' / "ByProfile" / str(uid)')
 changes["tools/local_profiles.py"] = local.encode("utf8")"""),
-            ('0.3.3-test.36', '0.3.3-test.40'),
+            ('0.3.3-test.36', '0.3.3-test.41'),
             ('("linked.py", "launcher_service.py",', '("backend.py", "bridge.py", "linked.py", "launcher_service.py",')])
     else:
         change(root / 'mac/prototype.py', [

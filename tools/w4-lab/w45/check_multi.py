@@ -13,7 +13,7 @@ from capacity_link import listener, TOOLS, check
 from check_integration import reject, lose_reply
 
 
-def trial(root, first, second):
+def trial(root, first, second, *, unplayed=False):
     import progression
     from linked import request
     from profile_contract import parse, project
@@ -153,6 +153,9 @@ def trial(root, first, second):
     b.sync()
     test(backend, b, lambda client: read(home, client.player))
     check(read(home, x) == saved and read(home, old) == data, 'Game handler modified another profile')
+    if unplayed:
+        select(x, 'Первый')
+        return home, first, x, sync(home, first, x)
     return home, first, y, b.sync()
 
 

@@ -1,6 +1,9 @@
 // Read-only W4 menu. All profile and wallet requests use the established game services.
 using System;
 using System.Net;
+using Gwent.Network.Quest;
+using GwentUnity.Social;
+using GwentWebServiceClient.DTO.Quest;
 using GwentVisuals;
 using GwentGameplay;
 using GwentUnity;
@@ -13,7 +16,11 @@ namespace RebornLan
     public sealed partial class Client
     {
         private static volatile JObject schedule;
-        private static bool visible, expanded, awaitingReturn, disabled;
+        private static bool visible, awaitingReturn, disabled;
+        private static readonly ProgressBarState bar = new ProgressBarState();
+        private static QuestController dailyController;
+        private static bool dailyRefresh;
+        private static string goals = "";
         private static int drawnLevel = -1, drawnXp, drawnCrowns;
         private static float fraction;
         private static int refreshes, lastLevel;
@@ -39,8 +46,97 @@ namespace RebornLan
 
         private static void TrackReturn()
         {
+            bar.Hide();
             awaitingReturn = true;
             refreshes = 0;
+        }
+
+        private static void InstallDaily()
+        {
+            // The original local replacement date uses UTC midnight. W4 uses
+            // the linked profile's game day and validates the operation again.
+            try
+            {
+                Patch(new HarmonyLib.Harmony("com.chartedkey.gwent-reborn.daily"),
+                      typeof(QuestController), "CanAbandonQuest", null, "DailyAvailability");
+            }
+            catch (Exception e) { MelonLoader.MelonLogger.Warning("[W4] Daily availability " + e.GetType().Name); }
+        }
+
+        private static bool IsDaily(QuestEntity item)
+        {
+            return item != null && item.QuestType == QuestType.daily_quest &&
+                item.QuestDefinitionId >= 47301 && item.QuestDefinitionId <= 47306;
+        }
+
+        private static void DailyAvailability(QuestController __instance, ulong __0, ref bool __result)
+        {
+            try
+            {
+                var rows = __instance.GetCurrentQuests(QuestType.daily_quest);
+                if (rows == null) return;
+                bool replaced = false;
+                QuestEntity selected = null;
+                foreach (var row in rows)
+                {
+                    if (!IsDaily(row)) continue;
+                    if ((row.Id & (1UL << 52)) != 0) replaced = true;
+                    if (row.Id == __0) selected = row;
+                }
+                if (selected != null)
+                    __result = !replaced && !selected.GetMainObjective().IsCompleted();
+            }
+            catch (Exception) { /* Keep the native decision if the controller is going away. */ }
+        }
+
+        private static void DailyReplaced(QuestEntity item)
+        {
+            if (IsDaily(item)) dailyRefresh = true;
+        }
+
+        private static void ReadDaily()
+        {
+            goals = "";
+            try
+            {
+                var rows = dailyController.GetCurrentQuests(QuestType.daily_quest);
+                if (rows == null) return;
+                foreach (var row in rows)
+                {
+                    if (!IsDaily(row)) continue;
+                    var obj = row.GetMainObjective<DailyQuestObjective>();
+                    string name = obj.Goal == DailyQuestObjective.ObjectiveType.win_matches ? "Победы" : "Матчи";
+                    goals += "\n" + name + "   " + obj.CurrentValue + " / " + obj.CompleteValue +
+                        "    " + (obj.IsCompleted() ? "Выполнено" : "Руда ×" + schedule["quest_ore"][row.QuestDefinitionId.ToString()]);
+                }
+            }
+            catch (Exception) { goals = ""; }
+        }
+
+        private static void RefreshDaily()
+        {
+            dailyRefresh = false;
+            try
+            {
+                if (!Singleton<SocialController>.IsSpawned) return;
+                var system = Singleton<SocialController>.Instance.QuestSystem;
+                if (system == null || system.Controller == null) return;
+                var controller = system.Controller;
+                if (controller != dailyController)
+                {
+                    if (dailyController != null)
+                    {
+                        dailyController.OnQuestAbandoned.RemoveListener(DailyReplaced);
+                        dailyController.OnQuestsUpdated.RemoveListener(ReadDaily);
+                    }
+                    dailyController = controller;
+                    controller.OnQuestAbandoned.AddListener(DailyReplaced);
+                    controller.OnQuestsUpdated.AddListener(ReadDaily);
+                    ReadDaily();
+                }
+                controller.RedownloadQuests(QuestType.daily_quest);
+            }
+            catch (Exception e) { MelonLoader.MelonLogger.Warning("[W4] Daily refresh " + e.GetType().Name); }
         }
 
         private static void ProgressUpdate(bool menu)
@@ -52,7 +148,7 @@ namespace RebornLan
                 var config = schedule;
                 if (config == null || config["account"] == null) return;
                 var app = ASingleton<GwentApp>.Instance;
-                if (app == null || app.Battle != null) { expanded = false; return; }
+                if (app == null || app.Battle != null) { bar.Hide(); return; }
                 if (!menu && !awaitingReturn && refreshes == 0) return;
                 if (!Singleton<ProfileManager>.IsSpawned || !Singleton<InventoryManager>.IsSpawned) return;
                 var profile = Singleton<ProfileManager>.Instance;
@@ -67,15 +163,21 @@ namespace RebornLan
                 }
                 if (menu && Input.GetKeyDown(KeyCode.F8))
                 {
-                    expanded = !expanded;
-                    if (expanded && refreshes == 0) refreshes = 1;
+                    bar.Toggle();
+                    if (bar.Enabled && refreshes == 0)
+                    {
+                        refreshes = 1;
+                        refreshAt = now;
+                    }
                 }
                 if (menu && profile.ProgressBarExpiresLeft.TotalSeconds <= 0 && refreshes == 0)
                     refreshes = 1;
+                if (menu && dailyRefresh) RefreshDaily();
                 if (now >= refreshAt && refreshes > 0 && Singleton<InventoryManager>.Instance.IsInitialized)
                 {
                     --refreshes;
                     refreshAt = now + (refreshes > 0 ? 3f : 8f);
+                    RefreshDaily();
                     profile.UpdateUserProfile();
                     Singleton<InventoryManager>.Instance.FetchUserCurrencies();
                 }
@@ -85,7 +187,9 @@ namespace RebornLan
                     lastLevel = user.Progress.Level;
                     if (changed) profile.UserProgressUpdated.Invoke(user);
                 }
-                if (!menu) { expanded = false; return; }
+                if (!menu) return;
+                bar.Advance(Time.unscaledDeltaTime);
+                if (bar.Opacity <= 0f) return;
                 int level = user.Progress.Level;
                 if (level < 1 || level > ((JArray)config["levels"]).Count) return;
                 if (level != drawnLevel || user.Experience != drawnXp || user.Progress.CrownPieces != drawnCrowns)
@@ -107,7 +211,7 @@ namespace RebornLan
             MelonLoader.MelonLogger.Warning("[W4] Progress panel unavailable");
         }
 
-        // A non-interactive label cannot intercept menu clicks. Use F8 to expand.
+        // A non-interactive label cannot intercept menu clicks. F8 toggles visibility. Only the header opens the details.
         public override void OnGUI()
         {
             if (!installed || UnityEngine.Event.current.type != EventType.Repaint) return;
@@ -131,24 +235,41 @@ namespace RebornLan
                 float s = Mathf.Min(Screen.width / 1280f, Screen.height / 720f);
                 // Keep the game logo, navigation and native resource strip clear at 16:9.
                 float x = Screen.width * .5f - 188*s, y = 10*s, w = 366*s;
-                bool show = expanded || new Rect(x,y,w,42*s).Contains(UnityEngine.Event.current.mousePosition);
-                float h = (show ? 300 : 42)*s;
+                bool show = bar.Details(new Rect(x,y,w,34*s).Contains(UnityEngine.Event.current.mousePosition));
+                string content = details + (goals.Length == 0 ? "" : "\n\nЕжедневные задания" + goals);
+                float h = 34*s;
                 normal.fontSize = Mathf.RoundToInt(19*s);
                 title.fontSize = Mathf.RoundToInt(20*s);
-                GUI.color = new Color(.035f, .065f, .06f, .96f);
+                if (show) h += 14*s + normal.CalcHeight(new GUIContent(content), w-26*s);
+                float alpha = bar.Opacity;
+                GUI.color = new Color(.035f, .065f, .06f, .96f*alpha);
                 GUI.DrawTexture(new Rect(x,y,w,h), Texture2D.whiteTexture);
-                GUI.color = new Color(.37f, .29f, .16f);
-                GUI.DrawTexture(new Rect(x,y+39*s,w,3*s), Texture2D.whiteTexture);
-                GUI.color = Gold;
-                GUI.DrawTexture(new Rect(x,y+39*s,w*fraction,3*s), Texture2D.whiteTexture);
-                GUI.color = Color.white;
-                GUI.Label(new Rect(x+14*s,y+7*s,w-28*s,30*s),caption,title);
-                GUI.Label(new Rect(x+w-45*s,y+7*s,43*s,30*s),"F8",normal);
+                GUI.color = new Color(.37f, .29f, .16f, alpha);
+                GUI.DrawTexture(new Rect(x,y+31*s,w,3*s), Texture2D.whiteTexture);
+                GUI.color = new Color(Gold.r, Gold.g, Gold.b, alpha);
+                GUI.DrawTexture(new Rect(x,y+31*s,w*fraction,3*s), Texture2D.whiteTexture);
+                GUI.color = new Color(1f, 1f, 1f, alpha);
+                GUI.Label(new Rect(x+14*s,y+3*s,w-28*s,30*s),caption,title);
+                GUI.Label(new Rect(x+w-45*s,y+3*s,43*s,30*s),"F8",normal);
                 if (show)
-                    GUI.Label(new Rect(x+14*s,y+45*s,w-26*s,h-50*s),details,normal);
+                    GUI.Label(new Rect(x+14*s,y+40*s,w-26*s,h-42*s),content,normal);
             }
             catch (Exception) { DisablePanel(); }
             finally { GUI.color = saved; }
+        }
+    }
+
+    internal sealed class ProgressBarState
+    {
+        internal bool Enabled { get; private set; }
+        internal float Opacity { get; private set; }
+        internal void Hide() { Enabled = false; Opacity = 0f; }
+        internal void Toggle() { Enabled = !Enabled; }
+        internal bool Details(bool overHeader) { return Enabled && overHeader; }
+        internal void Advance(float seconds)
+        {
+            float step = seconds / .15f;
+            Opacity = Enabled ? Math.Min(1f, Opacity + step) : Math.Max(0f, Opacity - step);
         }
     }
 

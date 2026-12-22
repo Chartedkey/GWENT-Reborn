@@ -7,6 +7,8 @@ import sys
 LAB = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(LAB), str(LAB.parent), str(LAB.parent/'reborn-server'), str(LAB/'w46/progress')]
 import offline
+import quests
+import w473_daily
 import rewards
 from w471_view import profile, definitions, plan, outcome, Results
 
@@ -24,6 +26,39 @@ class Progress(unittest.TestCase):
             obj['experience'] = -1
         profile(obj, view, at)
         return obj
+
+    def test_daily(self):
+        start = datetime(2026, 12, 22, 4, tzinfo=ZONE)
+
+        def example(at):
+            packet = quests.create(at.date(), at, at, at+timedelta(days=1))
+            goals = [next(g for g in pair if g['kind'] == kind) for pair, kind in
+                     zip(zip(packet['active'], packet['spare']), ('play', 'win', 'win'))]
+            return dict(period=(at, at+timedelta(days=1)), goals=goals)
+
+        view = example(start)
+        before = w473_daily.assignments(11, view)
+        for goal in view['goals']:
+            goal['progress'] = 2
+        after = w473_daily.assignments(11, view)
+        self.assertEqual(list(before), list(after))
+        self.assertEqual([r['state'] for r in after.values()], ['complete','complete','active'])
+        for row, target, ore in zip(after.values(), (2,2,3), (40,40,60)):
+            self.assertEqual(row['date_created'], '2026-12-22T01:00:00Z')
+            self.assertEqual(plan(11)['quest_ore'][str(row['quest_definition']['id'])], ore)
+            objective, = row['user_quest_objectives']
+            self.assertEqual(objective['current_value'], 2)
+            self.assertEqual(objective['quest_objective_definition']['value'], target)
+        self.assertEqual(w473_daily.merged([], before, after), list(after.values()))
+        tomorrow = w473_daily.assignments(11, example(start+timedelta(days=1)))
+        arena = dict(id=1, state='active')
+        merged = w473_daily.merged([arena], after, tomorrow)
+        self.assertEqual(merged[:4], [arena, *tomorrow.values()])
+        self.assertEqual(merged[4:], [dict(r, state='expired') for r in after.values()])
+        self.assertEqual(w473_daily.merged([], after, {}), merged[4:])
+        with self.assertRaises(ValueError):
+            view['goals'][0]['ore'] = 9999
+            w473_daily.assignments(11, view)
 
     def test_welcome(self):
         obj = self.response('04:26')
@@ -55,7 +90,7 @@ class Progress(unittest.TestCase):
         self.assertEqual(len(set(x['id'] for x in rows)), len(rows))
         self.assertEqual([o['chance'] for o in rows[0]['rewards']['options']], [.35,.35,.2,.1])
         self.assertEqual([x['event_params']['daily_progression_stage'] for x in rows[1:5]], [1,2,3,4])
-        levels = {x['event_params']['level']: x['rewards']['options'][0]['rewards'] for x in rows[5:]}
+        levels = {x['event_params']['level']: x['rewards']['options'][0]['rewards'] for x in rows if x['event_type'] == 'level_up'}
         self.assertEqual(set(levels), set(range(2,101)) - {3,10})
         self.assertEqual(levels[2]['item_definitions'], [dict(id=1)])
         self.assertEqual(levels[20]['cards'][0]['amount'], 1)

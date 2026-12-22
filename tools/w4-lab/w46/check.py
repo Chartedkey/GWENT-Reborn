@@ -161,13 +161,43 @@ def exercise(home, config, uid, previous, lan):
         verify_profile(previous['xp'], previous['crowns'])
         check(send('/item_definitions')['items'][0]['item_template']['category'] == 'CardPack', 'Keg missing')
         rows = send('/rewards?limit=100')['items']
-        check(len(rows) == 102 and rows == send('/rewards')['items'], 'Non-deterministic preview')
+        check(len(rows) == 108 and rows == send('/rewards')['items'], 'Non-deterministic preview')
+        definitions = send('/quest_definitions')['items']
+        daily = account + '/quests?state=active&type=daily_quest'
+        all_quests = account + '/quests?state=active'
+        check(len(definitions) == 7 and definitions[0]['type'] == 'arena', 'Arena definition lost')
+        assigned = send(daily)['items']
+        check(len(assigned) == 3 and assigned == send(all_quests)['items'], 'Daily assignments')
+        check(not send(all_quests + '&type=arena')['items'], 'Daily leaked into Arena')
+        send('/users/43/quests?state=active', status=409)
+        def one(row):
+            return account + '/quests/' + str(row['id'])
+        def progress(row):
+            return row['user_quest_objectives'][0]['current_value']
+        check(send(one(assigned[0])) == assigned[0], 'Quest lookup')
+        check(not any(map(progress, assigned)), 'Unexpected initial progress')
+        # Swap the difficult quest, then re-read through both native routes.
+        send(one(assigned[2]) + '/abandonment', {})
+        send(one(assigned[2]) + '/abandonment', {}, 409)
+        send(one(assigned[1]) + '/abandonment', {}, 409)
+        swapped = send(daily)['items']
+        check(len(swapped) == 3 and swapped[:2] == assigned[:2] and
+              swapped[2]['id'] != assigned[2]['id'] and swapped[2]['id'] & (1 << 52), 'Daily swap')
+        ore = {r['event_params']['quest_definition_id']:
+               r['rewards']['options'][0]['rewards']['currencies'][0]['amount']
+               for r in rows if r['event_type'] == 'quest_complete'}
+        check([ore[r['quest_definition']['id']] for r in swapped] == [40,40,60], 'Daily ore')
         practice = report('practice', 1, 'P2')
         report('casual', 2, None)
         internal('/internal/game_finish', dict(user_id=uid, won=True, rounds_won=2))
         check(scope['load_data'](uid)['experience'] == previous['xp'], 'Untrusted XP')
+        check(send(daily)['items'] == swapped, 'Practice changed dailies')
         game = report('casual', 3, 'P2')
         balance = verify_profile(previous['xp']+125, previous['crowns']+2)
+        advanced = send(daily)['items']
+        check([progress(row) for row in advanced] == [1,1,1], 'One Casual must progress every slot')
+        check(send(all_quests)['items'] == advanced, 'Duplicate progress')
+        print('W4.7.3 daily catalogue, isolation, replacement and matching progress OK', flush=True)
         shown = result(game)
         check(shown and shown['account'] == str(uid) and shown['report'] == game and
               shown['result']['score'] == [2,1] and shown['progress']['crown_pieces'] ==
@@ -179,6 +209,7 @@ def exercise(home, config, uid, previous, lan):
         check(scope['load_data'](uid)['experience'] == previous['xp'] + 125, 'Wrong seat or repeated XP')
     scope = boot()
     with serve(scope['GwentHandler']) as send:
+        check(send(daily)['items'] == advanced, 'Daily restart mismatch')
         check(verify_profile(previous['xp']+125, previous['crowns']+2) == balance, 'Restart')
     print('W4.7.1 profile, calendar, rewards and wallet after restart OK', flush=True)
     report('casual', 4, 'P2')
@@ -198,6 +229,9 @@ def exercise(home, config, uid, previous, lan):
         with serve(cached['GwentHandler']) as send:
             send('/login', dict(id=uid, username=previous['name']))
             report('casual', 5, 'P2')
+            goals = send(daily)['items']
+            check(len(goals) == 3 and progress(goals[2]) == 3 and goals[0]['state'] == 'complete',
+                  'Offline daily progress')
             send(account + '/cards')
             send(account + '/items/1001/consumption', {}, 503)
             view = pilot.client.device.view(multi_client.now())
@@ -216,7 +250,7 @@ def run(root, tools, server):
     cmd = stage(root, tools, server)
     sys.path.insert(0, str(tools / 'w45'))
     with listener(cmd, root, paired=True) as pair:
-        result = suite.trial(root, *pair)
+        result = suite.trial(root, *pair, unplayed=True)
         result = play(*result)
     # Import the server worker in a clean process to avoid mixing LAN core and server core.
     import subprocess

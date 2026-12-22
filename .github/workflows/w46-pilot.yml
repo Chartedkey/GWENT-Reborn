@@ -1,7 +1,7 @@
-name: W4.7.1 + W4.7.2 progression and match results on Windows and macOS
+name: W4.7.3 daily quests and optional XP bar on Windows and macOS
 on:
   push:
-    branches: [exp/w46-keg-recovery, dev/w471-progress]
+    branches: [exp/w46-keg-recovery, dev/w471-progress, dev/w473-dailies]
     paths:
       - 'tools/w4-lab/w46/**'
       - 'tools/w4-lab/offline.py'

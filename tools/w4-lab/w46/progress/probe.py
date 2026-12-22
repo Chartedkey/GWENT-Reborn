@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 LAB = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(LAB), str(LAB.parent), str(LAB.parent/'reborn-server')]
 import w471_view
+import w473_daily
+from uuid import uuid4
 from adapter import verify
 
 
@@ -33,8 +35,12 @@ def run(managed, loader, csc, mono, runtime):
         view = w471_view.outcome(dict(win, result={}, grants=[
             dict(crowns=4, goods=dict(Gold=15)), dict(quest='a', goods=dict(Gold=40)),
             dict(quest='b', goods=dict(Gold=40))]))
+        goals = [dict(kind=kind, difficulty=slot, target=target, progress=min(target, 2),
+                      id=str(uuid4()), ore=ore)
+                 for (slot, kind), (_, target, ore) in w473_daily.SPECS.items()]
+        daily = list(w473_daily.assignments(11, dict(period=(start,), goals=goals)).values())
         args = [json.dumps(obj, separators=(',', ':')) for obj in
-                (w471_view.definitions(), w471_view.plan(11), data, view)]
+                (w471_view.definitions(), w471_view.plan(11), data, view, daily)]
         subprocess.run([str(mono), str(probe), *args], env=dict(os.environ, MONO_PATH=paths), check=True)
 
 

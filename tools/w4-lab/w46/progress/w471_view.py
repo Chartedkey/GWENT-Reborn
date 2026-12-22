@@ -3,6 +3,7 @@ from collections import Counter
 from math import ceil
 
 import rewards
+import w473_daily
 
 
 def profile(response, view, at):
@@ -25,6 +26,7 @@ def plan(account):
         dict(width=(rewards.XP[n]-rewards.XP[n-1] if n < len(rewards.XP) else 0),
              award=rewards.level_award(n) if n > 1 else {})
         for n in range(1, len(rewards.XP)+1)],
+        quest_ore={str(key): ore for key, _, ore in w473_daily.SPECS.values()},
         daily=[dict(target=k, award={kind: count}) for k, (kind, count) in rewards.MAJOR.items()])
 
 
@@ -66,6 +68,8 @@ def definitions():
         goods = rewards.level_award(n)
         if goods:  # Native UI supplies its own unlock milestones.
             add('level_up', dict(level=n), [option(goods)])
+    for key, _, ore in w473_daily.SPECS.values():
+        add('quest_complete', dict(quest_definition_id=key), [option(dict(Gold=ore))])
     return entries
 
 

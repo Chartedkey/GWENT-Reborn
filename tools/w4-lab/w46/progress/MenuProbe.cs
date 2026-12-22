@@ -1,5 +1,6 @@
 // Optional integration check with the game's own managed DTOs and JSON converter.
-// Three arguments are JSON strings for the reward definitions, plan and user.
+using Gwent.Network.Quest;
+using GwentWebServiceClient.DTO.Quest;
 using System;
 using System.Reflection;
 using System.Runtime.Serialization;
@@ -16,8 +17,48 @@ using GwentWebServiceClient.client.DTO;
 
 class MenuProbe
 {
+    static void CheckPanel()
+    {
+        var type = Assembly.Load("RebornLan").GetType("RebornLan.ProgressBarState");
+        var panel = Activator.CreateInstance(type, true);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        Func<bool, bool> details = hover => (bool)type.GetMethod("Details",flags).Invoke(panel,new object[]{hover});
+        Action toggle = () => type.GetMethod("Toggle",flags).Invoke(panel,null);
+        Action advance = () => type.GetMethod("Advance",flags).Invoke(panel,new object[]{.075f});
+        Func<float> alpha = () => (float)type.GetProperty("Opacity",flags).GetValue(panel,null);
+        if (details(true) || alpha()!=0) throw new Exception("Not hidden on startup");
+        toggle();
+        advance();
+        if (alpha()!=.5f || details(false) || !details(true) || details(false)) throw new Exception("Hover");
+        advance();
+        toggle();
+        advance();
+        advance();
+        if (alpha()!=0 || details(true)) throw new Exception("F8 to close");
+        toggle();
+        advance();
+        type.GetMethod("Hide",flags).Invoke(panel,null);
+        if (alpha()!=0 || details(true)) throw new Exception("Battle");
+    }
+
     static void Main(string[] args)
     {
+        CheckPanel();
+        var daily = JsonConvert.DeserializeObject<UserQuest[]>(args[4]);
+        int[] targets = {2,1,4,2,6,3};
+        if (daily.Length != targets.Length) throw new Exception("Daily count");
+        for (int i=0; i<daily.Length; ++i)
+        {
+            var entity = QuestEntity.Create(daily[i]);
+            var objective = entity.GetMainObjective<DailyQuestObjective>();
+            if (entity.QuestDefinitionId != (ulong)(47301+i) ||
+                objective.Goal.ToString() != (i%2 == 0 ? "play_matches" : "win_matches") ||
+                objective.CompleteValue != targets[i] || objective.CurrentValue != Math.Min(2,targets[i]) ||
+                objective.IsCompleted() != (targets[i] <= 2) ||
+                objective.IsCompleted() != (daily[i].State == QuestState.complete))
+                throw new Exception("Daily objective " + i);
+        }
+        Console.WriteLine("All six native daily objectives and F8 transitions OK");
         CheckResult(JObject.Parse(args[3]));
         var rows = JsonConvert.DeserializeObject<RewardDefinition[]>(args[0]);
         int count = 0;
@@ -29,7 +70,7 @@ class MenuProbe
             if (level < 2 || level > 100) throw new Exception("Level range");
             count++;
         }
-        if (count != 97 || rows.Length != 102) throw new Exception("Reward count");
+        if (count != 97 || rows.Length != 108) throw new Exception("Reward count");
         var plan = JObject.Parse(args[1]);
         var user = JsonConvert.DeserializeObject<User>(args[2]);
         var method = Assembly.Load("RebornLan").GetType("RebornLan.ProgressText")
@@ -50,7 +91,7 @@ class MenuProbe
                                 !((string)values[5]).Contains("×10"))) throw new Exception("Combined reward");
         }
         if ((float)values[6] != 1f || ((string)values[5]).Contains("101")) throw new Exception("Level cap");
-        Console.WriteLine("Native DTOs, 102 rewards, menu text for levels 1..100 OK");
+        Console.WriteLine("Native DTOs, 108 rewards, menu text for levels 1..100 OK");
     }
 
     class SilentLogger : RealProxy
