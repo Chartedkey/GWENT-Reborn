@@ -15,6 +15,7 @@ from profile_contract import require, parse, number
 from storage_maintenance import path_at
 from reports import collect
 import offline
+import w471_view
 
 KEG = '49085943257433578'
 
@@ -139,6 +140,10 @@ class Pilot(Bridge):
                             require(path.split('/')[-1] == uid)
                         require(not path.startswith('/internal/arena/'))
                         return getattr(internal, 'do_' + method)(handler)
+                    if method == 'GET' and path == '/rewards':
+                        return handler.send_json(handler.collection_response(w471_view.definitions()))
+                    if method == 'GET' and path == '/item_definitions':
+                        return handler.send_json(handler.collection_response([w471_view.keg()]))
                     if method == 'POST' and path == '/login':
                         length = int(handler.headers.get('Content-Length', 0))
                         require(0 < length <= 4096 and 'Transfer-Encoding' not in handler.headers)
@@ -184,14 +189,20 @@ class Pilot(Bridge):
         class Account(native):
             do_GET = do_POST = do_DELETE = do_PUT = dispatch
 
+            def send_json(handler, obj, status=200):
+                path = handler.path.partition('?')[0]
+                if (handler.command == 'GET' and status == 200 and
+                        path in (f'/users/{uid}', f'/users/{uid}/public') and
+                        isinstance(obj, dict) and 'progress_bar' in obj):
+                    at = now()
+                    w471_view.profile(obj, self.client.device.view(at), at)
+                return super().send_json(obj, status=status)
+
             def collection_response(handler, items):
                 pack = getattr(handler, 'opening', None)
                 if pack and handler.path.partition('?')[0] == f'/users/{uid}/items':
                     # The last keg can be in progress even when no new kegs remain.
-                    definition = dict(id=1, item_template=dict(id=1, name='Card Keg',
-                                      category='CardPack', consumable=True),
-                                      parameters=dict(chooseable_count=1, non_chooseable_count=4,
-                                      chooseable_restrictions=dict(rarity=2, premium=False)))
+                    definition = w471_view.keg()
                     items = [*items, dict(id=opened_id(pack), item_definition=definition,
                                          state='Opened', user_id=int(uid))]
                 return super().collection_response(items)

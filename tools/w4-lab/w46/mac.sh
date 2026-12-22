@@ -13,7 +13,7 @@ assets="$RUNNER_TEMP/session-assets"
 /usr/bin/ditto "$resources/mac/lan" "$assets/lan"
 cp candidate/tools/{profile_sync,profile_contract}.py "$assets/"
 cp candidate/tools/lan-core/{backend,bridge,linked}.py "$assets/lan/"
-shasum -a 256 "$assets/RebornLan.dll" | cut -d' ' -f1 > "$assets/RebornLan.sha256"
+cp candidate/tools/lan-core/client/{RebornLan.dll,RebornLan.sha256} "$assets/"
 bash candidate/mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/pilot" 0.1.8-test.33 "$assets"
 cp "$RUNNER_TEMP/pilot/GWENT-Reborn-macOS-Storage-arm64.zip" artifacts/W46-launcher-mac-arm64.zip
 /usr/bin/ditto -x -k artifacts/W46-launcher-mac-arm64.zip "$RUNNER_TEMP/check"

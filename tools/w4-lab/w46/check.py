@@ -31,6 +31,8 @@ def launcher(home, config, uid):
     import multi_client
     play = multi_client.for_play(home, config, uid)
     link = linked.Link()
+    import w471_view
+    link.progress_plan = w471_view.plan(play['player'])
     link.w4 = lambda body: linked.w4_request(play, body)
     ready = Queue()
     async def run():
@@ -52,6 +54,13 @@ def launcher(home, config, uid):
         for override in (dict(account='0'), dict(profile=None), dict(action='start'),
                          dict(op='read'), dict(address='127.0.0.1'), dict(action='bind', args={})):
             rejected(env['token'], dict(read, **override), 403)
+        for token, status in (('bad', 404), (env['token'], 200)):
+            with closing(HTTPConnection('127.0.0.1', env['port'], timeout=5)) as http:
+                http.request('POST', '/' + token + '/control', json.dumps({'op':'w471.plan'}))
+                with http.getresponse() as result:
+                    check(result.status == status, 'Plan access')
+                    if status == 200:
+                        check(json.load(result) == w471_view.plan(uid), 'Menu plan for another player')
         yield dict(REBORN_LAN_HTTP=str(env['port']), REBORN_LAN_LOCAL_TOKEN=env['token'])
     finally:
         loop.call_soon_threadsafe(stop.set)
@@ -129,13 +138,33 @@ def exercise(home, config, uid, previous, lan):
         send(query, status=409)
         check(len(kegs()) == left and all(x['state'] == 'New' for x in kegs()), 'Keg count')
         check(send(account + '/cards')['total_count'] == before + 5, 'Keg route')
+        import rewards
+        def verify_profile(xp, crowns):
+            expected = rewards.progress(xp)
+            info = send(account)
+            bar = info['progress_bar']
+            check((info['experience'], bar['level'], bar['filled_cells'], bar['crown_pieces']) ==
+                  (expected['into'], expected['level'], expected['filled_cells'], crowns), 'W4 profile')
+            check(bar['date_expires'].endswith('T01:00:00Z') and
+                  0 < bar['expires_in'] <= 86400, 'W4 day expires')
+            return send(account + '/currencies')['items']
+        verify_profile(previous['xp'], previous['crowns'])
+        check(send('/item_definitions')['items'][0]['item_template']['category'] == 'CardPack', 'Keg missing')
+        rows = send('/rewards?limit=100')['items']
+        check(len(rows) == 102 and rows == send('/rewards')['items'], 'Non-deterministic preview')
         report('practice', 1, 'P2')
         report('casual', 2, None)
         internal('/internal/game_finish', dict(user_id=uid, won=True, rounds_won=2))
         check(scope['load_data'](uid)['experience'] == previous['xp'], 'Untrusted XP')
         report('casual', 3, 'P2')
-        send(account + '/cards')
+        balance = verify_profile(previous['xp']+125, previous['crowns']+2)
+        check(balance == verify_profile(previous['xp']+125, previous['crowns']+2), 'Duplicate rewards')
+        check(balance == scope['load_data'](uid)['currencies'], 'Stale wallet')
         check(scope['load_data'](uid)['experience'] == previous['xp'] + 125, 'Wrong seat or repeated XP')
+    scope = boot()
+    with serve(scope['GwentHandler']) as send:
+        check(verify_profile(previous['xp']+125, previous['crowns']+2) == balance, 'Restart')
+    print('W4.7.1 profile, calendar, rewards and wallet after restart OK', flush=True)
     report('casual', 4, 'P2')
     after_session(history, uid)
     after_session(history, uid)

@@ -1,7 +1,7 @@
 """Disposable launcher emulator. Only sync needs a lab session."""
 from contextlib import closing, contextmanager
 from copy import deepcopy
-from datetime import time, timezone, timedelta
+from datetime import date, datetime, time, timezone, timedelta
 import json
 import sqlite3
 from uuid import uuid4
@@ -22,6 +22,21 @@ def calendar(zone):
     raise ValueError("Use a named zone or fixed offset")
 
 
+def clock(state):
+    key = state["zone"]
+    zone = ZoneInfo(key) if isinstance(key, str) else timezone(timedelta(seconds=key))
+    return zone, time.fromisoformat(state["reset"])
+
+
+def period(state, day, packet):
+    if packet:
+        return tuple(datetime.fromisoformat(packet[k]).astimezone(timezone.utc) for k in ("start", "end"))
+    zone, reset = clock(state)
+    first = date.fromisoformat(day)
+    return tuple(datetime.combine(first + timedelta(days=n), reset, zone).astimezone(timezone.utc)
+                 for n in (0, 1))
+
+
 def current(state, at):
     if not state:
         raise Conflict("Initial connection required")
@@ -29,9 +44,7 @@ def current(state, at):
     if instant < state["at"]:
         raise Conflict("Check the device clock")
     state["at"] = instant
-    key = state["zone"]
-    zone = ZoneInfo(key) if isinstance(key, str) else timezone(timedelta(seconds=key))
-    day = rewards.game_day(at, zone, time.fromisoformat(state["reset"]))
+    day = rewards.game_day(at, *clock(state))
     packet = next((p for p in state["days"] if p["day"] == day and quests.valid(p, instant)), None)
     return instant, day, packet
 
@@ -79,7 +92,7 @@ class Device:
     def view(self, at):
         with self._transaction() as (_, state):
             _, day, packet = current(state, at)
-            return dict(day=day, needs_connection=packet is None, pending=len(state["queue"]),
+            return dict(day=day, period=period(state, day, packet), needs_connection=packet is None, pending=len(state["queue"]),
                         goals=packet["active"] if packet else [], conflicts=state["conflicts"],
                         can_replace=bool(packet and not packet["replaced"] and
                                          any(q["progress"] < q["target"] for q in packet["active"])),

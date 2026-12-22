@@ -41,6 +41,7 @@ def prepare(platform, root):
              'case "waiting": lanStatus.stringValue = "Reborn Server · ожидание второго игрока"\n            case "searching": lanStatus.stringValue = "Reborn Server · поиск сервера в домашней сети…"')])
     w4 = tools / 'w45'
     shutil.copyfile(HERE / 'runtime.py', w4 / 'w46_runtime.py')
+    shutil.copyfile(HERE / 'progress/w471_view.py', w4 / 'w471_view.py')
     shutil.copyfile(HERE / 'reports.py', w4 / 'reports.py')
     change(w4 / 'offline.py', [
         ('def play(self, game, *, finished, score, winner, reason="completed"):',
@@ -123,6 +124,7 @@ changes["tools/local_profiles.py"] = local.encode("utf8")"""),
 
     runpy.run_path(str(HERE / 'keg_patch.py'))['install'](platform, root, change)
     runpy.run_path(str(HERE / 'profile_switch.py'))['install'](platform, root, change)
+    runpy.run_path(str(HERE / 'progress/adapter.py'))['install'](platform, root, change)
 
 
 if __name__ == '__main__':

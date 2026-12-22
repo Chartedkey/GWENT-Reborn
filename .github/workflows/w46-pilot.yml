@@ -1,9 +1,10 @@
-name: Home LAN W4 keg recovery on Windows and macOS
+name: W4.7.1 progression on Windows and macOS
 on:
   push:
-    branches: [exp/w46-keg-recovery]
+    branches: [exp/w46-keg-recovery, dev/w471-progress]
     paths:
       - 'tools/w4-lab/w46/**'
+      - 'tools/w4-lab/offline.py'
       - '.github/workflows/w46-pilot.yml'
 permissions:
   contents: read
@@ -61,6 +62,8 @@ jobs:
           assert hashlib.sha256(raw).hexdigest()==entry['sha256']
           pathlib.Path(entry['file']).write_bytes(raw)
           subprocess.run([sys.executable,'-m','pip','install','--no-index','--no-deps',entry['file']],check=True)
+      - name: Check W4.7.1 calendar, experience and preview
+        run: python -X utf8 -B tools/w4-lab/w46/progress/test_view.py
       - name: Reject untrusted announcements and test pinned failover
         run: python -X utf8 -B tools/w4-lab/w46/test_home.py candidate
       - name: Exercise local profile lifecycle with disposable stores
