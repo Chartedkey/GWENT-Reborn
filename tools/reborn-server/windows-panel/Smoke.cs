@@ -74,7 +74,7 @@ public partial class MainWindow
             Check(Info.Text.Contains("Прогрессия W4"),"linked profile");
             section="stats";
             await RenderDetails();
-            Check(Info.Text.Contains("Матчей 2")&&Info.Text.Contains("Победы 50")&&
+            Check(Info.Text.Contains("Матчей 2")&&Info.Text.Contains("Доля побед 50")&&Info.Text.Contains("Матчей с данными W4   1")&&
                 Info.Text.Contains("Casual")&&Info.Text.Contains("Friend Match"),"stats tab");
             Capture("statistics");
             section="id";

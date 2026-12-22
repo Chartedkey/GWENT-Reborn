@@ -298,7 +298,7 @@ public partial class MainWindow : Window
             if((string)button.Tag==mode)button.Background=ModeSelection;
             else button.ClearValue(Button.BackgroundProperty);
         }
-        RecordTitle.Text=MatchPage.Title(mode).ToUpperInvariant()+"   ·   ПОДТВЕРЖДЁННЫЕ МАТЧИ";
+        RecordTitle.Text=mode=="all"?"ПОДТВЕРЖДЁННЫЕ МАТЧИ":MatchPage.Title(mode).ToUpperInvariant()+"   ·   ПОДТВЕРЖДЁННЫЕ МАТЧИ";
         Results.Visibility=rows?Visibility.Visible:Visibility.Collapsed;
         bool adminView=player!=null&&section=="admin"&&!rows;
         AdminBody.Visibility=adminView?Visibility.Visible:Visibility.Collapsed;

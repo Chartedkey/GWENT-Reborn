@@ -45,9 +45,9 @@ internal record MatchTotals(int total,int wins,int losses,int draws,int pending,
     public string Summary=>$"Матчей {Played}   ·   Побед {wins}   ·   Поражений {losses}   ·   Ничьих {draws}";
     public string Describe(string title)
     {
-        var rate=Played>0?$"   ·   Победы {100.0*wins/Played:0.#}%":"";
+        var rate=Played>0?$"   ·   Доля побед {100.0*wins/Played:0.#}%":"";
         var lines=new List<string>{title+rate,Summary};
-        if(credited>0)lines.Add($"Начислено за {credited} игр W4   ·   +{xp:N0} XP   ·   Короны +{crowns:N0}");
+        if(credited>0)lines.Add($"Матчей с данными W4   {credited}   ·   +{xp:N0} XP   ·   Короны +{crowns:N0}");
         if(pending>0)lines.Add($"Ожидают подтверждения   {pending}");
         if(conflicted>0)lines.Add($"Расхождения   {conflicted}");
         if(aborted>0)lines.Add($"Прерваны   {aborted}");

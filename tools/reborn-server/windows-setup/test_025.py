@@ -72,10 +72,6 @@ try:
     print("PASS existing Casual visible after rollback and upgrade without replay")
     assert result("profile-events",account["id"])["events"]
     copy = result("profile-copy",account["id"],"1")["token"]
-    row, = result("history",prior["id"],"casual","1")["items"]
-    assert row["match_id"]==game and row["xp"]==125 and row["crowns"]==2
-    assert result("profile-view",prior["id"])["experience"]==125
-    print("PASS existing Casual visible after rollback and upgrade without replay")
     assert result("profile-events",account["id"])["events"][0]["token"] == copy
     assert any(i["name"] == name and i["valid"] for i in result("backup-list")["items"])
     assert json.loads(run(cli, "health"))["status"] == "ok"
