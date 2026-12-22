@@ -201,14 +201,21 @@ def run(root, launcher, deploy, server):
         request = dict(id=0, user_id=0, name="###1", faction=deck["faction"],
                        date_created=None, date_modified=None, user_cards=deck["user_cards"][:1])
         assert original["cards"][0]["card_definition"]["card_template_id"] == 200166
-        new = req("POST", account+"decks?_version=14&_data_version=431", request)
+        create_path = account+"decks?_version=14&_data_version=431"
+        # A non-leader must not produce a success response or consume a deck ID.
+        before = get("decks")
+        req("POST", create_path, dict(request, user_cards=deck["user_cards"][1:2]), 409)
+        assert get("decks") == before
+        new = req("POST", create_path, request)
         assert new["id"] == 5 and not new["is_current"] and new["name"] == request["name"]
         assert new["user_cards"] == request["user_cards"]
         for field in ("date_modified", "date_created"):
             datetime.strptime(new[field], "%Y-%m-%dT%H:%M:%S")
         assert new["date_created"] == new["date_modified"]
         pilot.client = client = start()
-        saved, = [d for d in get("decks") if d["id"] == new["id"]]
+        restored = get("decks")
+        assert len(restored) == len(before) + 1 and restored[:-1] == before
+        saved = restored[-1]
         assert saved == {k:v for k,v in new.items() if k not in ("date_created", "date_modified")}
         req("PUT", account+"decks/5", dict(is_current=True), 409)
         assert internal("GET", battle)["Name"] == original["decks"][0]["name"]
