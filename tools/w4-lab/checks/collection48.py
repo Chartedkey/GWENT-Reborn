@@ -298,7 +298,8 @@ if __name__ == "__main__":
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8"
         ) as process:
             try:
-                run(Path(tmp), staged, deploy, process)
+                # macOS exposes temporary files via the /var symlink. Resolve only our fixture.
+                run(Path(tmp).resolve(strict=True), staged, deploy, process)
             finally:
                 process.stdin.close()
                 if process.wait(timeout=20):
