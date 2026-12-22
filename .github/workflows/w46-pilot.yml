@@ -1,7 +1,7 @@
-name: Home discovery on Windows and macOS
+name: Home LAN W4 keg recovery on Windows and macOS
 on:
   push:
-    branches: [exp/home-discovery-clients]
+    branches: [exp/w46-keg-recovery]
     paths:
       - 'tools/w4-lab/w46/**'
       - '.github/workflows/w46-pilot.yml'

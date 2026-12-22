@@ -15,7 +15,56 @@ from capacity_link import listener, TOOLS, check
 from check_integration import reject
 
 
+from contextlib import contextmanager
+
+
+@contextmanager
+def launcher(home, config, uid):
+    """Use the production listener and cross the session boundary for all W4 actions."""
+    import asyncio
+    import threading
+    from queue import Queue
+    from http.client import HTTPConnection
+    from contextlib import closing
+    import linked
+    import launcher_service
+    import multi_client
+    play = multi_client.for_play(home, config, uid)
+    link = linked.Link()
+    link.w4 = lambda body: linked.w4_request(play, body)
+    ready = Queue()
+    async def run():
+        async with launcher_service.local_bridge(None, None, None, None, str(uid), bridge=link) as (_, env):
+            stop = asyncio.Event()
+            ready.put((env, asyncio.get_running_loop(), stop))
+            await stop.wait()
+    thread = threading.Thread(target=asyncio.run, args=(run(),), daemon=True)
+    thread.start()
+    env, loop, stop = ready.get(timeout=15)
+    try:
+        def rejected(token, body, expected):
+            with closing(HTTPConnection('127.0.0.1', env['port'], timeout=5)) as http:
+                http.request('POST', '/' + token + '/w4', json.dumps(body))
+                with http.getresponse() as result:
+                    assert result.status == expected
+        read = dict(op='w4.4', account=str(uid), profile=play['w4'], action='pending', args={})
+        rejected('bad', read, 404)
+        for override in (dict(account='0'), dict(profile=None), dict(action='start'),
+                         dict(op='read'), dict(address='127.0.0.1'), dict(action='bind', args={})):
+            rejected(env['token'], dict(read, **override), 403)
+        yield dict(REBORN_LAN_HTTP=str(env['port']), REBORN_LAN_LOCAL_TOKEN=env['token'])
+    finally:
+        loop.call_soon_threadsafe(stop.set)
+        thread.join(timeout=10)
+        assert not thread.is_alive()
+
+
 def play(home, config, uid, previous):
+    with launcher(home, config, uid) as env:
+        return exercise(home, config, uid, previous, env)
+
+
+def exercise(home, config, uid, previous, lan):
     import linked
     check(hasattr(linked, '_verified'), 'Missing home discovery in staged DeviceLink')
     import backend
@@ -32,12 +81,15 @@ def play(home, config, uid, previous):
     spec.mkdir()
     (spec / 'Templates.xml').write_text('<Template Type="CardTemplate" Id="900001" Availability="1">'
                                        '<Rarity>1</Rarity><Kind>1</Kind></Template>')
-    scope = dict(__file__=str(server), __name__='w46_pilot')
     sys.path.insert(0, str(server.parent))
     env = dict(GWENT_USE_SQLITE='1', GWENT_DATA_DIR=str(data), GWENT_BIND_HOST='127.0.0.1')
-    with patch.dict(os.environ, env), patch.object(linked, 'vault', return_value=json.dumps(config).encode()):
-        exec(compile(code, str(server), 'exec'), scope)
-        backend.install(scope)
+    def boot():
+        target = dict(__file__=str(server), __name__='w46_pilot')
+        with patch.dict(os.environ, dict(env, **lan)), patch.object(linked, 'vault', return_value=json.dumps(config).encode()):
+            exec(compile(code, str(server), 'exec'), target)
+            backend.install(target)
+        return target
+    scope = boot()
     account = '/users/' + str(uid)
     history = home / 'Profiles/History/ByProfile' / str(uid)
     history.mkdir(parents=True)
@@ -49,7 +101,7 @@ def play(home, config, uid, previous):
                    winner=winner, round_winners=['P2','P1','P2'], human='P2', ai='P1', end_reason='Normal')
         time.sleep(0.02)
         (history / name).write_text(json.dumps(row), encoding='ascii')
-    with serve(scope['GwentHandler']) as send, serve(scope['InternalHandler']) as internal:
+    with serve(scope['GwentHandler']) as send:
         send('/login', dict(id=uid, username=previous['name']))
         send('/users/43/cards', status=409)
         check(send(account + '/decks')['total_count'] == 1, 'Starter deck')
@@ -58,7 +110,24 @@ def play(home, config, uid, previous):
         before = send(account + '/cards')['total_count']
         opened = send(account + '/items/1001/consumption', {})
         pack = account + '/card_packs/' + str(opened['user_card_pack_id'])
+        original = send(pack)
+        left = scope['load_data'](uid)['inventory'].get('1', 0)
+    scope = boot()
+    with serve(scope['GwentHandler']) as send, serve(scope['InternalHandler']) as internal:
+        send('/login', dict(id=uid, username=previous['name']))
+        def kegs():
+            return [x for x in send(account + '/items')['items'] if x['item_definition']['id'] == 1]
+        item, = [x for x in kegs() if x['state'] == 'Opened']
+        query = account + '/card_packs?user_item_id=' + str(item['id'])
+        send(query + '&user_item_id=0', status=409)
+        resumed, = send(query)['items']
+        for field in ('id', 'non_choosable_card_definitions', 'choosable_card_definitions'):
+            check(resumed[field] == original[field], 'Changed keg after restart')
+        check(send(account + '/items/1001/consumption', {}) == opened, 'Repeat charge')
         send(pack + '/choice', dict(chosen_card_index=1))
+        send(pack + '/choice', dict(chosen_card_index=1), 409)
+        send(query, status=409)
+        check(len(kegs()) == left and all(x['state'] == 'New' for x in kegs()), 'Keg count')
         check(send(account + '/cards')['total_count'] == before + 5, 'Keg route')
         report('practice', 1, 'P2')
         report('casual', 2, None)
@@ -78,7 +147,7 @@ def play(home, config, uid, previous):
     with patch.dict(os.environ, env):
         exec(compile(code, str(server), 'exec'), cached)
     reject(lambda: w46_runtime.install(dict(cached, BIND_HOST='0.0.0.0'), home, config))
-    with patch.object(multi_client.Session, '_send', side_effect=OSError('unreachable')):
+    with patch.object(multi_client.Session, '_send', side_effect=AssertionError('Direct offline call')):
         pilot = w46_runtime.install(cached, home, config)
         check(isinstance(pilot.client, w46_runtime.Cached), 'Expected cached session')
         with serve(cached['GwentHandler']) as send:

@@ -1,5 +1,10 @@
 """Install W4 routes into the selected local backend before it starts listening."""
 import re
+import os
+import json
+from contextlib import closing
+from http.client import HTTPConnection
+from urllib.parse import parse_qs
 from pathlib import Path
 from http.client import HTTPException
 
@@ -12,6 +17,38 @@ from reports import collect
 import offline
 
 KEG = '49085943257433578'
+
+
+def loopback():
+    port = os.environ.get('REBORN_LAN_HTTP', '')
+    token = os.environ.get('REBORN_LAN_LOCAL_TOKEN', '')
+    if not (port.isdecimal() and 1 <= int(port) <= 65535 and re.fullmatch('[a-f0-9]{64}', token)):
+        raise OSError('No launcher bridge')
+
+    def send(_config, route, body):
+        require(route == 'profile')
+        # No proxy, redirects, discovery or fallback to a remote socket here.
+        with closing(HTTPConnection('127.0.0.1', int(port), timeout=35)) as conn:
+            conn.request('POST', '/' + token + '/w4', json.dumps(body).encode(),
+                         {'Content-Type': 'application/json'})
+            with conn.getresponse() as result:
+                if result.status == 403:
+                    raise Rejected()
+                if result.status == 422:
+                    raise ValueError('Invalid W4 request')
+                if result.status != 200:
+                    raise OSError('Launcher bridge unavailable')
+                raw = result.read(2_000_001)
+                require(len(raw) <= 2_000_000)
+                reply = json.loads(raw)
+                require(type(reply) is dict)
+                return reply
+    return send
+
+
+def opened_id(pack):
+    # Synthetic item only. It must not alias one of the unopened inventory slots.
+    return 1_000_000_000 + pack['revision']
 
 
 class Cached:
@@ -121,6 +158,15 @@ class Pilot(Bridge):
                     if match:
                         require(match[1] == uid)
                         rest = match[2] or ''
+                        if method == 'GET' and rest == 'items' and not isinstance(self.client, Cached):
+                            handler.opening = self.client.call('pending')['opening']
+                        if method == 'GET' and rest == 'card_packs':
+                            query = parse_qs(handler.path.partition('?')[2], strict_parsing=True,
+                                             keep_blank_values=True, max_num_fields=8)
+                            pack = self.client.call('pending')['opening']
+                            require(pack and query.get('user_item_id') == [str(opened_id(pack))])
+                            item = self.route(handler, 'GET', path + '/' + str(pack['revision']), {})
+                            return handler.send_json(handler.collection_response([item]))
                         if (method == 'GET' and (rest in ('cards', 'currencies', 'decks') or
                                                   rest.startswith('card_packs/')) or
                             method != 'GET' and re.fullmatch(
@@ -137,6 +183,18 @@ class Pilot(Bridge):
 
         class Account(native):
             do_GET = do_POST = do_DELETE = do_PUT = dispatch
+
+            def collection_response(handler, items):
+                pack = getattr(handler, 'opening', None)
+                if pack and handler.path.partition('?')[0] == f'/users/{uid}/items':
+                    # The last keg can be in progress even when no new kegs remain.
+                    definition = dict(id=1, item_template=dict(id=1, name='Card Keg',
+                                      category='CardPack', consumable=True),
+                                      parameters=dict(chooseable_count=1, non_chooseable_count=4,
+                                      chooseable_restrictions=dict(rarity=2, premium=False)))
+                    items = [*items, dict(id=opened_id(pack), item_definition=definition,
+                                         state='Opened', user_id=int(uid))]
+                return super().collection_response(items)
 
         class Internal(internal):
             do_GET = do_POST = dispatch
@@ -158,7 +216,7 @@ def install(scope, root, config=None):
     if config is None:
         config = parse(vault(path_at(root, 'Settings/LAN/Device.v1')))
     try:
-        client = Session(root, config, uid)
+        client = Session(root, config, uid, transport=loopback())
         require(not client.sync()['conflicts'])
     except (OSError, HTTPException):
         client = Cached(root, uid, config)

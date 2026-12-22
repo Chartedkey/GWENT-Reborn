@@ -96,7 +96,7 @@ def install(scope):
         ('"install_backend_routes": install_backend_routes', '"install": install')])
     if platform == 'windows':
         change(root / 'windows/Tests/Program.cs', [
-            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.37", "0.3.3-test.38"')])
+            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.38", "0.3.3-test.39"')])
         change(root / 'windows/Core/OfflineRuntime.cs', [
             ('        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");', '''        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");
         if (profileModule is not null && createProfile is null && storage is not null &&
@@ -108,8 +108,8 @@ def install(scope):
 local = (tools / "local_profiles.py").read_text(encoding="utf8")
 local = local.replace('runtime / "server-data"', 'runtime / "ServerData"').replace(' / "profiles" / str(uid)', ' / "ByProfile" / str(uid)')
 changes["tools/local_profiles.py"] = local.encode("utf8")"""),
-            ('0.3.3-test.36', '0.3.3-test.38'),
-            ('("linked.py", "launcher_service.py",', '("backend.py", "linked.py", "launcher_service.py",')])
+            ('0.3.3-test.36', '0.3.3-test.39'),
+            ('("linked.py", "launcher_service.py",', '("backend.py", "bridge.py", "linked.py", "launcher_service.py",')])
     else:
         change(root / 'mac/prototype.py', [
             ('    if lan:\n        base_transform = transform', '''    if not lan and storage and not check and create_profile is None and storage.path("Profiles/W4").is_dir():
@@ -121,6 +121,7 @@ changes["tools/local_profiles.py"] = local.encode("utf8")"""),
     if lan:
         base_transform = transform''')])
 
+    runpy.run_path(str(HERE / 'keg_patch.py'))['install'](platform, root, change)
     runpy.run_path(str(HERE / 'profile_switch.py'))['install'](platform, root, change)
 
 

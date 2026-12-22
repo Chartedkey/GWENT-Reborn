@@ -21,3 +21,8 @@ print('Packaged interpreter and W4.6 adapters OK')
 import linked
 if not callable(linked._connect):
     raise ValueError('Missing paired discovery')
+
+import bridge
+if not (callable(linked.w4_request) and callable(w46_runtime.loopback) and
+        'bridge.w4(' in Path(bridge.__file__).read_text(encoding='utf8')):
+    raise ValueError('Missing W4 loopback adapter')
