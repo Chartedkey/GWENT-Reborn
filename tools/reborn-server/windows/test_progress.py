@@ -102,6 +102,12 @@ class Integration(unittest.TestCase):
         sync(drop)
         self.assertEqual(data()['decks'],[first])
         self.assertFalse(self.link(self.peer,packet(self.q))['result']['collection48'])
+        draft = dict(fields, key=3, active=False, instances=[], faction='Neutral')
+        self.assertEqual(sync(command('create', **draft))['responses'][0]['status'], 'accepted')
+        self.assertFalse(delivery.playable(data(), data()['decks'][1]))
+        self.assertEqual(sync(command('edit', **dict(fields, key=3,
+                         before=delivery.roster_stamp(data()))))['responses'][0]['status'], 'accepted')
+        self.assertTrue(delivery.playable(data(), data()['decks'][1]))
 
     def test_isolation_backup_replay(self):
         user = self.p

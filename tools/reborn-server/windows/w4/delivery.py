@@ -20,19 +20,19 @@ def deck(data, key):
     return next((d for d in data["decks"] if d["id"] == key), None)
 
 
-def edit(data, key, name, instances):
+def edit(data, key, name, instances, *, draft=False):
     """Edit a deck within its faction. Only instance references may change."""
     text(name)
     current = deck(data, key)
     if (not name.strip() or current is None or type(instances) is not list
-            or not 26 <= len(instances) <= 41):
+            or not (1 if draft else 26) <= len(instances) <= 41):
         raise ValueError("Invalid deck")
     owned, _ = _inventory(data)
     if any(number(ref, 1) not in owned for ref in instances) or len(set(instances)) != len(instances):
         raise ValueError("Unknown or repeated instance")
     templates = [owned[ref] // 100 for ref in instances]
     leader = CARDS[templates[0]]
-    old = CARDS[owned[current["user_cards"][0]["id"]] // 100]
+    old = CARDS[owned[current["user_cards"][0]["id"]] // 100] if current["user_cards"] else leader
     tiers = Counter(CARDS[t].tier for t in templates)
     if (leader.tier != 1 or old.faction != leader.faction or tiers[1] != 1
             or tiers[4] > 6 or tiers[8] > 4
@@ -79,9 +79,12 @@ def manage(data, prefs, player, update):
         ids = update["ids"]
         require(type(ids) is list and 0 < len(ids) <= 100000)
         requested = {number(i, 1) for i in ids}
+        require(len(requested) == len(ids))
         for card in data["cards"]:
             if card["id"] in requested:
                 card["state"] = "Seen"
+                requested.remove(card["id"])
+        require(not requested)
         return
     if kind in ("favourite_card_id", "favourite_faction"):
         shape(update, ("kind", "value"))
@@ -111,21 +114,35 @@ def manage(data, prefs, player, update):
     shape(update, ("kind", "before", "key", "name", "faction", "instances", "active"))
     require(kind in ("create", "edit") and type(update["active"]) is bool)
     ids = update["instances"]
-    require(type(ids) is list and 26 <= len(ids) <= 41)
-    template = _inventory(data)[0].get(number(ids[0], 1), 0) // 100
-    require(template in CARDS and CARDS[template].tier == 1)
-    faction = FACTIONS.get(CARDS[template].faction)
-    require(faction and faction == update["faction"])
+    require(type(ids) is list and len(ids) <= 41)
+    faction = update["faction"]
+    if ids:
+        template = _inventory(data)[0].get(number(ids[0], 1), 0) // 100
+        require(template in CARDS and CARDS[template].tier == 1)
+        require(FACTIONS.get(CARDS[template].faction) == faction)
+    else:
+        require(faction in (*FACTIONS.values(), "Neutral"))
     if kind == "create":
         require(len(decks) < 256 and key == next_deck(data, prefs))
         target = dict(id=key, faction=faction, is_current=False,
-                      user_id=player, user_cards=[dict(id=ids[0])])
+                      user_id=player, user_cards=[])
         decks.append(target)
         prefs["last_deck"] = key
     else:
-        require(target is not None and target["faction"] == faction)
-    edit(data, key, update["name"], ids)
-    if update["active"] or not any(d["is_current"] for d in decks):
+        require(target is not None and (target["faction"] == faction or
+                (not target["user_cards"] and target["faction"] == "Neutral")))
+        target["faction"] = faction
+    if ids:
+        edit(data, key, update["name"], ids, draft=True)
+    else:
+        require(not target["user_cards"])
+        text(update["name"])
+        require(update["name"].strip())
+        target["name"] = update["name"]
+    if len(ids) < 26:
+        require(not update["active"])
+        target["is_current"] = False
+    elif update["active"] or not any(d["is_current"] for d in decks):
         for d in decks:
             d["is_current"] = d is target
 
@@ -170,8 +187,9 @@ def apply(db, owner, cmd, at, zone, reset):
     prefs = None
     if action == "manage":
         prefs = preferences(db, uid)
-        if _opening(db, uid, head) and cmd["update"]["kind"] not in (
-                "seen", "favourite_card_id", "favourite_faction"):
+        require(type(cmd["update"]) is dict and "kind" in cmd["update"])
+        if cmd["update"]["kind"] not in (
+                "seen", "favourite_card_id", "favourite_faction") and _opening(db, uid, head):
             return dict(status="conflict")
         try:
             manage(data, prefs, player, cmd["update"])
@@ -185,7 +203,7 @@ def apply(db, owner, cmd, at, zone, reset):
         quests.save(db, uid, packet)
     else:
         current = deck(data, cmd["key"])
-        if not current or current != cmd["before"] or _opening(db, uid, head):
+        if not current or not current["user_cards"] or current != cmd["before"] or _opening(db, uid, head):
             return dict(status="conflict", server=current)
         try:
             edit(data, cmd["key"], cmd["name"], cmd["instances"])
