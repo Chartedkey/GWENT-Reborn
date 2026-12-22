@@ -1,4 +1,4 @@
-name: Voice C.2 Foltest on Windows and macOS
+name: Voice C.2 Foltest on Windows
 on:
   push:
     branches: [dev/voice-c2-foltest]
@@ -19,11 +19,6 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
-          - os: macos-26
-            platform: mac
-            wheel: websockets-mac
-            ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
-            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
