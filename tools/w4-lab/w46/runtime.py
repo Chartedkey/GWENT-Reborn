@@ -169,6 +169,18 @@ class Pilot(Bridge):
             if not isinstance(self.client, Cached):
                 require(not self.client.sync()['conflicts'])
         else:
+            # OnlineCollectionController.UpdateDeck always asks to activate
+            # the deck on exit, even for an untouched copy of a saved draft.
+            # Only the native PUT for that same draft may omit the roster.
+            if (method == 'PUT' and active is True and not current['is_current']
+                    and 0 < len(current['user_cards']) < 26 and 0 < len(ids) < 26):
+                require(number(body['id'], 1) == key)
+                if 'user_cards' not in body:
+                    require(body.keys() <= {'id', 'is_current', 'date_created', 'date_modified'})
+                    return current
+                # Save changed drafts through normal validation and sync, but
+                # leave the playable deck selected on the server.
+                active = False
             self.update_collection(dict(kind='create' if method == 'POST' else 'edit',
                                         before=before, key=key, name=name, faction=faction,
                                         instances=ids, active=active))

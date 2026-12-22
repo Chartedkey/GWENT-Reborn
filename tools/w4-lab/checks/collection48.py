@@ -218,7 +218,29 @@ def run(root, launcher, deploy, server):
         assert len(restored) == len(before) + 1 and restored[:-1] == before
         saved = restored[-1]
         assert saved == {k:v for k,v in new.items() if k not in ("date_created", "date_modified")}
+        # DBSaveDeckState calls UpdateDeck even on an unchanged editable copy.
+        # UserDeck then omits user_cards, name and faction but still sets is_current.
+        exit_path = account+"decks/5?_version=14&_data_version=431"
+        leave = dict(id=5, is_current=True, date_created=None, date_modified=None)
+        with patch.object(pilot, "update_collection", wraps=pilot.update_collection) as writes:
+            assert req("PUT", exit_path, leave) == saved
+            assert req("PUT", exit_path, dict(id=5, is_current=True)) == saved
+            writes.assert_not_called()
+        assert get("decks") == restored
+        req("PUT", exit_path, dict(leave, id=1), 409)
         req("PUT", account+"decks/5", dict(is_current=True), 409)
+        partial = dict(leave, name="Черновик Эитнэ", faction=deck["faction"],
+                       user_cards=deck["user_cards"][:3], user_id=0)
+        edited = req("PUT", exit_path, partial)
+        assert not edited["is_current"] and edited["user_cards"] == partial["user_cards"]
+        assert edited["name"] == partial["name"]
+        req("PUT", exit_path, dict(partial, user_cards=partial["user_cards"][1:]), 409)
+        req("PUT", exit_path, dict(partial, user_cards=partial["user_cards"][:2]*2), 409)
+        req("PUT", exit_path, dict(partial, user_cards=[dict(id=999999)]), 409)
+        pilot.client = client = start()
+        assert get("decks") == before + [edited]
+        assert req("PUT", exit_path, leave) == edited
+        print("PASS draft exit, no redundant write, partial edit, validation and restart")
         assert internal("GET", battle)["Name"] == original["decks"][0]["name"]
         req("PUT", account+"decks/5", dict(deck, is_current=True, name="Новая колода"))
         assert internal("GET", battle)["Name"] == "Новая колода"
