@@ -10,7 +10,7 @@ from profile_contract import shape, require, encode, text
 from store import uuid_text
 
 ZONE = timezone(timedelta(hours=3))
-ACTIONS = frozenset(('open', 'choose', 'buy', 'mill', 'mill_spares', 'craft', 'upgrade'))
+ACTIONS = frozenset(('open', 'choose', 'buy', 'mill', 'mill_selected', 'mill_spares', 'craft', 'upgrade'))
 
 
 class Service:

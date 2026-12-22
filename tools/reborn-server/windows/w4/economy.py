@@ -30,7 +30,7 @@ MILL_LEVEL = 3
 PREMIUM = "900001"  # Isolated fixture ID only, never send to a live game.
 FIELDS = {
     "craft": ("template", "premium"), "upgrade": ("instance",), "mill": ("instance",),
-    "mill_spares": (), "buy": (), "open": (), "open_premium": (), "choose": ("opening", "index"),
+    "mill_selected": ("ids",), "mill_spares": (), "buy": (), "open": (), "open_premium": (), "choose": ("opening", "index"),
 }
 
 
@@ -69,7 +69,7 @@ def _inventory(data):
     return owned, copies
 
 
-def _spares(data, copies):
+def _spares(data, copies, requested=None):
     # Prefer keeping instances already in decks. Different decks may use different
     # copies of the same card. Redirect displaced references within each deck.
     used = {ref["id"] for d in data["decks"] for ref in d["user_cards"]}
@@ -78,10 +78,12 @@ def _spares(data, copies):
         limit = CARDS[full_id // 100].limit
         if len(ids) <= limit:
             continue
-        ordered = sorted(ids, key=lambda i: (i not in used, i))
+        ordered = sorted(ids, key=lambda i: (i in requested if requested is not None else i not in used, i))
         keep[full_id] = ordered[:limit]
         for cid in ordered[limit:]:
             spare[cid] = full_id
+    if requested is not None and set(spare) != requested:
+        raise ValueError("Refresh the spare preview")
     for deck in data["decks"]:
         occupied = {ref["id"] for ref in deck["user_cards"]}
         for ref in deck["user_cards"]:
@@ -110,7 +112,7 @@ def _collection(data, action, args):
         _change(data, "Scraps", -cost)
         return dict(instance=_add(data, full_id), scraps=-cost)
 
-    if action != "mill_spares":
+    if action not in ("mill_spares", "mill_selected"):
         cid = args["instance"]
         if type(cid) is not int or cid not in owned:
             raise ValueError("Missing card instance")
@@ -140,7 +142,15 @@ def _collection(data, action, args):
             deck["user_cards"] = [x for x in refs if x["id"] != cid]
         remove = [cid]
     else:
-        remove = _spares(data, copies)
+        requested = None
+        if action == "mill_selected":
+            ids = args["ids"]
+            if (type(ids) is not list or not 0 < len(ids) <= 100000
+                    or any(type(i) is not int or i not in owned for i in ids)
+                    or len(ids) != len(set(ids))):
+                raise ValueError("Invalid spare list")
+            requested = set(ids)
+        remove = _spares(data, copies, requested)
         if not remove:
             raise ValueError("No spare copies")
     scraps = powder = 0

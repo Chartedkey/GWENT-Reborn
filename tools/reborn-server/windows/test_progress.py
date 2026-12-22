@@ -65,6 +65,44 @@ class Integration(unittest.TestCase):
     def view(self, user):
         return self.send('profile-view', id=user['profile'])
 
+    def test_collection_commands(self):
+        import delivery
+        def sync(*events):
+            return self.link(self.home, packet(self.p,events=list(events)))['result']
+        def command(kind, **fields):
+            at=datetime.now(timezone.utc)
+            return dict(id=uid(), action='manage', at=quests.stamp(at),
+                        day=rewards.game_day(at, ZONE, rewards.DEFAULT_RESET),
+                        update=dict(kind=kind, **fields))
+        def data():
+            return sync()['snapshot']['data']
+        first, = data()['decks']
+        ids = [r['id'] for r in first['user_cards']]
+        fields = dict(key=2, name='Вторая', active=True, faction=first['faction'],
+                      instances=ids, before=delivery.roster_stamp(data()))
+        invalid = command('create', **dict(fields, instances=ids[:-1]))
+        self.assertEqual(sync(invalid)['responses'][0]['status'], 'conflict')
+        create = command('create', **fields)
+        one = sync(create)
+        self.assertEqual(sync(create)['snapshot'], one['snapshot'])
+        self.assertEqual(sync(command('create',**fields))['responses'][0]['status'],'conflict')
+        self.assertEqual([d['is_current'] for d in data()['decks']],[False,True])
+        self.assertEqual(sync(command('favourite_faction',value=first['faction']))['collection48']['favourite_faction'], first['faction'])
+        sync(command('seen',ids=[ids[1]]))
+        self.assertEqual(data()['cards'][1]['state'],'Seen')
+        backup = self.send('backup')
+        drop = command('delete',key=2,before=delivery.roster_stamp(data()))
+        sync(drop)
+        self.assertEqual(data()['decks'],[first])
+        self.assertEqual(sync()['collection48']['last_deck'],2)
+        core.recovery.replace(self.worker, backup['name'], backup['sha256'])
+        core.prepare(self.config)
+        self.assertEqual(len(data()['decks']),2)
+        self.assertEqual(sync()['collection48']['favourite_faction'],first['faction'])
+        sync(drop)
+        self.assertEqual(data()['decks'],[first])
+        self.assertFalse(self.link(self.peer,packet(self.q))['result']['collection48'])
+
     def test_isolation_backup_replay(self):
         user = self.p
         first = self.link(self.home, packet(user))['result']

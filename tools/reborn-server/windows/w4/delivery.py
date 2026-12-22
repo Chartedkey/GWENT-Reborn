@@ -1,5 +1,6 @@
 """Transactional replay of a synthetic device's pending work. No network listener."""
 from collections import Counter
+from hashlib import sha256
 from datetime import datetime
 import json
 from uuid import uuid4
@@ -10,7 +11,7 @@ import rewards
 from economy import _inventory, _opening
 from kegs import CARDS
 from progression import _record, verified_owner
-from profile_contract import encode, number, parse, shape, text
+from profile_contract import encode, number, parse, shape, text, require
 from store import Conflict, uuid_text
 
 
@@ -42,12 +43,103 @@ def edit(data, key, name, instances):
     current["user_cards"] = [dict(id=ref, card_definition=None, state="New") for ref in instances]
 
 
+
+# These settings travel beside the v1 snapshot so pre-W4.8 clients can still
+# download it. The same ledger transaction covers both settings and collection.
+FACTIONS = {2: 'Monster', 4: 'Nilfgaard', 8: 'NorthernKingdom', 16: 'Scoiatael', 32: 'Skellige'}
+
+
+def preferences(db, uid):
+    row = db.execute("""SELECT result FROM w4_ledger WHERE profile_id=?
+                        AND operation LIKE 'preferences/%' ORDER BY revision DESC LIMIT 1""",
+                     (uid,)).fetchone()
+    return parse(row[0]) if row else {}
+
+
+def roster_stamp(data):
+    return sha256(json.dumps(data["decks"], sort_keys=True).encode()).hexdigest()
+
+
+def playable(data, selected):
+    if not selected or not 26 <= len(selected["user_cards"]) <= 41:
+        return False
+    try:
+        verify = dict(data, decks=[selected.copy()])
+        edit(verify, selected["id"], selected["name"], [c["id"] for c in selected["user_cards"]])
+        return True
+    except (ValueError, KeyError, IndexError):
+        return False
+
+
+def manage(data, prefs, player, update):
+    """Apply a non-spending edit on a queue copy or in the server transaction."""
+    kind = update["kind"]
+    if kind == "seen":
+        shape(update, ("kind", "ids"))
+        ids = update["ids"]
+        require(type(ids) is list and 0 < len(ids) <= 100000)
+        requested = {number(i, 1) for i in ids}
+        for card in data["cards"]:
+            if card["id"] in requested:
+                card["state"] = "Seen"
+        return
+    if kind in ("favourite_card_id", "favourite_faction"):
+        shape(update, ("kind", "value"))
+        value = update["value"]
+        if kind == "favourite_card_id":
+            require(number(value, 1) in _inventory(data)[0].values())
+        else:
+            require(value in (*FACTIONS.values(), "Neutral"))
+        prefs[kind] = value
+        return
+
+    require(update["before"] == roster_stamp(data))
+    decks = data["decks"]
+    key = number(update["key"], 1)
+    target = deck(data, key)
+    if kind == "delete":
+        shape(update, ("kind", "before", "key"))
+        require(target is not None)
+        prefs["last_deck"] = max(key, prefs.get("last_deck", 0))
+        decks.remove(target)
+        if target["is_current"]:
+            replacement = next((d for d in decks if playable(data, d)), None)
+            for d in decks:
+                d["is_current"] = d is replacement
+        return
+
+    shape(update, ("kind", "before", "key", "name", "faction", "instances", "active"))
+    require(kind in ("create", "edit") and type(update["active"]) is bool)
+    ids = update["instances"]
+    require(type(ids) is list and 26 <= len(ids) <= 41)
+    template = _inventory(data)[0].get(number(ids[0], 1), 0) // 100
+    require(template in CARDS and CARDS[template].tier == 1)
+    faction = FACTIONS.get(CARDS[template].faction)
+    require(faction and faction == update["faction"])
+    if kind == "create":
+        require(len(decks) < 256 and key == next_deck(data, prefs))
+        target = dict(id=key, faction=faction, is_current=False,
+                      user_id=player, user_cards=[dict(id=ids[0])])
+        decks.append(target)
+        prefs["last_deck"] = key
+    else:
+        require(target is not None and target["faction"] == faction)
+    edit(data, key, update["name"], ids)
+    if update["active"] or not any(d["is_current"] for d in decks):
+        for d in decks:
+            d["is_current"] = d is target
+
+
+def next_deck(data, prefs):
+    return max([prefs.get("last_deck", 0)] + [d["id"] for d in data["decks"]]) + 1
+
+
 def snapshot(db, uid):
     return parse(db.execute("SELECT payload FROM profile_state_v1 WHERE profile_id=?",
                             (uid,)).fetchone()[0])
 
 
-FIELDS = {"casual": ("score", "winner", "reason", "eligible"),
+FIELDS = {"manage": ("update",), "casual": ("score", "winner", "reason", "eligible"),
           "replace": ("quest",), "deck": ("key", "before", "name", "instances")}
 
 
@@ -75,7 +167,18 @@ def apply(db, owner, cmd, at, zone, reset):
                                winner=cmd["winner"], reason=cmd["reason"], eligible=goals)
     head = verified_owner(db, *owner)
     data = snapshot(db, uid)
-    if action == "replace":
+    prefs = None
+    if action == "manage":
+        prefs = preferences(db, uid)
+        if _opening(db, uid, head) and cmd["update"]["kind"] not in (
+                "seen", "favourite_card_id", "favourite_faction"):
+            return dict(status="conflict")
+        try:
+            manage(data, prefs, player, cmd["update"])
+            encode(data, player)
+        except (ValueError, KeyError, TypeError, IndexError):
+            return dict(status="conflict")
+    elif action == "replace":
         packet = quests.load(db, uid, cmd["day"])
         if not quests.replace(packet, uuid_text(cmd["quest"]), cmd["at"]):
             return dict(status="conflict", accepted=packet and packet["replaced"])
@@ -90,7 +193,10 @@ def apply(db, owner, cmd, at, zone, reset):
         except ValueError:
             return dict(status="conflict", server=current)
     response = dict(status="accepted", revision=head + 1)
-    _record(db, uid, player, head, "offline/" + cmd["id"], data, response)
+    if prefs is not None and prefs != preferences(db, uid):
+        _record(db, uid, player, head, "preferences/" + cmd["id"], data, prefs)
+    else:
+        _record(db, uid, player, head, "offline/" + cmd["id"], data, response)
     return response
 
 
@@ -124,7 +230,7 @@ def exchange(lab, installation, player, profile, events, *, at, zone, reset, res
             _record(db, profile, player, head, "schedule/" + str(uuid4()), snapshot(db, profile),
                     dict(first=days[0]["day"], last=days[-1]["day"]))
         crowns = {p["day"]: matches._crowns(db, profile, p["day"]) for p in days}
-        result = dict(data=snapshot(db, profile), days=days, crowns=crowns, responses=responses)
+        result = dict(data=snapshot(db, profile), collection48=preferences(db, profile), days=days, crowns=crowns, responses=responses)
         if with_head:
             result["revision"] = verified_owner(db, *owner)
         return result

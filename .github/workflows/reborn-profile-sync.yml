@@ -1,7 +1,7 @@
-name: Server 0.2.13 profile transfer
+name: Server 0.2.14 profile transfer
 on:
   push:
-    branches: [dev/w474-history]
+    branches: [dev/server-0214]
     paths-ignore: [tools/reborn-server/windows-setup/W212.md]
 permissions:
   contents: read
