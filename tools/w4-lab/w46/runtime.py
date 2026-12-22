@@ -129,6 +129,12 @@ class Pilot(Bridge):
                                         instances=ids, active=active))
         target = delivery.deck(self.data(), key)
         require(target)
+        # OnlineCollectionController.AddDeck dereferences ModifiedDate.Value
+        # before closing Saving Deck. Mirror the native UTC format on the wire
+        # only. A local timestamp must never alter the synchronized snapshot.
+        if method == 'POST':
+            stamp = now().strftime('%Y-%m-%dT%H:%M:%S')
+            return dict(target, date_created=stamp, date_modified=stamp)
         return target
 
     def route(self, handler, method, path, body):

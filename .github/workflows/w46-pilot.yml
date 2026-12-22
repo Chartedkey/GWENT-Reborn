@@ -1,7 +1,7 @@
-name: W4.8 profile and collection on Windows and macOS
+name: W4.8.1 Saving Deck on Windows and macOS
 on:
   push:
-    branches: [dev/w48-collection]
+    branches: [dev/w481-saving-deck]
     paths:
       - 'tools/w4-lab/**'
       - '.github/workflows/w46-pilot.yml'
@@ -91,7 +91,7 @@ jobs:
         with:
           persist-credentials: false
           path: paired-server
-          ref: da90542cfa85443bb1e69ec8c082886320aefdac
+          ref: 002ac06c6d71bd27c31ed77610505e6680aa56cc
           sparse-checkout: tools
       - name: Exercise collection through staged launcher and 0.2.14 worker
         run: python -I -X utf8 -B tools/w4-lab/checks/collection48.py candidate paired-server schema

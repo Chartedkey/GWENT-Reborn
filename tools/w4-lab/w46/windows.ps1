@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
-$version = '0.3.3-test.42'
+$version = '0.3.3-test.43'
 $outer = Join-Path $env:RUNNER_TEMP 'pilot'
 $portable = Join-Path $outer 'Reborn-W46'
 $core = Join-Path $portable "Core/Windows/$version"
 $cache = $env:RUNNER_TEMP
 $archive = Join-Path $cache 'w36.zip'
-curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.41/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'f2f0b9d06e2dbc30b1165789b050eb7ea9d14fca5e39771f60c4c847c196dc4a') { throw 'Baseline mismatch' }
+curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.42/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '16cc542b619458b34d9d4a17b75caa6b73a1c0a59a895ae01d9bb7d27a3c4215') { throw 'Baseline mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath $core
 Push-Location candidate/windows
 dotnet build Launcher/Launcher.csproj -c Release -p:Version=$version -p:DebugType=None
@@ -41,11 +41,11 @@ exit /b %errorlevel%
     & cmd.exe /d /c $compile
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
 $old = Join-Path $cache 'W46 prior'
-$prior = Join-Path $old 'Core/Windows/0.3.3-test.41'
+$prior = Join-Path $old 'Core/Windows/0.3.3-test.42'
 Expand-Archive -LiteralPath $archive -DestinationPath $prior
 Copy-Item -LiteralPath $entry -Destination "$old/GWENT Reborn.exe"
 $prevDigest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.41`n$prevDigest`n")
+[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.42`n$prevDigest`n")
 dotnet run --project Tests/Tests.csproj -c Release -- --m42-casual-update "$old" assets
 if ($LASTEXITCODE) { throw 'Upgrade or rollback failed' }
 Pop-Location

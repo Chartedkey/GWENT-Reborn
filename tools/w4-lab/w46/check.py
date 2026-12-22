@@ -127,6 +127,8 @@ def exercise(home, config, uid, previous, lan):
         starter = send(account + '/decks')['items'][0]
         created = send(account + '/decks', dict(starter, name='W48', is_current=True))
         check(created['id'] != starter['id'] and created['is_current'], 'New selection')
+        datetime.strptime(created['date_modified'], '%Y-%m-%dT%H:%M:%S')
+        check(created['date_created'] == created['date_modified'], 'Missing deck timestamps')
         send(account + '/factions/favourite', dict(faction=starter['faction']))
         check(scope['load_data'](uid)['favourite_faction'] == starter['faction'], 'Favourite')
         send(account + '/transactions', dict(total_price=0, products=[dict(product_id=1)]), 409)

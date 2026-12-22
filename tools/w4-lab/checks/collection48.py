@@ -6,6 +6,7 @@ Only loopback requests, temporary accounts and generated balances. No assets req
 """
 from contextlib import contextmanager, closing
 from copy import deepcopy
+from datetime import datetime
 from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import HTTPServer
@@ -25,7 +26,16 @@ def worker(server):
     import economy
     from profile_contract import encode
 
-    test = Integration()
+    from test_progress import bind
+
+    class ElfProfile(Integration):
+        def start(self, installation, anchor, local):
+            index = w4.CANDIDATES.index("snapshot3-scoiatael-elf-swarm")
+            body = bind(anchor, local, index=index)
+            account = self.link(installation, body)
+            return dict(body, profile=account["profile"])
+
+    test = ElfProfile()
     try:
         test.setUp()
         row = test.p
@@ -186,8 +196,26 @@ def run(root, launcher, deploy, server):
         req("PUT", account+"decks/4", dict(deck, is_current=True))
         assert internal("GET", battle)["Name"] == "Clone"
         req("DELETE", account+"decks/4")
-        assert req("POST", account+"decks", deck)["id"] == 5
+        # OnlineCollectionController.AddDeck reads ModifiedDate.Value BEFORE
+        # notifying the UI that it can dismiss the Saving Deck popup.
+        request = dict(id=0, user_id=0, name="###1", faction=deck["faction"],
+                       date_created=None, date_modified=None, user_cards=deck["user_cards"][:1])
+        assert original["cards"][0]["card_definition"]["card_template_id"] == 200166
+        new = req("POST", account+"decks?_version=14&_data_version=431", request)
+        assert new["id"] == 5 and not new["is_current"] and new["name"] == request["name"]
+        assert new["user_cards"] == request["user_cards"]
+        for field in ("date_modified", "date_created"):
+            datetime.strptime(new[field], "%Y-%m-%dT%H:%M:%S")
+        assert new["date_created"] == new["date_modified"]
+        pilot.client = client = start()
+        saved, = [d for d in get("decks") if d["id"] == new["id"]]
+        assert saved == {k:v for k,v in new.items() if k not in ("date_created", "date_modified")}
+        req("PUT", account+"decks/5", dict(is_current=True), 409)
+        assert internal("GET", battle)["Name"] == original["decks"][0]["name"]
+        req("PUT", account+"decks/5", dict(deck, is_current=True, name="Новая колода"))
+        assert internal("GET", battle)["Name"] == "Новая колода"
         req("DELETE", account+"decks/5")
+        print("PASS Saving Deck: leader only, creation dates, restart, completion and selection")
         req("DELETE", account+"decks/5", expected=409)
         req("POST", account+"cards/mill", dict(items=[dict(id=100001)]), 409)
         req("POST", account+"cards/mill", dict(items=batch["items"]*2), 409)

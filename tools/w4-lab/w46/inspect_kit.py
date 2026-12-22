@@ -51,3 +51,9 @@ if not (profile_contract.MAX_SIZE == 20_000_000 and callable(delivery.manage)
         and callable(w46_runtime.Pilot.change_deck)):
     raise ValueError("Missing W4.8 profile integration")
 print("Packaged W4.8 collection and profile limits OK")
+
+# The updater must replace the W4.8 adapter even on an already prepared client.
+expected = Path(__file__).with_name('runtime.py').read_text(encoding='utf8')
+if Path(w46_runtime.__file__).read_text(encoding='utf8') != expected:
+    raise ValueError('Packaged W4 deck adapter differs from the tested module')
+print('W4.8.1 Saving Deck adapter verified')
