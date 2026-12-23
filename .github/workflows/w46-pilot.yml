@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
+          - os: macos-15
             platform: mac
             wheel: websockets-mac
             ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
