@@ -38,6 +38,11 @@ try {
     $policy = $assembly.GetType('RebornVoice.PilotPolicy', $true)
     $select = $policy.GetMethod('Select', [Reflection.BindingFlags]'Static,NonPublic')
     if ($select.Invoke($null, @('starters-ru')).Length -ne 324) { throw 'C.4 catalog mismatch' }
-    Write-Output 'Voice C.4 shipped module accepted a local MODE marker and refused UNC, relative, missing and linked folders'
+    $session5 = [IO.Directory]::CreateDirectory((Join-Path $root 'Game/Client/Plugins/RebornVoice.C5')).FullName
+    [IO.File]::WriteAllText((Join-Path $session5 'MODE'), "collection-ru`n")
+    $null = [IO.Directory]::CreateDirectory((Join-Path $root 'Dependencies/RebornVoice.C5'))
+    if ($read.Invoke($null, @($session5)) -ne 'collection-ru' -or !$open.Invoke($null, @($session5))) { throw 'Collection marker or folder missing' }
+    if ($select.Invoke($null, @('collection-ru')).Length -ne 998) { throw 'Collection catalog mismatch' }
+    Write-Output 'Voice C.5 shipped module accepted a local MODE marker and refused UNC, relative, missing and linked folders'
 }
 finally { [IO.Directory]::Delete($root, $true) }

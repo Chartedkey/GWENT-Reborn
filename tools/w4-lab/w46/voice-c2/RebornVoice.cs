@@ -12,7 +12,7 @@ using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.4", "0.4.0", "GWENT: Reborn")]
+[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice", "0.5.0", "GWENT: Reborn")]
 [assembly: MelonGame("CDProjektRED", "Gwent")]
 
 namespace RebornVoice
@@ -39,9 +39,10 @@ namespace RebornVoice
             string requested = Environment.GetEnvironmentVariable("REBORN_VOICE_C11_MODE");
             catalog = PilotPolicy.Select(requested);
             if (catalog == null) return;
-            bool combined = requested == "starters-ru";
+            bool full = requested == "collection-ru";
+            bool combined = full || requested == "starters-ru";
             if (requested == "leaders-ru") label = "[Voice C.3] ";
-            if (combined) label = "[Voice C.4] ";
+            if (combined) label = full ? "[Voice C.5] " : "[Voice C.4] ";
             string directory;
             string mode;
             try
@@ -51,7 +52,7 @@ namespace RebornVoice
                 {
                     string client = Path.GetDirectoryName(Application.dataPath);
                     if (string.IsNullOrEmpty(client)) return;
-                    string name = combined ? "RebornVoice.C4" : requested == "leaders-ru" ? "RebornVoice.C3" : "RebornVoice.C2";
+                    string name = full ? "RebornVoice.C5" : combined ? "RebornVoice.C4" : requested == "leaders-ru" ? "RebornVoice.C3" : "RebornVoice.C2";
                     directory = Path.Combine(Path.Combine(client, "Plugins"), name);
                 }
                 mode = LocalPack.ReadMode(directory);

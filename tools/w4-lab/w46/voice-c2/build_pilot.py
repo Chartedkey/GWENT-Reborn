@@ -31,18 +31,26 @@ def generate_table(path):
     if (len(combined) != 324 or len(pilot['C4_AUDIO']) != 320 or
             any(combined.get(k) != pin for k, pin in rows.items())):
         raise ValueError('Unexpected starter deck catalog')
+    full = pilot['C5_LINES']
+    if (len(full) != 998 or len(pilot['C5_AUDIO']) != 882 or
+            len({card for card, _ in full}) != 303 or not combined.items() <= full.items() or
+            list(full.items())[:len(combined)] != list(combined.items())):
+        raise ValueError('Unexpected collection catalog or changed legacy prefix')
     entries = []
-    for (card, key), (size, pin) in combined.items():
+    for (card, key), (size, pin) in full.items():
         if (type(card) is not int or not re.fullmatch('[a-zA-Z0-9_.]+', key)
-                or not re.fullmatch('[a-f0-9]{64}', pin) or not 44 < size <= 1280 * 1024
-                or pilot['C4_AUDIO'][key + '.ru.wav'] != (size, pin)):
+                or not re.fullmatch('[a-f0-9]{64}', pin) or not 44 < size <= 1408 * 1024
+                or pilot['C5_AUDIO'][key + '.ru.wav'] != (size, pin)):
             raise ValueError('Invalid pilot record')
         entries.append(f'new Line({card}, "{key}", "{pin}", {size})')
     leader_ids = sorted({card for card, _ in rows})
     if {k: v for k, v in combined.items() if k[0] in leader_ids} != rows:
         raise ValueError('Leader mapping mismatch')
     path.write_text('namespace RebornVoice { internal static partial class PilotPolicy {'
-                    ' internal static readonly Line[] Starters = {' + ','.join(entries) + '};'
+                    ' internal static readonly Line[] Collection = {' + ','.join(entries) + '};'
+                    ' internal static readonly Line[] Starters = StarterLines();'
+                    f' private static Line[] StarterLines() {{ var lines = new Line[{len(combined)}];'
+                    ' System.Array.Copy(Collection, lines, lines.Length); return lines; }'
                     ' internal static readonly Line[] Leaders = System.Array.FindAll(Starters, line => '
                     + ' || '.join(f'line.Card == {card}' for card in leader_ids) + '); }}', encoding='ascii')
 

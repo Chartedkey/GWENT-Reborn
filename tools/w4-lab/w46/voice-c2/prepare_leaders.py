@@ -23,13 +23,13 @@ def verified(path, digest):
     return path
 
 
-def convert(data):
+def convert(data, max_kib=1280):
     pcm = subprocess.run([
         'ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'pipe',
         '-f', 'mp3', '-i', 'pipe:0', '-t', '8', '-map', '0:a:0', '-ar', '48000',
         '-ac', '2', '-f', 's16le', 'pipe:1'
     ], input=data, stdout=subprocess.PIPE, timeout=12, check=True).stdout
-    if len(pcm) > 1280 * 1024 - 44 or len(pcm) % 4 or not any(pcm):
+    if len(pcm) > max_kib * 1024 - 44 or len(pcm) % 4 or not any(pcm):
         raise ValueError('Invalid or oversized PCM')
     out = io.BytesIO()
     with wave.open(out, 'wb') as audio:

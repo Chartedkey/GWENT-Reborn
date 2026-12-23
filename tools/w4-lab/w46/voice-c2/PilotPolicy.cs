@@ -5,7 +5,7 @@ namespace RebornVoice
 {
     internal static partial class PilotPolicy
     {
-        internal const int MaxFile = 1280 * 1024;
+        internal const int MaxFile = 1408 * 1024;
         internal const int MaxPack = 40 * 1024 * 1024;
         internal sealed class Line
         {
@@ -23,6 +23,7 @@ namespace RebornVoice
 
         internal static Line[] Select(string mode)
         {
+            if (mode == "collection-ru") return Collection;
             if (mode == "starters-ru") return Starters;
             if (mode == "leaders-ru") return Leaders;
             if (mode == "foltest-ru") return Array.FindAll(Leaders, line => line.Card == 200168);

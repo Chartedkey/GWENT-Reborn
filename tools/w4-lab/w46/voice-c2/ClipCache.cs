@@ -25,9 +25,9 @@ namespace RebornVoice
 
         internal static ClipCache Open(string session)
         {
-            // Game/Client/Plugins/RebornVoice.C4 holds only the temporary MODE marker.
+            // Game/Client/Plugins/RebornVoice.C4 or C5 holds only the temporary MODE marker.
             var dir = new DirectoryInfo(LocalPack.Require(session));
-            if (dir.Name != "RebornVoice.C4" || dir.Parent.Name != "Plugins" ||
+            if ((dir.Name != "RebornVoice.C4" && dir.Name != "RebornVoice.C5") || dir.Parent.Name != "Plugins" ||
                 dir.Parent.Parent.Name != "Client" || dir.Parent.Parent.Parent.Name != "Game")
                 throw new InvalidDataException("Unexpected voice session location");
             string root = dir.Parent.Parent.Parent.Parent.FullName;

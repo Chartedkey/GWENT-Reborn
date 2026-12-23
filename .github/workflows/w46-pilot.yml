@@ -1,7 +1,7 @@
-name: Windows test.49 · Voice C.4 and W4.9
+name: Windows test.50 · Voice C.5 and W4.9
 on:
   push:
-    branches: [dev/voice-c4-starters]
+    branches: [dev/voice-c5-collection]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
@@ -47,7 +47,7 @@ jobs:
           cp adapter/tools/{profile_sync,profile_contract}.py candidate/tools/
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
-      - name: Check combined C.4 pack import, recovery and legacy modes
+      - name: Check full Russian pack import, recovery and legacy modes
         if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_session.py candidate/tools
       - name: Check the compiled voice plugin on a fixed Windows drive

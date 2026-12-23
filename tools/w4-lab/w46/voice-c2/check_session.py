@@ -124,5 +124,6 @@ if len(sys.argv) == 2:
     # CI runs this entry point on the staged Windows launcher without private media.
     import runpy
     runpy.run_path(str(Path(__file__).with_name('check_starters.py')))
+    runpy.run_path(str(Path(__file__).with_name('check_collection.py')))
 
 print('Voice C.2/C.3 optional import, isolation, recovery, diagnostics and integrity OK')

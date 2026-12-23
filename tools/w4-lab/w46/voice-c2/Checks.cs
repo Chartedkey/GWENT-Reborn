@@ -60,8 +60,8 @@ internal static class Checks
         }
         Console.WriteLine("PASS: all 60 leader keys, PCM format, volume scaling, scope and truncation checks.");
         if (args.Length < 3) return;
-        var all = PilotPolicy.Select("starters-ru");
-        Require(all.Length == 324 && all.Select(row => row.Key).Distinct().Count() == 320, "Combined keys");
+        var all = PilotPolicy.Select("collection-ru");
+        Require(all.Length == 998 && all.Select(row => row.Key).Distinct().Count() == 882, "Combined keys");
         var clips = new ClipCache(args[2]);
         int peak = 0;
         var first = clips.Get(all[0]);
@@ -93,6 +93,6 @@ internal static class Checks
             Require(empty.Get(all[0]) != null, "Repaired clip");
         }
         finally { testDir.Delete(true); }
-        Console.WriteLine("PASS 324 routes, sharing, eviction, corruption and recovery. Peak cached bytes " + peak);
+        Console.WriteLine("PASS 998 routes, sharing, eviction, corruption and recovery. Peak cached bytes " + peak);
     }
 }
