@@ -41,6 +41,21 @@ def check(home):
             if corrupt:
                 refuse(pilot.import_pack, home, archive)
                 assert not list((home / 'Dependencies').iterdir())
+        first = home / 'synthetic.zip.001'
+        second = home / 'synthetic.zip.002'
+        payload = archive.read_bytes()
+        half = len(payload) // 2
+        first.write_bytes(payload[:half])
+        refuse(pilot.import_pack, home, first)
+        second.write_bytes(payload[half:])
+        limit = pilot.ZIP_LIMIT
+        try:
+            pilot.ZIP_LIMIT = len(payload) - 1
+            refuse(pilot.import_pack, home, first)
+        finally:
+            pilot.ZIP_LIMIT = limit
+        assert not list((home / 'Dependencies').iterdir())
+        pilot.import_pack(home, first)
     pilot.import_pack(home, archive)
     pilot.import_pack(home, archive)
     dll, folder = pilot.targets(home, pilot.C4_NAME)

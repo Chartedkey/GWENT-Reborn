@@ -460,12 +460,41 @@ def import_pack(root, source):
         pack, audio = identify([item.name for item in source.iterdir()])
         install_pack(root, pack, audio, lambda name, limit: small_file(source / name, limit))
         return
-    info = source.stat()
-    if not stat.S_ISREG(info.st_mode) or info.st_size > ZIP_LIMIT:
+    if source.name.lower().endswith(".zip.001"):
+        # Two consecutive byte ranges of one ZIP. Keep RAM bounded and use
+        # the same member and checksum verification as a standalone import.
+        second = ordinary(source.with_suffix(".002"))
+        if not second.exists():
+            raise ValueError("Place both .zip.001 and .zip.002 in the same folder.")
+        with tempfile.TemporaryFile() as joined:
+            for part in (source, second):
+                size = zip_size(part)
+                if joined.tell() + size > ZIP_LIMIT:
+                    raise ValueError("Combined voice ZIP exceeds its limit.")
+                with part.open("rb") as stream:
+                    remaining = size
+                    while remaining:
+                        chunk = stream.read(min(remaining, 1024**2))
+                        if not chunk:
+                            raise ValueError("Incomplete voice ZIP part.")
+                        joined.write(chunk)
+                        remaining -= len(chunk)
+            import_zip(root, joined, joined.tell())
+        return
+    import_zip(root, source, zip_size(source))
+
+
+def zip_size(path):
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= ZIP_LIMIT:
         raise ValueError("Expected a bounded voice ZIP file.")
+    return info.st_size
+
+
+def import_zip(root, source, size):
     with ZipFile(source) as archive:
         pack, audio = identify(archive.namelist())
-        if info.st_size > {C4_NAME: ZIP_LIMIT, C3_NAME: 40 * 1024**2}.get(pack, 1024**2):
+        if size > {C4_NAME: ZIP_LIMIT, C3_NAME: 40 * 1024**2}.get(pack, 1024**2):
             raise ValueError("Voice ZIP exceeds its limit.")
 
         def read(name, limit):

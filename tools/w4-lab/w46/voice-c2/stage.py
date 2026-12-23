@@ -36,6 +36,7 @@ def install(platform, root, change):
         Directory.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C3")) ||
         Directory.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C4"));''')])
         change(root / 'windows/Launcher/LauncherForm.cs', [
+            ('Voice C.1 ZIP (*.zip)|*.zip', 'Voice C.1 ZIP (*.zip, *.zip.001)|*.zip;*.zip.001'),
             ('(VoicePilotMode.RuPcm, "RU PCM")', '''(VoicePilotMode.RuPcm, "RU PCM"),
                 (VoicePilotMode.FoltestRu, T("RU · Фольтест (C.2)", "RU · Foltest (C.2)")),
                 (VoicePilotMode.LeadersRu, T("RU · Лидеры (C.3)", "RU · Leaders (C.3)")),
