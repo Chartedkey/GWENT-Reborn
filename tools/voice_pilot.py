@@ -2,29 +2,31 @@
 import argparse
 from contextlib import contextmanager
 import hashlib
-import io
 import os
 from pathlib import Path
 import stat
 import tempfile
-from zipfile import BadZipFile, ZipFile, is_zipfile
+from zipfile import BadZipFile, ZipFile
 
 NAME = "RebornVoice.C1"
 DLL = "RebornVoice.dll"
 KEY = "CIRI_CIRILLA_01040512"
 FOLTEST = "foltest-ru"
 LEADERS = "leaders-ru"
+STARTERS = "starters-ru"
+C4_NAME = "RebornVoice.C4"
 C3_NAME = "RebornVoice.C3"
 C2_NAME = "RebornVoice.C2"
 C2_DLL = C2_NAME + ".dll"
-C2_SHA = "26e6a48fc6eaf2ffae446327e52281856ee663f064609d10e9468e7c6986d2e4"
+C2_SHA = "599625faa54304d22809fa82cd5453560c3d15cc62c3cbf30974568d6718df36"
 # Earlier builds are recognized for cleanup only, never for playback.
 C2_PREVIOUS_SHA = {
+    "26e6a48fc6eaf2ffae446327e52281856ee663f064609d10e9468e7c6986d2e4",
     "37c423b84645db97c23d37c41a04d04ab5d33850e0a5bf5a9fdcee469f48b4a2",
     "588e19006e4e14412329a4c64161c4f22702d82583ecb534ca34ee7d62313a00",
     "66a1375e374debbccfeb551b3e3c2f397317c940336c5c2cdde1773e28322191",
 }
-MODES = ("disabled", "en-wem", "ru-pcm", FOLTEST, LEADERS)
+MODES = ("disabled", "en-wem", "ru-pcm", FOLTEST, LEADERS, STARTERS)
 C3_LINES = {
     (131101, "ERDN_EREDIN_01040754"): (576232, "6edf1bb57d32e8b6f9501c2cf47519403b944740639f0cc38b279f7d429a45ad"),
     (131101, "ERDN_EREDIN_01040841"): (723688, "a08c8b4c86110f435f702d4e9b0d182e6078b420982fef1795a3d84ab733856f"),
@@ -88,6 +90,274 @@ C3_LINES = {
     (201597, "SAY.Battlecries_part3.48"): (631528, "11095606d66b26aaeaee917b816e5527239d4eda0c8396b40ee843c0d0348f52"),
 }
 C3_AUDIO = {key + ".ru.wav": pin for (_, key), pin in C3_LINES.items()}
+C4_LINES = {
+    **C3_LINES,
+    (112102, "GRLT_GERALT_01054169"): (350440, "fd7d336a47e918bc512d3c468dade20d9bd124430fa710a5772a821fe6681957"),
+    (112102, "GRLT_GERALT_01129033"): (373480, "9ec605755c7cd2765fc3d6b6a079b8cae54c912418c566429b2a6a9042ee45e3"),
+    (112102, "SAY.Battlecries.1"): (594664, "e543a2d381b0326a0850338b8c72beb57ecd6fef42d70d62b6aa85a621b20cf9"),
+    (112102, "SAY.Battlecries.2"): (350440, "5abc23d90d807844291e90a8010be6232696e89a1d8e6c819a825d368e898a4e"),
+    (112102, "SAY.Battlecries.3"): (599272, "03c7edb6ec65bc79314f9b36bac4d3f905702d19ffee7b0fd852ccc535300245"),
+    (113208, "SAY.Battlecries.821"): (525544, "e6ccfc22404c75e171e1b879775bb56fb4c21accdca06884dec24b3af1a536fe"),
+    (122101, "BARN_BARON_00402523"): (488680, "eddae8e118f3241c9a902d02592eb8ea079668748d1ee0ad8def6d73f586678c"),
+    (122101, "BARN_Q102_00408798"): (511720, "51c4a1134011c7414bc3583249e9da099dd6ade67c14b9a95270ce8c815c3af6"),
+    (122101, "BARN_Q103_00473473"): (926440, "51af04c39093d87d6f46679019bf54a0d3ee291848cb59244a29b08fbe8338d6"),
+    (122101, "BARN_Q107_00515406"): (290536, "38710a44f15f0a48bdb45adae48ac71a64d5bf7ac66978ec1f46776bbae193f2"),
+    (122102, "ROCH_MQ3035_01064844"): (497896, "2b52d9324912f10dd0368026034a58b2bb1709eece84ade22e1692be33473193"),
+    (122102, "ROCH_ROCHE_00541126"): (451816, "a69a455bc21ca67c0590d65d212f1020a6e05449581839203b3cfafefbafed90"),
+    (122105, "DJKS_MQ3035_01067766"): (419560, "84399ca650f4e466d1d8bfb79dda62b8ca4ba135389b685acc9de0cf5094019d"),
+    (122105, "DJKS_Q303_00378559"): (806632, "3eeb92336b2dc064ccb76df49c155229a972f6c943d7ba54321e0d7b5399acb4"),
+    (122105, "DJKS_Q303_00417640"): (728296, "300a3b89e825fddb039feb6ec4cf48d50e339cde524c3a76bc629670d0e5feae"),
+    (122105, "DJKS_Q303_00486613"): (318184, "9d0a4ebd7f1b90d980463131d6d68bc3965d003aa1bf4ab6679976778314d089"),
+    (122106, "SHNI_Q601_01101942"): (751336, "7501f961748bb52d42d1eeb72672c49f9d45a8600e4f2bc46cf3699f0cd23e4b"),
+    (122106, "SHNI_Q602_01119358"): (387304, "f6f7409965f967cb3a60faeb485644718e86365ab545bab00a46fcefe66db897"),
+    (122106, "SHNI_SHANI_01130725"): (746728, "641b3fbaa0a06dc4e172e0dc84e92c8877741134362d667f5f1db1e733f5797d"),
+    (122203, "TALA_SQ315_01067599"): (1101544, "dbf312b565f5a9ad7b1ac56c075ba5c5a560cb051ef271bef17f1f01c05b4126"),
+    (122203, "TALA_SQ315_01067657"): (645352, "3f4e0abdf774d51116bfe2546b320004d963d2bc7a044f0be67a99021b2e1173"),
+    (122203, "TALA_SQ315_01067677"): (815848, "998829a18460dd40f789c48a36dadbef271d3ca42e097af0ffd808c7421d35a5"),
+    (122205, "SAY.Battlecries.29"): (700648, "71dbfbe0c6a20a1312c9910f40f7f77177fb6667756085af455e047185a67542"),
+    (122205, "SAY.Battlecries.30"): (654568, "73d407b9f7465eda65681424b2e3410e86e609967c7a1062fcb729307bbaaa5c"),
+    (122205, "SAY.Battlecries.31"): (1037032, "b36bbb1d3f7e03793443f6cd4e06deab7d7e8c61a4e1b759d5ab8b8615862961"),
+    (122207, "VO_DETM_200182_0001"): (567016, "521de59046daac1dd78c676417a985cdfca5d0368f4e6a47a650f04cccecc05e"),
+    (122207, "VO_DETM_200219_0001"): (553192, "d1d5d239e4bcd9365e830afbca1feb43ce0bab1a13643af50f7f1c537f75cf14"),
+    (122207, "VO_DETM_200338_0412"): (364264, "76a48e28ab69dc39f0d57c4789dae1544b7cc2da9c029bf1f0fc27769dd9750f"),
+    (122208, "VO_STEN_200046_0302"): (654568, "c689a7852f35931ba68e1cde574abe17d0b9767f9fe38968da3e059ed54a43ae"),
+    (122208, "VO_STEN_200046_0316"): (622312, "8bc88adca50742a93a626f3fd62cf27674f11ca678d1fe41574dde02b382383a"),
+    (122208, "VO_STEN_200098_0258"): (327400, "4a5bc726af7610d42e5ffd45c7e9883789bd1aac29dabf246b52f87c7ca6d768"),
+    (122214, "SAY.Battlecries.46"): (516328, "e27c96c0acffc0f20d61adef2ae65e500b85fed78e58710d46f320770cfb1419"),
+    (122214, "SAY.Battlecries.47"): (516328, "8cac4831721e24009336f91fa29d734713515bf02165b73f9f2ddb6ed61acf21"),
+    (122214, "SAY.Battlecries.48"): (414952, "e97ab4fcc0b1bf2f66e42e3849339c9aa8530900befda3487439fb7154b428e6"),
+    (122216, "SAY.Battlecries_part3.21"): (368872, "5bd96ccb0df7d83a49d425b0ec59cafbdfdbe85684259a9196c84c4a0c86f3cd"),
+    (122216, "SAY.Battlecries_part3.22"): (502504, "02b7a646337237bb7673133b29c14a60c29b8a40804036d24487431e4e1de6be"),
+    (122216, "SAY.Battlecries_part3.23"): (447208, "e601c2f8e0e75000cbd8d340d2ee4fa620ebc5f955036a797a4d9320cc4b21b7"),
+    (122307, "VO_NG01_003478_0008"): (502504, "2b74498a17922d6c401b60d77f52e5ae6ac0bc7e8864e1be38260a0ba1490e11"),
+    (122307, "VO_NG01_003478_0060"): (543976, "53bd5c0c76d4c416b065bafa7fc42ca2f12cf78d29b3520e6deadeb0c6a88400"),
+    (122307, "VO_NG01_003478_0126"): (437992, "8d5699f08981fbd1b5576db0d0f304a795a9f58aa1dc26450b57fb6c22fef9e8"),
+    (122310, "VO_ROS1_102779_0005"): (802024, "1eb3e6f9e21765524bd3b8bec3f0abbf908bfd6beb834534ac3cd3b3a65150c0"),
+    (122310, "VO_RS01_101992_0004"): (497896, "0b84233b7b6aa09d20aa6035ac7b8bacc932b403733e9ca96d37ddf09d56cf96"),
+    (122310, "VO_RS01_106541_0014"): (848104, "4152b416516467fbfba6102b65a8c0f6e1bb56932362b532e1e8231acfea64c7"),
+    (122311, "VO_ROS3_102779_0003"): (461032, "9d807ceb1ced24fefedf5f626e21995b64a2ce84251c3e23c0189b902dbd28c3"),
+    (122311, "VO_RS03_106543_0003"): (336616, "537b2006f11fdb8285bf22a64893300aac6b62011b4af7305fbac61a676d04b3"),
+    (122311, "VO_RS03_106543_0004"): (516328, "ce9545c958a3e70fdf4d1d2d473bb5918add1083a9d565cff2c05cd87588f68f"),
+    (122316, "TBAN2_VSET_00591990"): (336616, "3f1d1211ecbfa54821a24f3af4e88f083da1995af8953c46083bdcfc2a96626f"),
+    (122316, "TBAN2_VSET_00591997"): (470248, "60b9bf6659213db58f196b3a140c60e1ec28da4ff2bd78bb4665996ff352212f"),
+    (122316, "TBAN2_VSET_01044560"): (345832, "1535a24d813273a614f7bc230d552ae527393b6013b7c6de43c2c214368e2229"),
+    (122318, "VO_KE01_203352_0004"): (686824, "ec5e9e113659276a6362efe4da67a1472000c673b37588738ebcb0a43cab8fa7"),
+    (122318, "VO_KE01_203352_0006"): (737512, "b3943198318405176302d30934cec9e0be5c5543daef62a511a216ecf7ceff7e"),
+    (122403, "SAY.Battlecries.819"): (562408, "3b46725195ae3d44dd96cc6ccc65c053affa2d694ac6a020ca7fb4c2eff1f74c"),
+    (122403, "SAY.Battlecries.820"): (525544, "0a829f4215b2f4037b0670a8c477ea108523a4bb3ea81f1f4897b244681d7ee2"),
+    (122403, "SAY.Battlecries.821"): (525544, "e6ccfc22404c75e171e1b879775bb56fb4c21accdca06884dec24b3af1a536fe"),
+    (131102, "GEEL_Q311_00312005"): (608488, "322da0e4e7a3bd6861221aed2ab9a9b687d88a68078bdd6db5e2ac075272cb94"),
+    (131102, "GEEL_Q311_00312236"): (502504, "a663944ac8826785b72ffd1bb87e0d2b8ea1c991e174a745940fc1a74dc477f5"),
+    (132211, "nekker_scream_004"): (341304, "a13228e7ca5e4fb35c8d84b9e03fde52781ca6ef609b3ee94a96277ec9ace1df"),
+    (132211, "nekker_scream_006"): (286136, "a9cf68e7bdb7d7078a4616cabf6f4e875520256ae984e8c27f82a07be8bdaa40"),
+    (132305, "nekker_attack_004"): (246012, "bb3390655a2668814e4bfcbda5c5b15044e215df545edf6dc8d100a9c43a9e7d"),
+    (132305, "nekker_attack_009"): (225948, "f66ccee88c9d1ea27254cd1142d6071610a50f330750c61663089cfb5f353b92"),
+    (132305, "nekker_mumble_003"): (230964, "85472bcedeacb09db163fc395ebfc9e5ec1a4acefb1950f3233b622bb8b1375f"),
+    (142102, "SAY.Battlecries.139"): (507112, "8871f95887356c5573da3c0abc51a3d9fa63be86d637f2556534655e08227236"),
+    (142102, "SAY.Battlecries.140"): (820456, "ac0b0b70beeaf30cd651f37f7c47409441553658101bd12c4e45d6568589b090"),
+    (142102, "SAY.Battlecries.141"): (451816, "5ffc0d458e9e39b3afc74c32f28af998f86eabea9551e739170868e3b714f0fb"),
+    (142103, "VO_IORW_100241_4474"): (281320, "a29ac6f797c6a62849a06667d9de33732a8c923d3a7328df56121a4f8c3c8fec"),
+    (142103, "VO_IORW_101048_0181"): (461032, "f71212f88f6fc6ace308140e8fb2b5eead55dea484753d278ce4086c83c98684"),
+    (142103, "VO_IORW_101064_0046"): (548584, "e72009eca55a6a5b69ab842cfd40d20f39d3a127bd7d78f0bdea7f127ed1b0e8"),
+    (142103, "VO_IORW_102216_0006"): (497896, "9a73c44f69ffaf39d9ab9f4a9a481187f3f5f7a23a7a9de0c6238d20d7ae4b36"),
+    (142106, "SAY.Battlecries.152"): (663784, "1c8a1f1384cc97ce007b37725f202a6a95cf593a5dec448f4de63e2506602fb1"),
+    (142106, "SAY.Battlecries.153"): (691432, "f9f437d46c09051f0723bb7d45a10e5b8a41812aba0e0d6193bb14e2c3e3cde1"),
+    (142106, "SAY.Battlecries.154"): (673000, "c87e729b7d1717880410cbbc4dcf1e9cf689ebd01ba1826be679793b32524a3d"),
+    (142202, "IDEM_Q401_00517579"): (507112, "893111d81434eaa68d5d7ffff8b23ea29e8e6f09622779d319c7724ca02bd225"),
+    (142202, "IDEM_Q401_00532088"): (746728, "b64456300699cf1d8d94e942bf486ea0572e8adca652b85030ac3833b6b9b4fa"),
+    (142203, "SAY.Battlecries.771"): (659176, "98818a6b1dd365c37315df137a79a1d1d12430d30ec471033c569e28bc894bd4"),
+    (142203, "SAY.Battlecries.772"): (590056, "ef7bc1c7362312df91e0a6968bcc6e32b0d5c2fbdf9cc6779a28dc0b1b204180"),
+    (142203, "SAY.Battlecries.773"): (456424, "fc0210e700adcc7983ea7df47b3ddb34943b12f59c9967483ccd47d403b2b6b3"),
+    (142207, "SAY.Battlecries.161"): (391912, "b1c63c63863abb3868791f6fd6e3629c6ad8ae75cbc91341d1d2979325f94a25"),
+    (142207, "SAY.Battlecries.162"): (829672, "6c994d4c57d415d9b704ba243e84bddcbad8ae689b044690a55a0ff2158fc474"),
+    (142207, "SAY.Battlecries.163"): (898792, "24567280af8e24b23d4528daab27b05880a1c22036f7e79b71380342a5ae3fca"),
+    (142211, "SAY.Battlecries.183"): (507112, "e5b2f15e5853b62cb50c0705133fb2d23784df0ecec431f466fe6636af18a372"),
+    (142211, "SAY.Battlecries.184"): (792808, "8e2adcd929c4134c134a455a30a428fc2eda3637d2801e9b74485dbfd1119d61"),
+    (142211, "SAY.Battlecries.185"): (654568, "7071f19ff15f9364ff295d2de87219dcf26a1d8021c6e56b0613bf67648ce818"),
+    (142302, "VO_SF01_102746_0035"): (313576, "ccddb307596830efd1364ab02e51e2aa07f31132b651f6cc8d71b9700d3e8293"),
+    (142302, "VO_SF01_102746_0038"): (935656, "d7153d12120380504a124e44fce8410ede75ab481afd110f8ba472b7b591d533"),
+    (142302, "VO_SF01_102780_0001"): (405736, "8f555d572e8193da657db3e736e38a63434d23fc368e763963ab16d562fd23aa"),
+    (142303, "VO_SF02_101662_0066"): (281320, "279fc2a458fed4b0e6416cab07f7d13cadd8ba60ef2f6291676979586fe285bf"),
+    (142303, "VO_SF02_108969_0001"): (659176, "6b20e1fcbb6b1a6327436611efbfb31c60a1e1560c6de4acbf9159695842c021"),
+    (142305, "SCD1_VSET_00525271"): (345832, "75ed123d7604be3d0e027271c879e89fbc83798b33fb13b53e972db6ace73106"),
+    (142305, "SCD1_VSET_00525421"): (594664, "35f215b99f86870ba0b1e819ffd616d1f2ba1c7249cfcf5e67cc8d96063c359b"),
+    (142305, "SCD1_VSET_00525423"): (590056, "820df779928191dfe71ccc3eb0deee2aa9dcaef6206f03c3a46c663a143506b9"),
+    (142308, "VO_SWV2_202544_0023"): (350440, "1893811366c1f2f6eb113fbaa6c047839aa11f23cb9e8b50106f9f05fd7004d9"),
+    (142308, "VO_SWV2_202544_0046"): (1110760, "4ef10dec3feea7fd93795b139081590caced90eaa9508e33ebe8d8de344c20f1"),
+    (142308, "VO_SWV2_202969_0004"): (239848, "831f8fcbda5d8b771be1c90c8d078147760b3860e40a61023efb16ccb9d1fe96"),
+    (142309, "VO_SF01_102746_0042"): (484072, "290865020ee2bdf1df265b4c36d13400cedd8422eed054ac6e70e65870891843"),
+    (142309, "VO_SF01_102746_0054"): (507112, "ad7a9c976678985a52587e1a80e84a5d81f196687feb3f04e743cfb57b4e4ece"),
+    (142309, "VO_SF01_107685_0001"): (419560, "ebf62d105c2a0546a28390265b09f6ec2eab541e89b87ab3a4c0c3deb2cbbd1a"),
+    (142311, "SCD1_VSET_00525272"): (428776, "9aaf15ea2e92f3183d30c70059db9fc1d158fe558e5379487592c0fef50e3c8b"),
+    (142311, "SCD1_VSET_00526102"): (437992, "509eb09f8f0bc1a2b7cfce3d563f75703457954bed52e7d60018cf06fd7d5781"),
+    (142311, "SCD1_VSET_00526104"): (484072, "0bd06c407646086ae94b213ecdeec0e6270e05293e32a44e2002c27bca707904"),
+    (142312, "VBAN1_MQ1005_00357973"): (580840, "fd46046fffc58b9a918a888cf5d816566800947604d949ff2f3721ecc9e7720f"),
+    (142312, "VBAN1_MQ1005_00358151"): (1055464, "fcaa838eaf2ddcc0813902ae9cc0406c7d7bf52c974b9b8a246cebecabbfcafb"),
+    (142312, "VBAN1_VSET_00592242"): (576232, "4f1bc51d66964a7258c93a19dcf442a795570bb4163ce6c6708cb51ddeddfdbc"),
+    (142316, "VO_SWV5_202972_0004"): (497896, "f5aa1f1bcb095590ca948f5904e0cd1bf08705cd57f039c05661222a1d6739fa"),
+    (142316, "VO_SWV5_202972_0006"): (829672, "12461a6ab05708cf12f2622e009b0be07d3fdab9918b8c1c7eb8f317ecf4955c"),
+    (142316, "VO_SWV5_202972_0007"): (465640, "35b45602b245495715341e0e0da4329fa57875daf7c16eac7b5bbbd8a2486c62"),
+    (142317, "SCD34_VSET_01013371"): (723688, "7405cc7356bca6a4064b81af7478441a66ea434fbb21ac95bf208dcb6d43213a"),
+    (142317, "SCD34_VSET_01013381"): (308968, "b6c92534ca3dea42e596d17c1740941e11ddcfa3bb8be0d1bd2073a40d244ea8"),
+    (142317, "SCD34_VSET_01013385"): (387304, "8f9e6acc60e6df14ad626ffb93831872445cfb68e31adf471ff95974ccfd7ace"),
+    (142401, "SAY.Battlecries.788"): (295144, "6f88cb890074be367f9aec370a507faf12cbcc790b4ae84538da57e14c58cd49"),
+    (142401, "SAY.Battlecries.789"): (405736, "63af5d09b4b40277a9aa4a2e153d50aa686af0837ba580ab154db6431855e84e"),
+    (142401, "SAY.Battlecries.790"): (479464, "13fa982948399430eb7d05748abaa1544c3ff88e3038aafb7d7ca9f588b00865"),
+    (152107, "SAY.Battlecries.202"): (677608, "058bc66ee587c4709885d30cb6bb6c571df1bdf4375d62eac2a03ee4d6ea3d67"),
+    (152107, "SAY.Battlecries.203"): (834280, "b61239cbc20748cfaf0240aad42c1a567b15d33d2a63d231231a6da306cc7b32"),
+    (152107, "SAY.Battlecries.204"): (871144, "40ffccc471cec22434dfea86c243090905bd449ee1ec5802f9b30e6b3cf9f7cd"),
+    (152203, "SAY.Battlecries.804"): (617704, "cfd0c5a176eb5e5f1c757c5793ae031d8e9f5267340f849d8c1d719c5a8c3e9b"),
+    (152203, "SAY.Battlecries.805"): (861928, "ecaf4c57fc6a363f0d7db7e0243f8fa63fa8fb23741a6897f51dd8c91505e212"),
+    (152203, "SAY.Battlecries.806"): (548584, "f1f868574fccc1eb99dbdc462806131c17a7c1dded11b029f24010f5dacb8307"),
+    (152209, "MRKV_SQ201_00499647"): (981736, "68c65527beb244ef7642b5a58bacfbc41c4c50b6c8b3c49647bac64a61496c04"),
+    (152209, "MRKV_SQ201_00501979"): (751336, "6367ed3c2f59756494930b35a336ead2133b0b9230c343d223587f95f20a6379"),
+    (152209, "MRKV_SQ201_00504630"): (631528, "fc11b4ced8f1c714fe15dcca039c1fbd140b40354b7c848a0705da3ff5b9cd63"),
+    (152211, "SPR1_SHOP_00437650"): (285928, "84917184d55b499fe313f608e8528a1a009f6c37f12b2e0b48875eba7b63424e"),
+    (152211, "SPR1_SQ201_00499249"): (447208, "2a3cddc668898f64871bb22e000dcca39eea5b3a96d29d9e75ab12b474339866"),
+    (152211, "SPR1_VSET_00553157"): (433384, "420da48ceb4abb41da62e0b3d9a46ceb134d6a0b94490444b6bdb123ee55496a"),
+    (152214, "UDAL_Q201_00166303"): (281320, "59ff5f3ec47dbad6b9766b7aa7b48fd2e75c81bee78144ba4da5cef5f041f098"),
+    (152214, "UDAL_Q203_00501235"): (401128, "e20822a47276606f42111fcd03126783156b67c12e2a6423f1e152917808c580"),
+    (152214, "UDAL_UDALRYK_01039823"): (484072, "989605e5a00c96d9d369e5656decf8e1b49622325f970202425901ab1910b1e5"),
+    (152304, "SGD6_VSET_00544491"): (216808, "bf893a3e8cfe24bcabf94925ff45a9b96102d97b56630fb817da5bb4533d319c"),
+    (152304, "SGD6_VSET_00544501"): (502504, "a5851dc37944ebcc0d165703b06a385a328494503657339ec3f90c0230c75994"),
+    (152304, "SGD6_VSET_00544569"): (391912, "58839004d78005fca1b5390f900a64f336d469350454c5956ba095c6ac22e66b"),
+    (152306, "SBD1_MQ2002_00442097"): (908008, "a2fb36c0bdbfb9e22e0a4a39d1c26ef9231efa206df33e1432638cd5912ddc40"),
+    (152306, "SBD1_MQ2034_01028167"): (792808, "5ff04cdabc64f6e2261f3aa35fd3fc41f36a1ac90f55d668f811c7a8277420e0"),
+    (152306, "SBD1_Q202_00307483"): (414952, "55c8740727746f51a96444b838bac510a69c0f2c6916b73f8bd8e364e8bbfc94"),
+    (152310, "SPR2_VSET_00553534"): (465640, "2b1e4794a4fb21a2c50530696f303d763dad81766cd46437132897e33ebaf8f9"),
+    (152310, "SPR2_VSET_00553573"): (811240, "0288bf56b4e42f1b8e78aa265be6d1bc36bf51744f0cda51e902540dd534b7bf"),
+    (152310, "SPR2_VSET_00553583"): (742120, "ab641cb8e90a075fc8c6db1f7120162b381ee1f03860e655be1c4c7ca2cfeb3c"),
+    (152317, "SAR1_SHOP_00422532"): (507112, "e4372667f9ebd2e7e5dc0132dd2789fadf1177ac3a97f6580b97ccc34cddeaaf"),
+    (152317, "SAR1_SHOP_00434397"): (368872, "99500b26f6a29ca36e4b7a8aaa4461af82a7a4140251f84f845989c73cb89c7c"),
+    (152317, "SAR1_VSET_00550731"): (654568, "4a8bc66a2ce87b21cf36b8b8447d29b8c0287526d0fad31299c9b4a74283478e"),
+    (162104, "SAY.Battlecries.69"): (401128, "9d24cab375e1de13b71b284de2060761374493d6dd48a6aba1b69abaeeb6c9ee"),
+    (162104, "SAY.Battlecries.70"): (419560, "8c7b01a044e43b4fb72e7c8044dded7c68b00fc2ef0c9d7d9adcef136bce8b60"),
+    (162104, "SAY.Battlecries.71"): (285928, "7ff214b9335ed7b6712e252a95eddd835f93e462219aeaa1534ad01bd469ce44"),
+    (162105, "SAY.Battlecries.72"): (815848, "c4bd79b7e38dc228ba9253e3fdfdd975c18765690d2b620a3ba332493079a248"),
+    (162105, "SAY.Battlecries.73"): (571624, "7fbe166cc850ca6048b19fcef6a9a165379d809bc51b3013437bcdea5b91c62c"),
+    (162105, "SAY.Battlecries.74"): (631528, "835ab92e4b433efe253cbc89737c60c434a14ccefaab5e581dc39157013f1611"),
+    (162202, "SAY.Battlecries.75"): (387304, "518bc4d56590d175c769737cb7a65d99153aeb1abc298701f7dcb21c7b80a074"),
+    (162202, "SAY.Battlecries.76"): (474856, "c6eeff737de518e2857c0f96fffcc076f9424d7fd99dc0eb3e548085cc499cd1"),
+    (162202, "SAY.Battlecries.77"): (640744, "90d318d546f59c4ed5dc8dd29dcb6ba4c5f1ed6d68f218cc7afeb157a6f4015f"),
+    (162207, "VO_NM01_200049_0007"): (746728, "16dcc1a42303224faf86b3d866283ca718dbd34075ca22fb46c3a1f512ca2060"),
+    (162207, "VO_NM01_200057_0187"): (456424, "35590eb0943b843557246c694cc33d1cad5887350628bf99ba2f94f72618ec8e"),
+    (162207, "VO_NM01_200996_0005"): (590056, "d8e69fd3fd710916ff0ae6e6584a286c961faa6b52d5f37eb79b4f60aa6d1ede"),
+    (162210, "SAY.Battlecries.127"): (691432, "eddb63a8527451f596b7d0035b3db74b00086d485599b163205d168901c9bf72"),
+    (162210, "SAY.Battlecries.128"): (290536, "9570746c2ea5f96c914017ec12ec5afef0ed1981745baa71bac3e8e66b37a166"),
+    (162210, "SAY.Battlecries.129"): (511720, "b8cf503f0c5f58c56732d6366a1a9f642bfcff1983cc32da27bc9707cc7305dc"),
+    (162211, "SAY.Battlecries_part3.17"): (474856, "2ba64f1a31fcf020ed8e99318640c3b4b4f81411c6154986d7b9e422681343a4"),
+    (162211, "SAY.Battlecries_part3.18"): (497896, "d69b88b14b93cc587be5d6c1d97f8db47cb4f10cfb8dbc794a27a8fa69b5df9d"),
+    (162211, "SAY.Battlecries_part3.19"): (350440, "7ae72c651a8a3ee89bc4f712dab28f8912a13f4835459c06c212ca3441328c00"),
+    (162304, "SAY.Battlecries_part3.429"): (401128, "7bd43f1982dd0a5eb038a7d5d2e8cf0df7f3046a6c7f42b04457b7231fb6b735"),
+    (162304, "SAY.Battlecries_part3.430"): (732904, "a3036ac8488624d3006066de5ade30b1904bff443203a0cd159765379d61b154"),
+    (162304, "SAY.Battlecries_part3.431"): (723688, "353481c68053b350e2a0e49f655f233c0be73b64d3ac5f3d0f76586a09d17bff"),
+    (162401, "SAY.Battlecries_part3.385"): (778984, "02814a8e2d7dc4140932b0da32af451138b0fac2f048e8c50cfb975acfae9921"),
+    (162401, "SAY.Battlecries_part3.386"): (815848, "e6b50c570a423e5b6db927f07ed2935287a486ffb5e7ea618923813c5c3dc0b8"),
+    (162401, "SAY.Battlecries_part3.387"): (815848, "58794fda440c70b52d7f08aa59a74a4b7bc46d23cea7a5f0ad533aa3267b6015"),
+    (200032, "SAY.Battlecries.91"): (442600, "179e3eb692ccf097a0a166665a0f24de53d648e825210ac5062314eb8b05be0a"),
+    (200032, "SAY.Battlecries.92"): (608488, "6cf040cc94039407b280e3f68195a17eb73d6952e822d3019e208b2aed53b2cc"),
+    (200032, "SAY.Battlecries.93"): (613096, "0fe33bdb100315b8b872c7e457e3e8084cc9d4d2343c54f880a0754807d001d3"),
+    (200040, "SAY.Battlecries_part3.314"): (451816, "daa51b1f99aa234963e1e88c21a0d3f07cb82c27310b568ea0fd6622e6ba53a0"),
+    (200040, "SAY.Battlecries_part3.315"): (548584, "a55d12482bab67c7faa18203266319c983fe485b6d438080d26d190ddafc53bf"),
+    (200040, "SAY.Battlecries_part3.316"): (714472, "a98c201f490b0ee7076620697acd66f152b9268b284ec90555bcc3c6b0ea0fe8"),
+    (200043, "SAY.Battlecries_part3.129"): (557800, "b83213f1c5b6e238c722b29362ca99d34baf7f4b9feb49f9054c70edd9b7aab9"),
+    (200043, "SAY.Battlecries_part3.130"): (783592, "24c36bae1208f627d177bafc701ce1f17ba614c016d3b77e3031021a1105be60"),
+    (200043, "SAY.Battlecries_part3.131"): (590056, "09c3e23cf173a660c6ab2f1c106a3eff5d2142ad83ba096d9b59e1b4e4019de9"),
+    (200046, "SAY.Battlecries_part3.410"): (382696, "cfdd7240b7c03e24772fbd52347652378da81093096b8a4e7f36729ee01c4a44"),
+    (200046, "SAY.Battlecries_part3.411"): (594664, "95292f02df7dd193049e481f441e198f7ed27a787b1853fe4cadbbeb6d74e585"),
+    (200046, "SAY.Battlecries_part3.412"): (516328, "2fcab5a3f34c07e686b8eb45bd8f2f4fb85fd726c262067049dd9ade87e66777"),
+    (200050, "SAY.Battlecries.109"): (401128, "4c2c9e0fee555cf06fe71e233614311e4fe3c83ff024ec87992cd7dcf3bd83c8"),
+    (200050, "SAY.Battlecries.110"): (875752, "5c490c47d8de967a11417e6debc6d9f5e4da618784b41f2268a5fdc83c85b8df"),
+    (200050, "SAY.Battlecries.111"): (525544, "4dc54561abe623fed83e9ee12091c60b21bbcd2564b416391c4e8cef3005dfb5"),
+    (200124, "SAY.Battlecries_part3.337"): (318184, "4dab0479f49cc2c5c22739935239d6f74870c2e8d7e7f204d3b22384d6aa3a64"),
+    (200124, "SAY.Battlecries_part3.338"): (336616, "c8f9b68bf656849fe32f00717f884c6d5bcc871cb479e4b7c6af5d57be1e4707"),
+    (200124, "SAY.Battlecries_part3.339"): (267496, "9e9347a63e4e5971543977b6d47f0362431e36ab36e2d55f8bddc1cfdf047882"),
+    (200135, "SAY.Battlecries_part3.318"): (571624, "1cf3988cff057fe67dbff6e3a7c4873c0a8d38edb053368d08bdd77a4b4ed715"),
+    (200135, "SAY.Battlecries_part3.319"): (230632, "a48c5def484658e156cb3a4a151df1c86aacfa2648f4297127a11053185934f8"),
+    (200135, "SAY.Battlecries_part3.320"): (585448, "32577a66f7118cda3f46ee774444aba1c3a2eb7a59a33fd42a234f2661f865c7"),
+    (200138, "SAY.Battlecries_part3.326"): (774376, "8d308a7a69af5a32c4a5575f07ad4d0c7a446ca7510023982d8188a168d3c6ca"),
+    (200138, "SAY.Battlecries_part3.327"): (617704, "f4192b17310126f66d8508d6b9e4b61834308b942ad6dd78b1a78b5f062cd2c6"),
+    (200138, "SAY.Battlecries_part3.328"): (474856, "56cd5636f8413c7b0fa9c174a8f0d569209bc5a9d7f947af559dcdb46a2c6e3f"),
+    (200144, "SAY.Battlecries_part5.26"): (631528, "7b89be2f05a8491609c8e0970df00ee7eb19891acb8e27d47d971b2c01c8b87d"),
+    (200144, "SAY.Battlecries_part5.27"): (244456, "db755f6a09a182039d2a9bfce4f69b05f4445319218d9134cda1ea666e294b85"),
+    (200144, "SAY.Battlecries_part5.28"): (295144, "90ca5da4c4ecc1c7d0fa2e310316f98d485e108837a380dab13ba3cfc2d951aa"),
+    (200144, "SAY.Battlecries_part5.29"): (617704, "9e5db2dbe42cc9b5ac2a59f6d110ccd82e3a8f2c762b83d5bb3936a75d428262"),
+    (200144, "SAY.Battlecries_part5.30"): (313576, "798bb5e8ef0896e736d1bb11a802f97bd6f5426a4a038d08c1033353e64ac2cd"),
+    (200145, "SAY.Battlecries_part3.71"): (433384, "ed37515cb89519947cb7ff399646e3253f867833f7b23270ffae7e00be12c22d"),
+    (200145, "SAY.Battlecries_part3.72"): (567016, "0cb11421371720f67337ffddfeaf5d783982dc45836769d4d4cfb726f502df6c"),
+    (200145, "SAY.Battlecries_part3.73"): (705256, "8eb3db99e9e6e1081d96ce16b86b3aaa6a5d15a2dcb469a0ce0ba2fb0f0f4f11"),
+    (200212, "SAY.Battlecries.822"): (332008, "01ebf2cb76231fe88c0ef44de51d6ed87408167bb2a6bf625fe7f96942c92f96"),
+    (200212, "SAY.Battlecries.823"): (327400, "2251d493170f61ea7836d9a34f1a22d854c4b908b4924383b1ed074be7a6bcfa"),
+    (200212, "SAY.Battlecries.824"): (368872, "1cd3c30e450aaa4e925499c63f49cd35c64dcad58c5d64773dfd2b62406386b3"),
+    (200221, "BREW_Q105_00531820"): (668392, "5cffd0a9080956fd2b6d621e4e483e021bdc721352fd62dc036c7af681d8c9a9"),
+    (200221, "BREW_Q111_00576135"): (825064, "996b538e5297fca8b50a4077cc0b980be87db10d4ee3e197ed304c31e9ae9cc9"),
+    (200222, "WEAV_Q105_00531814"): (1046248, "e8fb34eb1b3b6dba5ffbbd958c2fef42af194608a3cc8f976c492f933459d3a5"),
+    (200222, "WEAV_Q503_00578937"): (1129192, "a60892f0b6ec1756d7d7e7c1165d4780400d47dd715aace7096902ee28c18ad0"),
+    (200222, "WEAV_Q503_00579064"): (1161448, "0677100faf480248289b84f273751a9094c526a0cb2128008fa4018a8ee0231d"),
+    (200237, "VSMR_Q001_00546725"): (345832, "5b90f1259090b549d71db01248c9f59965cb4f00cda4d3e8d90e53e09e444124"),
+    (200237, "VSMR_VESEMIR_01000012"): (507112, "7e3b59c2fc731eb1535642bbe21f74fdd0699762fdce947c4bc2d43411f87c58"),
+    (200237, "VSMR_VESEMIR_01040765"): (511720, "82885b84d7dfadd1a8fd40566a64617b0538275dcd9cedb4db5db87f3da76415"),
+    (200293, "SAY.Battlecries_part4.93"): (576232, "711a4459b469d8b718ae9379388186542c2bbbb1783c473833f2efedfb15c0a0"),
+    (200293, "SAY.Battlecries_part4.94"): (562408, "d3029a5bd7d35a149a9a503e45f2724a596a7889111c463b9002a6c9b36b8f1e"),
+    (200293, "SAY.Battlecries_part4.95"): (548584, "3e4b8d57f72ffb9ce05ea6a581bb03a6e53ab8c719213bb16f9414f63e4822f5"),
+    (200293, "SAY.Battlecries_part4.96"): (603880, "6b98d41eba5d93c5e4cc8b7a8d63d8338391ba866001b5dbb024a3886e165f64"),
+    (200293, "SAY.Battlecries_part4.97"): (603880, "ded4c43b64f486548d54e73e4f3dbb27df439eca730678c85b8ad4e15be2edc3"),
+    (200520, "HTRI_HATTORI_00507925"): (562408, "47f6f5116a5bc45d72315680ceb00e499d97cfc4e6f5503b3db5950ba9117b0f"),
+    (200520, "HTRI_HATTORI_01032235"): (433384, "c34173433e6bc2ba9ecece8e8d0c82369ee2a29679846811d295e0d7a90617bf"),
+    (200520, "HTRI_SQ304_00539954"): (442600, "fee16b35a86b452e5dbc21b9c2918e7f79ae163fe93397ef5f4e74e0c67aa725"),
+    (200528, "SAY.Battlecries_part3.83"): (714472, "c507617118526408ba6bbe99c36875f84bf8a8e24138e54958bc9c038b7a1a9f"),
+    (200528, "SAY.Battlecries_part3.84"): (355048, "d9e3822ffe7d2957772c9dafd2e879091c9bc5bfafab7cda82859869a9fbf36e"),
+    (200528, "SAY.Battlecries_part3.85"): (424168, "22d98d84a9dd90ea51838ccabddc46466ae0b3c7bc0a6521f5322c839da0b440"),
+    (200529, "SAY.Battlecries_part3.401"): (456424, "8388c6ba526164ada273a5b6fab6fd6db0228509dcee320de2666af0eee01d05"),
+    (200529, "SAY.Battlecries_part3.402"): (719080, "ab340c1901e85dcac86fb195b267d82cf3ec33c398e910ad8ab86bcb81b95a20"),
+    (200529, "SAY.Battlecries_part3.403"): (746728, "ceab05169b7a4d56a6188cc271b219bb5c10a8ab0965019cb0811c2fbc7000d0"),
+    (200534, "SAY.Battlecries_part3.404"): (272104, "11e5dc69937af857f44cf39b0d255432f4b3ca819726fedfd4517e4a498b113e"),
+    (200534, "SAY.Battlecries_part3.405"): (511720, "a0da55aa5cbd30a56131e8aa95dd091ce17d4787e619893a2987fb5f83507404"),
+    (200534, "SAY.Battlecries_part3.406"): (497896, "f60412a7d93b7d66bd68550f1a25cd6b1d2e21e49dbfc277622bdafba6f0bded"),
+    (200535, "SAY.Battlecries_part3.398"): (396520, "147a8cb8464f0fd252815c879c2baa6a45d62b635f76cb9b5cc9423bed7d5b3d"),
+    (200535, "SAY.Battlecries_part3.399"): (723688, "d76efe55a85de9adb6008fba98292786556054aa25a61db7c6d2d579512e3fab"),
+    (200535, "SAY.Battlecries_part3.400"): (571624, "7488f4cd8358ef5bf08c4a70d11013b090143946b6af30f16c3c48b4d26bded5"),
+    (201615, "SAY.Battlecries.139"): (507112, "8871f95887356c5573da3c0abc51a3d9fa63be86d637f2556534655e08227236"),
+    (201615, "SAY.Battlecries.140"): (820456, "ac0b0b70beeaf30cd651f37f7c47409441553658101bd12c4e45d6568589b090"),
+    (201615, "SAY.Battlecries.141"): (451816, "5ffc0d458e9e39b3afc74c32f28af998f86eabea9551e739170868e3b714f0fb"),
+    (201617, "SAY.Battlecries_part5.32"): (414952, "9d1a43a3c112eb62cdb5b0a2824b35b9a8fd49d13aaa9a0c75f2835d4469f0bd"),
+    (201617, "SAY.Battlecries_part5.33"): (567016, "6026ff11fd910b9d26751fb8cf994b1610b9db5ebeeabb96d719d0255e4ac2fe"),
+    (201617, "SAY.Battlecries_part5.34"): (520936, "8cda6cbbec70785e5d1dae702789d7425d238f76a71e27da7a5fe73d17ce83b2"),
+    (201617, "SAY.Battlecries_part5.35"): (442600, "e6dcddac540bcfb237a42f2784b3cf97fda6a7d083919c59c208d6f2e7a8798f"),
+    (201617, "SAY.Battlecries_part5.36"): (405736, "80cff81952719fa1698d19cec301179394e48a3ac24931d038b244277bb00686"),
+    (201618, "SAY.Battlecries_part3.117"): (451816, "6fc90e935188d994c198022baae746cd900ab39525fea11b11808373cf719be7"),
+    (201618, "SAY.Battlecries_part3.118"): (613096, "3b7e07a8b51bfcd54a6f47823933039560824337508e50616698c2435891f94f"),
+    (201618, "SAY.Battlecries_part3.119"): (622312, "ea5931e016576636f9b15e1c57eebb203b5ce225ea5fd5f6589515765bd62701"),
+    (201627, "SAY.Battlecries_part4.168"): (502504, "d4cf87de9e3f2f3359f26f61fa7679965a6f1d990fbbb0555ffb42b6fb298402"),
+    (201627, "SAY.Battlecries_part4.169"): (806632, "ac638418005dd1322f1eda03e8eb0e8b20afbdfaa819f6fdc44200233def0c18"),
+    (201627, "SAY.Battlecries_part4.170"): (834280, "33e80c882a553dbce300c8257822a52caa8da3903d3faff35746a8be7a0b58dd"),
+    (201627, "SAY.Battlecries_part4.171"): (359656, "573c4126c7d306a301e100ef855a073c9b3dbd3791e7b269532344f340e2b184"),
+    (201627, "SAY.Battlecries_part4.172"): (806632, "4f5d611cc84bcae8ba646558205f598fdefeb3f27fe038b0bcd3e7f9fe6f1307"),
+    (201636, "SAY.Battlecries_part5.68"): (147688, "a1b643c56912379a323b0fd69afc3e6d4fda8d969ce5abd3144346f0c9972a66"),
+    (201636, "SAY.Battlecries_part5.69"): (124648, "9569d2c57d6919ded90367e70db39a05414f839bc7728d87a04785a7c9d50da9"),
+    (201636, "SAY.Battlecries_part5.70"): (184552, "4d9145d89ab49ed53d8383f350122960b6109f41cb12d6515213f489fd5428bb"),
+    (201636, "SAY.Battlecries_part5.71"): (212200, "7d45268f1ac96e2cf45edcb230413b4b7adb145a86605526edd980672115a33a"),
+    (201636, "SAY.Battlecries_part5.72"): (143080, "4ebc3ebf17b5519c3506df6a74a96fa6e26cf8e095ffd3cfe47fb61def3a315a"),
+    (201638, "SAY.Battlecries_part4.88"): (364264, "b73fc311fc73c38b88bdf2361c1b91d410cc38a723add70f0e2719b853ac06b6"),
+    (201638, "SAY.Battlecries_part4.89"): (456424, "937ce36a9d0cd8284c335eb9d2f2df3d470923e611fad00f1e5be70745543e33"),
+    (201638, "SAY.Battlecries_part4.90"): (474856, "ca38e24d8f71eccb4c0c374cd9fe3aef42aded0a232eb19ae441773a732a9350"),
+    (201638, "SAY.Battlecries_part4.91"): (262888, "3e6ba87ae43644c1298c771367248ccd5bad7c47b1cc0b460fae135ff6b964bf"),
+    (201638, "SAY.Battlecries_part4.92"): (387304, "fb0105b1140d78729b9688d4a296faa5a062b0dedd4ce19dc465c46b66027cdb"),
+    (201773, "SAY.Battlecries.17"): (299752, "c32ebb3d5189ad1e88f581d60332fc6437c81f13317198b34238b26950e4a08a"),
+    (201773, "SAY.Battlecries.18"): (622312, "0c19718b0ab0ae7900676c3e2add6bfdebe98a9681beae3a263037eff4320877"),
+    (201773, "SAY.Battlecries.19"): (368872, "881aa50b846160cbe7637d465fac00f4cb6225c32c43fd723ddff297a8057252"),
+    (201773, "TRSS_Q310_00545347"): (382696, "09c019ed56098399a5a88652eba6f77c85de2ba21c3159165ce228827dc1ca76"),
+    (201773, "VO_TRIS_100285_0008"): (341224, "e3eadd0fddbac3a4a11a70eab05086f54270b4285f05730a5c814fabc3a45b50"),
+    (201773, "VO_TRIS_104122_2446"): (682216, "ba95422f68bff72e79980c11ca5502d485d4e17dae0e9c5c402f26060d8d9ec0"),
+    (201776, "DAND_DANDELION_00429307"): (345832, "3b20ebc56364681961a4c5f96fd2725f329a50040c906d54e14fbdb9d2acb812"),
+    (201776, "DAND_Q302_00489393"): (387304, "0068aca55c9d96e92a7c2f6569e43ea12bf47cd9fa3874e0ea6f92ed389a6b90"),
+    (201776, "DAND_Q302_00490269"): (525544, "63975c5bf50efc7dc78edea2c11ca9561f6250e80d4fb6afd3c6a04c70bf1d06"),
+    (201776, "SAY.Battlecries.5"): (571624, "800a3b3cef7e62aa45d24cf5ad15cd394d70957ad08be43d84047c6eb1a1922d"),
+    (201776, "SAY.Battlecries.6"): (797416, "6cacfa25728761f3ee085efaeadc2244d4b6f18697af43db1a5afbfd128d9e1c"),
+    (201776, "SAY.Battlecries.7"): (401128, "0731ce27eb1eb76a5897f2fd695789be3110516813817ec4b30fdab7194fb20d"),
+    (201776, "VO_JSKR_100926_0188"): (530152, "a6fb06287ce1c40926bd9896f8b5cc54d922313849eedde38d49f0df96a8a23e"),
+}
+C4_AUDIO = {key + ".ru.wav": pin for (_, key), pin in C4_LINES.items()}
 C2_AUDIO = {
     "VO_FLTS_000811_0001.ru.wav": (488680, "f407718be26e9c2fcdd60a2a936d7372bb53be5c7b13463afadde14584e15971"),
     "VO_FLTS_000811_0002.ru.wav": (350440, "ef71aaab81b7ffc320dd8f6621c17bce51e80e4722f3bc9a80ce114d1deba6f2"),
@@ -98,8 +368,8 @@ AUDIO = {
     KEY + ".ru.wav": (461032, "9912379f77c6afe1fdf32c9c67c7d7ff42d4bce1d2eae5df66bdde9c2754fcb0"),
 }
 LIB_LIMIT = 256 * 1024
-ZIP_LIMIT = 40 * 1024 * 1024
-MANIFEST_LIMIT = 8192
+ZIP_LIMIT = 192 * 1024 * 1024
+MANIFEST_LIMIT = 48 * 1024
 
 
 def ordinary(path):
@@ -140,26 +410,24 @@ def sums(payload, audio):
     return "".join(f"{digest}  {name}\n" for name, digest in sorted(refs.items())).encode("ascii")
 
 
-def validate(read, audio):
-    payload = {}
-    payload["SHA256SUMS"] = sums(read("SHA256SUMS", MANIFEST_LIMIT), audio)
+def verified_files(read, audio):
+    yield "SHA256SUMS", sums(read("SHA256SUMS", MANIFEST_LIMIT), audio)
     for name, (size, pin) in audio.items():
         data = read(name, size)
         if len(data) != size or hashlib.sha256(data).hexdigest() != pin:
             raise ValueError(f"Voice pilot checksum mismatch: {name}")
-        payload[name] = data
-    return payload
+        yield name, data
 
 
 def directory_payload(source, audio):
-    return validate(lambda name, limit: small_file(source / name, limit), audio)
+    return dict(verified_files(lambda name, limit: small_file(source / name, limit), audio))
 
 
 def identify(names):
-    for folder, audio in ((NAME, AUDIO), (C2_NAME, C2_AUDIO), (C3_NAME, C3_AUDIO)):
+    for folder, audio in ((NAME, AUDIO), (C2_NAME, C2_AUDIO), (C3_NAME, C3_AUDIO), (C4_NAME, C4_AUDIO)):
         if len(names) == len(audio) + 1 and set(names) == {*audio, "SHA256SUMS"}:
             return folder, audio
-    raise ValueError("Select exactly one complete private Voice C.1, C.2 or C.3 package.")
+    raise ValueError("Select exactly one complete private Voice C.1, C.2, C.3 or C.4 package.")
 
 
 def save_files(folder, payload):
@@ -168,59 +436,68 @@ def save_files(folder, payload):
             stream.write(data)
 
 
-def import_pack(root, source):
-    source = ordinary(source)
-    if source.is_dir():
-        pack, audio = identify([item.name for item in source.iterdir()])
-        payload = directory_payload(source, audio)
-    else:
-        raw = small_file(source, ZIP_LIMIT)
-        if not is_zipfile(io.BytesIO(raw)):
-            raise ValueError("Select the private Voice C.1, C.2 or C.3 ZIP or folder.")
-        with ZipFile(io.BytesIO(raw)) as archive:
-            pack, audio = identify(archive.namelist())
-            if pack != C3_NAME and len(raw) > 1024 * 1024:
-                raise ValueError("Legacy voice ZIP exceeds its limit.")
-
-            def read(name, limit):
-                info = archive.getinfo(name)
-                if info.orig_filename != name or info.file_size > limit or stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG):
-                    raise ValueError("Invalid voice ZIP member.")
-                with archive.open(info) as stream:
-                    return read_bounded(stream, limit)
-
-            payload = validate(read, audio)
-
+def install_pack(root, pack, audio, read):
+    # Bound peak memory to individual clips. A partial import is never selectable.
     target = ordinary(root / "Dependencies" / pack)
     if target.exists():
-        directory_payload(target, audio)
+        for name, data in verified_files(read, audio):
+            if small_file(target / name, len(data)) != data:
+                raise ValueError("Existing voice pack differs from verified import.")
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".voice-", dir=target.parent) as temp:
         stage = Path(temp) / pack
         stage.mkdir(mode=0o700)
-        save_files(stage, payload)
+        for name, data in verified_files(read, audio):
+            with (stage / name).open("xb") as stream:
+                stream.write(data)
         stage.rename(target)
+
+
+def import_pack(root, source):
+    source = ordinary(source)
+    if source.is_dir():
+        pack, audio = identify([item.name for item in source.iterdir()])
+        install_pack(root, pack, audio, lambda name, limit: small_file(source / name, limit))
+        return
+    info = source.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > ZIP_LIMIT:
+        raise ValueError("Expected a bounded voice ZIP file.")
+    with ZipFile(source) as archive:
+        pack, audio = identify(archive.namelist())
+        if info.st_size > {C4_NAME: ZIP_LIMIT, C3_NAME: 40 * 1024**2}.get(pack, 1024**2):
+            raise ValueError("Voice ZIP exceeds its limit.")
+
+        def read(name, limit):
+            member = archive.getinfo(name)
+            if (member.orig_filename != name or member.file_size > limit
+                    or stat.S_IFMT(member.external_attr >> 16) not in (0, stat.S_IFREG)):
+                raise ValueError("Invalid voice ZIP member.")
+            with archive.open(member) as stream:
+                return read_bounded(stream, limit)
+
+        install_pack(root, pack, audio, read)
 
 
 def targets(root, pack=NAME):
     parent = ordinary(root / "Game" / "Client" / "Plugins")
-    return ordinary(parent / (C2_DLL if pack in (C2_NAME, C3_NAME) else DLL)), ordinary(parent / pack)
+    return ordinary(parent / (C2_DLL if pack in (C2_NAME, C3_NAME, C4_NAME) else DLL)), ordinary(parent / pack)
 
 
 def needs_cleanup(root):
-    return any(path.exists() for pack in (NAME, C2_NAME, C3_NAME) for path in targets(root, pack))
+    return any(path.exists() for pack in (NAME, C2_NAME, C3_NAME, C4_NAME) for path in targets(root, pack))
 
 
 def cleanup(root, module):
     _cleanup(root, module, NAME, AUDIO, (b"en-wem\n", b"ru-pcm\n"))
-    # Both Windows modes use the same DLL. Only one session directory may exist.
-    if targets(root, C3_NAME)[1].exists():
-        if targets(root, C2_NAME)[1].exists():
-            raise ValueError("Conflicting voice session folders.")
-        _cleanup(root, module.with_name(C2_DLL), C3_NAME, C3_AUDIO, (b"leaders-ru\n",))
-    else:
-        _cleanup(root, module.with_name(C2_DLL), C2_NAME, C2_AUDIO, (b"foltest-ru\n",))
+    # All Windows modes share a DLL. The C.4 audio stays in Dependencies.
+    sessions = {C2_NAME: (C2_AUDIO, FOLTEST), C3_NAME: (C3_AUDIO, LEADERS), C4_NAME: ({}, STARTERS)}
+    active = [p for p in sessions if targets(root, p)[1].exists()]
+    if len(active) > 1:
+        raise ValueError("Conflicting voice session folders.")
+    pack = active[0] if active else C2_NAME
+    audio, mode = sessions[pack]
+    _cleanup(root, module.with_name(C2_DLL), pack, audio, ((mode + "\n").encode("ascii"),))
 
 
 def _cleanup(root, module, pack, audio, modes):
@@ -229,7 +506,7 @@ def _cleanup(root, module, pack, audio, modes):
         return
     if dll.exists():
         existing = small_file(dll, LIB_LIMIT)
-        previous = pack == C2_NAME and hashlib.sha256(existing).hexdigest() in C2_PREVIOUS_SHA
+        previous = pack in (C2_NAME, C3_NAME) and hashlib.sha256(existing).hexdigest() in C2_PREVIOUS_SHA
         if not previous and existing != small_file(module, LIB_LIMIT):
             raise ValueError("A different voice module is already present in Plugins.")
     files = list(folder.iterdir()) if folder.exists() else []
@@ -242,7 +519,7 @@ def _cleanup(root, module, pack, audio, modes):
         elif path.name == "MODE":
             if small_file(path, 16) not in modes:
                 raise ValueError("Existing Voice pilot session contains an unexpected mode.")
-        elif path.name == "SHA256SUMS":
+        elif path.name == "SHA256SUMS" and audio:
             sums(small_file(path, MANIFEST_LIMIT), audio)
         else:
             raise ValueError("Existing Voice pilot session contains an unknown file.")
@@ -259,9 +536,17 @@ def attach(root, module, mode):
     cleanup(root, module)
     if mode == "disabled":
         return
-    pack, audio = {FOLTEST: (C2_NAME, C2_AUDIO), LEADERS: (C3_NAME, C3_AUDIO)}.get(mode, (NAME, AUDIO))
-    windows = mode in (FOLTEST, LEADERS)
-    payload = directory_payload(ordinary(root / "Dependencies" / pack), audio)
+    pack, audio = {FOLTEST: (C2_NAME, C2_AUDIO), LEADERS: (C3_NAME, C3_AUDIO),
+                   STARTERS: (C4_NAME, C4_AUDIO)}.get(mode, (NAME, AUDIO))
+    windows = mode in (FOLTEST, LEADERS, STARTERS)
+    source = ordinary(root / "Dependencies" / pack)
+    if mode == STARTERS:
+        # Validate the index here. Individual WAVs are pinned in the DLL and
+        # verified on first use, leaving unrelated clips playable on a local error.
+        sums(small_file(source / "SHA256SUMS", MANIFEST_LIMIT), audio)
+        payload = {}
+    else:
+        payload = directory_payload(source, audio)
     payload["MODE"] = (mode + "\n").encode("ascii")
     dll, folder = targets(root, pack)
     binary = small_file(module.with_name(C2_DLL) if windows else module, LIB_LIMIT)

@@ -28,6 +28,16 @@ try {
     New-Item -ItemType Junction -Path $link -Target $pack | Out-Null
     try { Assert-RejectedPack $link }
     finally { [IO.Directory]::Delete($link) }
-    Write-Output 'Voice C.2 shipped module accepted a local MODE marker and refused UNC, relative, missing and linked folders'
+    $session = [IO.Directory]::CreateDirectory((Join-Path $root 'Game/Client/Plugins/RebornVoice.C4')).FullName
+    [IO.File]::WriteAllText((Join-Path $session 'MODE'), "starters-ru`n")
+    if ($read.Invoke($null, @($session)) -ne 'starters-ru') { throw 'C.4 marker missing' }
+    $null = [IO.Directory]::CreateDirectory((Join-Path $root 'Dependencies/RebornVoice.C4'))
+    $cache = $assembly.GetType('RebornVoice.ClipCache', $true)
+    $open = $cache.GetMethod('Open', [Reflection.BindingFlags]'Static,NonPublic')
+    if (!$open.Invoke($null, @($session))) { throw 'C.4 cache could not locate local pack' }
+    $policy = $assembly.GetType('RebornVoice.PilotPolicy', $true)
+    $select = $policy.GetMethod('Select', [Reflection.BindingFlags]'Static,NonPublic')
+    if ($select.Invoke($null, @('starters-ru')).Length -ne 324) { throw 'C.4 catalog mismatch' }
+    Write-Output 'Voice C.4 shipped module accepted a local MODE marker and refused UNC, relative, missing and linked folders'
 }
 finally { [IO.Directory]::Delete($root, $true) }

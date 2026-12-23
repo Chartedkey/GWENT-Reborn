@@ -12,7 +12,7 @@ using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.3", "0.3.0", "GWENT: Reborn")]
+[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.4", "0.4.0", "GWENT: Reborn")]
 [assembly: MelonGame("CDProjektRED", "Gwent")]
 
 namespace RebornVoice
@@ -26,6 +26,7 @@ namespace RebornVoice
         private MethodInfo patchedMethod;
 
         private static volatile byte[][] cache;
+        private static ClipCache clips;
         private static readonly WavePlayer player = new WavePlayer(Write);
         private static int mainThread;
         [ThreadStatic] private static int current;
@@ -38,7 +39,9 @@ namespace RebornVoice
             string requested = Environment.GetEnvironmentVariable("REBORN_VOICE_C11_MODE");
             catalog = PilotPolicy.Select(requested);
             if (catalog == null) return;
+            bool combined = requested == "starters-ru";
             if (requested == "leaders-ru") label = "[Voice C.3] ";
+            if (combined) label = "[Voice C.4] ";
             string directory;
             string mode;
             try
@@ -48,7 +51,8 @@ namespace RebornVoice
                 {
                     string client = Path.GetDirectoryName(Application.dataPath);
                     if (string.IsNullOrEmpty(client)) return;
-                    directory = Path.Combine(Path.Combine(client, "Plugins"), requested == "leaders-ru" ? "RebornVoice.C3" : "RebornVoice.C2");
+                    string name = combined ? "RebornVoice.C4" : requested == "leaders-ru" ? "RebornVoice.C3" : "RebornVoice.C2";
+                    directory = Path.Combine(Path.Combine(client, "Plugins"), name);
                 }
                 mode = LocalPack.ReadMode(directory);
                 if (mode != requested) throw new InvalidDataException("Unexpected voice mode");
@@ -63,6 +67,7 @@ namespace RebornVoice
             MethodInfo original = null;
             try
             {
+                clips = combined ? ClipCache.Open(directory) : null;
                 mainThread = Thread.CurrentThread.ManagedThreadId;
                 harmony = new HarmonyLib.Harmony(PatchId);
                 original = AccessTools.DeclaredMethod(typeof(CardVoiceManager),
@@ -77,7 +82,7 @@ namespace RebornVoice
                     throw new MissingMethodException("Original Wwise route does not match");
                 harmony.Patch(original, Hook("Enter"), null, Hook("Rewrite"), Hook("Exit"), null);
                 patchedMethod = original;
-                ThreadPool.QueueUserWorkItem(_ => Preload(directory));
+                if (!combined) ThreadPool.QueueUserWorkItem(_ => Preload(directory));
                 Write("installed mode=" + mode);
             }
             catch (Exception error)
@@ -96,6 +101,8 @@ namespace RebornVoice
         public override void OnApplicationQuit()
         {
             player.Poll(true);
+            clips = null;
+            cache = null;
             if (ReferenceEquals(patchedMethod, null)) return;
             try { harmony.Unpatch(patchedMethod, HarmonyPatchType.All, PatchId); }
             catch (Exception error) { Write("unavailable stage=quit reason=" + error.GetType().Name); }
@@ -164,7 +171,7 @@ namespace RebornVoice
             if (current == 0 || native == null || Thread.CurrentThread.ManagedThreadId != mainThread)
                 return native;
             var ready = cache;
-            if (ready == null) return native;
+            if (ready == null && clips == null) return native;
             int slot = PilotPolicy.Slot(catalog, current, path);
             if (slot < 0) return native;
             string request = " request=" + Interlocked.Increment(ref nextId) + " key=" + catalog[slot].Key;
@@ -173,7 +180,14 @@ namespace RebornVoice
                 float gain = Volume();
                 // TriggerVoiceover skips its Wwise post on a null read. Only claim this
                 // request after WinMM has queued it. Never replay a queued clip by timer.
-                if (gain > 0 && player.Play(ready[slot], gain, request)) return null;
+                if (gain > 0)
+                {
+                    var wav = clips == null ? ready[slot] : clips.Get(catalog[slot]);
+                    // WinMM has a single voice channel. Prefer the latest verified
+                    // line instead of mixing English over a previous Russian line.
+                    if (clips != null && wav != null && player.Active) player.Poll(true);
+                    if (wav != null && player.Play(wav, gain, request)) return null;
+                }
             }
             catch (Exception ex)
             {

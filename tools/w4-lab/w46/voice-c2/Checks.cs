@@ -59,5 +59,40 @@ internal static class Checks
             Require(Convert.ToHexString(SHA256.HashData(pcm)).ToLowerInvariant() == line.Pin, "Wrong key");
         }
         Console.WriteLine("PASS: all 60 leader keys, PCM format, volume scaling, scope and truncation checks.");
+        if (args.Length < 3) return;
+        var all = PilotPolicy.Select("starters-ru");
+        Require(all.Length == 324 && all.Select(row => row.Key).Distinct().Count() == 320, "Combined keys");
+        var clips = new ClipCache(args[2]);
+        int peak = 0;
+        var first = clips.Get(all[0]);
+        Require(first != null && ReferenceEquals(first, clips.Get(all[0])), "Cache hit");
+        foreach (var line in all)
+        {
+            Require(PilotPolicy.Slot(all, line.Card, line.Path) >= 0, "Missing key");
+            Require(PilotPolicy.Slot(all, 200158, line.Path) < 0, "Silent leader");
+            Require(PilotPolicy.Slot(all, line.Card, line.Path.Replace("en-us", "de-de")) < 0, "Language");
+            var data = clips.Get(line);
+            Require(data != null && data.Length == line.Size && PilotPolicy.IsPcm(data), "Checked clip " + line.Key);
+            Require(clips.Used <= ClipCache.Budget, "Cache overflow");
+            peak = Math.Max(peak, clips.Used);
+            foreach (var other in all.Where(x => x.Key == line.Key && line != x))
+                Require(ReferenceEquals(data, clips.Get(other)), "Shared recording duplicated");
+        }
+        Require(!ReferenceEquals(first, clips.Get(all[0])), "Old clip not evicted");
+        var testDir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var empty = new ClipCache(testDir.FullName);
+            Require(empty.Get(all[0]) == null, "Missing clip");
+            first[45] ^= 1;
+            var testPath = Path.Combine(testDir.FullName, all[0].Key + ".ru.wav");
+            File.WriteAllBytes(testPath, first);
+            Require(empty.Get(all[0]) == null && empty.Used == 0, "Damaged clip");
+            first[45] ^= 1;
+            File.WriteAllBytes(testPath, first);
+            Require(empty.Get(all[0]) != null, "Repaired clip");
+        }
+        finally { testDir.Delete(true); }
+        Console.WriteLine("PASS 324 routes, sharing, eviction, corruption and recovery. Peak cached bytes " + peak);
     }
 }

@@ -5,23 +5,25 @@ namespace RebornVoice
 {
     internal static partial class PilotPolicy
     {
-        internal const int MaxFile = 1024 * 1024;
+        internal const int MaxFile = 1280 * 1024;
         internal const int MaxPack = 40 * 1024 * 1024;
         internal sealed class Line
         {
-            internal readonly int Card;
+            internal readonly int Card, Size;
             internal readonly string Key, Pin, Path;
-            internal Line(int card, string key, string pin)
+            internal Line(int card, string key, string pin, int size)
             {
                 Card = card;
                 Key = key;
                 Pin = pin;
+                Size = size;
                 Path = "Audio/Converted/HighEnd/Battlecries/en-us/" + key;
             }
         }
 
         internal static Line[] Select(string mode)
         {
+            if (mode == "starters-ru") return Starters;
             if (mode == "leaders-ru") return Leaders;
             if (mode == "foltest-ru") return Array.FindAll(Leaders, line => line.Card == 200168);
             return null;

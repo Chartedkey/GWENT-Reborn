@@ -27,15 +27,24 @@ def generate_table(path):
             or sum(size for size, _ in rows.values()) > 40 * 1024**2
             or {k+'.ru.wav': p for (i,k), p in rows.items() if i == 200168} != pilot['C2_AUDIO']):
         raise ValueError('Unexpected leader catalog')
+    combined = pilot['C4_LINES']
+    if (len(combined) != 324 or len(pilot['C4_AUDIO']) != 320 or
+            any(combined.get(k) != pin for k, pin in rows.items())):
+        raise ValueError('Unexpected starter deck catalog')
     entries = []
-    for (card, key), (size, pin) in rows.items():
+    for (card, key), (size, pin) in combined.items():
         if (type(card) is not int or not re.fullmatch('[a-zA-Z0-9_.]+', key)
-                or not re.fullmatch('[a-f0-9]{64}', pin) or not 44 < size <= 1024**2):
+                or not re.fullmatch('[a-f0-9]{64}', pin) or not 44 < size <= 1280 * 1024
+                or pilot['C4_AUDIO'][key + '.ru.wav'] != (size, pin)):
             raise ValueError('Invalid pilot record')
-        entries.append(f'new Line({card}, "{key}", "{pin}")')
+        entries.append(f'new Line({card}, "{key}", "{pin}", {size})')
+    leader_ids = sorted({card for card, _ in rows})
+    if {k: v for k, v in combined.items() if k[0] in leader_ids} != rows:
+        raise ValueError('Leader mapping mismatch')
     path.write_text('namespace RebornVoice { internal static partial class PilotPolicy {'
-                    ' internal static readonly Line[] Leaders = {'
-                    + ','.join(entries) + '}; }}', encoding='ascii')
+                    ' internal static readonly Line[] Starters = {' + ','.join(entries) + '};'
+                    ' internal static readonly Line[] Leaders = System.Array.FindAll(Starters, line => '
+                    + ' || '.join(f'line.Card == {card}' for card in leader_ids) + '); }}', encoding='ascii')
 
 
 def build(dotnet, csc, managed, loader, output):
@@ -50,7 +59,7 @@ def build(dotnet, csc, managed, loader, output):
            "-target:library", "-deterministic+", "-optimize+", "-out:" + str(output)]
     cli += ["-r:" + str(path) for path in sorted(managed.glob("*.dll"))]
     cli += ["-r:" + str(loader / file) for file in LOADER]
-    cli += [str(path) for path in (HERE / "RebornVoice.cs", HERE / "PilotPolicy.cs", HERE / "LocalPack.cs", HERE / "WavePlayer.cs")]
+    cli += [str(path) for path in (HERE / "RebornVoice.cs", HERE / "PilotPolicy.cs", HERE / "LocalPack.cs", HERE / "WavePlayer.cs", HERE / "ClipCache.cs")]
     with tempfile.TemporaryDirectory() as work:
         source = Path(work) / 'Leaders.cs'
         generate_table(source)

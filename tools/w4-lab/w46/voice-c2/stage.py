@@ -10,37 +10,36 @@ def install(platform, root, change):
     shutil.copyfile(here.parents[2] / 'voice_pilot.py', tools / 'voice_pilot.py')
     shutil.copyfile(here / 'RebornVoice.C2.dll', tools / 'RebornVoice.C2.dll')
     pilot = runpy.run_path(str(tools / 'voice_pilot.py'))
-    keys = ', '.join(repr(key) for _, key in pilot['C3_LINES'])
+    keys = ', '.join(repr(key) for _, key in pilot['C4_LINES'])
     change(tools / 'diagnostic_export.py', [
-        (r'\[Voice C\.1\]', r'\[Voice C\.(?P<version>[123])\]'),
+        (r'\[Voice C\.1\]', r'\[Voice C\.(?P<version>[1234])\]'),
         ('([a-z_]+)(?: (.*))?', '(?P<event>[a-z_]+)(?: (?P<fields>.*))?'),
         ('match[1] not in VOICE_EVENTS', 'match["event"] not in VOICE_EVENTS'),
         ('source=voice_c1 event={match[1]}', "source=voice_c{match['version']} event={match['event']}"),
         ('for field in (match[2] or "").split():', 'for field in (match["fields"] or "").split():'),
         ('VOICE_KEYS = {', 'VOICE_KEYS = {' + keys + ', '),
         ('"en_cache_fallback"}', '"en_cache_fallback", "native_en_fallback", "wave_out"}'),
-        ('"mode": {"en-wem", "ru-pcm"}', '"mode": {"en-wem", "ru-pcm", "foltest-ru", "leaders-ru"}'),
+        ('"mode": {"en-wem", "ru-pcm"}', '"mode": {"en-wem", "ru-pcm", "foltest-ru", "leaders-ru", "starters-ru"}'),
         ('"key": VOICE_KEYS,', '"stage": {"pack", "hook", "quit", "play", "samples", "open", "prepare", "write", "release"}, "reason": {"NotImplementedException", "IOException", "InvalidDataException", "HarmonyException", "EntryPointNotFoundException", "DllNotFoundException"}, "key": VOICE_KEYS,'),
         ('"not_available"},', '"not_available", "timeout", "stopped", "done"},'),
         ('{"request", "playing_id", "event"}', '{"request", "playing_id", "event", "duration_ms", "elapsed_ms", "mm_error"}'),
-        ('"ru_pcm": {"0", "1"}', '"ru_pcm": {"0", "1", "3", "60"}')])
+        ('"ru_pcm": {"0", "1"}', '"ru_pcm": {"0", "1", "3", "60", "320"}')])
     if platform == 'windows':
         change(root / 'windows/Core/VoicePilotSession.cs', [
-            ('Disabled, EnWem, RuPcm }', 'Disabled, EnWem, RuPcm, FoltestRu, LeadersRu }'),
-            ('VoicePilotMode.RuPcm => "ru-pcm",', 'VoicePilotMode.RuPcm => "ru-pcm",\n        VoicePilotMode.FoltestRu => "foltest-ru",\n        VoicePilotMode.LeadersRu => "leaders-ru",'),
+            ('deadline.CancelAfter(TimeSpan.FromSeconds(20));', 'deadline.CancelAfter(TimeSpan.FromSeconds(command == "import" ? 180 : 20));'),
+            ('Disabled, EnWem, RuPcm }', 'Disabled, EnWem, RuPcm, FoltestRu, LeadersRu, StartersRu }'),
+            ('VoicePilotMode.RuPcm => "ru-pcm",', 'VoicePilotMode.RuPcm => "ru-pcm",\n        VoicePilotMode.FoltestRu => "foltest-ru",\n        VoicePilotMode.LeadersRu => "leaders-ru",\n        VoicePilotMode.StartersRu => "starters-ru",'),
             ('"tools/RebornVoice.dll" }', '"tools/RebornVoice.dll", "tools/RebornVoice.C2.dll" }'),
             ('"Game/Client/Plugins/RebornVoice.C1"));', '''"Game/Client/Plugins/RebornVoice.C1")) ||
         File.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C2.dll")) ||
         Directory.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C2")) ||
-        Directory.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C3"));''')])
-        change(root / 'windows/Core/OfflineRuntime.cs', [
-            ('        if (voicePilot != "disabled") info.Environment', '''        info.Environment.Remove("REBORN_VOICE_C11_PACK");
-        info.Environment.Remove("REBORN_VOICE_C11_MODE");
-        if (voicePilot != "disabled") info.Environment''')])
+        Directory.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C3")) ||
+        Directory.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C4"));''')])
         change(root / 'windows/Launcher/LauncherForm.cs', [
             ('(VoicePilotMode.RuPcm, "RU PCM")', '''(VoicePilotMode.RuPcm, "RU PCM"),
                 (VoicePilotMode.FoltestRu, T("RU · Фольтест (C.2)", "RU · Foltest (C.2)")),
-                (VoicePilotMode.LeadersRu, T("RU · Лидеры (C.3)", "RU · Leaders (C.3)"))''')])
+                (VoicePilotMode.LeadersRu, T("RU · Лидеры (C.3)", "RU · Leaders (C.3)")),
+                (VoicePilotMode.StartersRu, T("RU · Лидеры и стартовые колоды (C.4)", "RU · Leaders and starter decks (C.4)"))''')])
         change(root / 'windows/tools/BuildUnifiedCandidate.py', [
             ('    for filename in ("tavern.py",', '    for filename in ("voice_pilot.py", "RebornVoice.C2.dll", "tavern.py",')])
         messages = ['windows/Core/VoicePilotSession.cs', 'windows/Core/OfflineRuntime.cs', 'windows/Launcher/LauncherForm.cs']
@@ -61,4 +60,4 @@ def install(platform, root, change):
         messages = ['mac/app/main.swift', 'mac/prototype.py']
     for path in messages:
         file = root / path
-        file.write_text(file.read_text('utf8').replace('Voice C.1', 'Voice C.1 / C.2 / C.3'), encoding='utf8')
+        file.write_text(file.read_text('utf8').replace('Voice C.1', 'Voice C.1 / C.2 / C.3 / C.4'), encoding='utf8')

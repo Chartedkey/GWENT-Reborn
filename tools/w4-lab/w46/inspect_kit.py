@@ -72,8 +72,8 @@ print('W4.9 Friend result delivery and receipt view verified')
 if base.name != 'mac':
     import voice_pilot
     voice_base = base / 'session-assets' if base.name == 'mac' else base
-    if (not {voice_pilot.FOLTEST, voice_pilot.LEADERS}.issubset(voice_pilot.MODES) or
+    if (not {voice_pilot.FOLTEST, voice_pilot.LEADERS, voice_pilot.STARTERS}.issubset(voice_pilot.MODES) or
             sha256((voice_base / voice_pilot.C2_DLL).read_bytes()).hexdigest() != voice_pilot.C2_SHA or
-            any((voice_base / name).exists() for name in voice_pilot.C3_AUDIO)):
+            any((voice_base / name).exists() for name in voice_pilot.C4_AUDIO)):
         raise ValueError('Missing or invalid voice module or unexpected private content')
-    print('Voice C.2 and C.3 module verified')
+    print('Voice C.2 through C.4 module verified')
