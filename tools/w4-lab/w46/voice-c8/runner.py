@@ -15,7 +15,7 @@ def fetch(url, digest, output):
             raise ValueError("Unexpected dependency digest")
 
 def run(root, engine):
-    env = dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin', WINEDEBUG='-all,err+all,+timestamp', LANG='en_US.UTF-8', MVK_CONFIG_LOG_LEVEL='0',
+    env = dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin', WINEDEBUG='-all,err+all,+timestamp,+process,+wineboot', LANG='en_US.UTF-8', MVK_CONFIG_LOG_LEVEL='0',
                WINEDLLOVERRIDES='mscoree,mshtml,winemenubuilder=d', HOME=str(root/'home'),
                WINEPREFIX=str(root/'prefix'), TMPDIR=os.environ['TMPDIR'])
     (root/'home').mkdir()
@@ -47,13 +47,23 @@ def run(root, engine):
     env['REBORN_VOICE_C11_PACK']='Z:'+str(marker.parent).replace('/','\\')
     probe=Path('silent.exe').resolve()
     log=root/'stdout'
+    debug=root/'wine.log'
+    (root/'prefix').mkdir()
+    env.update(WINELOADER=str(wine/'bin/wine'), WINESERVER=str(wine/'bin/wineserver'))
     try:
         # A Wine child can retain a pipe beyond the lifetime of the probe.
         # Wait only for the actual executable and read its output from disk.
         print("Initializing",engine,flush=True)
-        with log.open("wb") as stream:
-            proc=sp.run([wine/'bin/wine',probe],cwd=root,env=env,timeout=100,
-                        stdin=sp.DEVNULL,stdout=stream)
+        with log.open('wb') as stream, debug.open('wb') as trace:
+            options=dict(cwd=root,env=env,stdin=sp.DEVNULL,stderr=trace)
+            # Match the Mac launcher's explicit, private prefix bootstrap.
+            sp.run([wine/'bin/wineserver','--persistent'],stdout=trace,
+                   timeout=15,check=True,**options)
+            print("Starting wineboot",flush=True)
+            sp.run([wine/'bin/wine','wineboot','-u'],stdout=trace,
+                   timeout=105,check=True,**options)
+            print("Running WinMM probe",flush=True)
+            proc=sp.run([wine/'bin/wine',probe],timeout=30,stdout=stream,**options)
         report=log.read_bytes()
         if b'Playback unverified' in report and b'device_count=0' in report:
             print("::warning::Wine has no output device. Only environment checks completed.")
@@ -63,6 +73,12 @@ def run(root, engine):
             raise ValueError("Incomplete audio probe")
         print(engine,'result',proc.returncode,flush=True)
         proc.check_returncode()
+    except Exception:
+        if debug.exists():
+            lines=debug.read_text(errors="replace").splitlines()
+            for line in [x for x in lines if ':err:' in x][-8:] + lines[-20:]:
+                print("Wine:",line[:300])
+        raise
     finally:
         if log.exists():
             print(log.read_text(errors="replace")[:2000],flush=True)
