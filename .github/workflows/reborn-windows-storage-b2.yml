@@ -1,108 +1,108 @@
-name: Windows Voice C.1.1 candidate
+name: Publish W4.9 Windows test.48
 on:
   push:
-    branches: [exp/voice-c11-windows]
-    paths: ['windows/**', 'tools/lan-core/**', 'tools/voice-c1/**', 'tools/voice_pilot.py', 'tools/test_voice_pilot.py', 'tools/diagnostic_export.py', '.github/workflows/reborn-windows-storage-b2.yml']
+    branches: [publish/w49-windows-test48]
+    paths: [.github/workflows/reborn-windows-storage-b2.yml]
   workflow_dispatch:
 permissions:
-  contents: read
+  actions: read
+  contents: write
+concurrency:
+  group: reborn-w49-windows-test48
+  cancel-in-progress: false
 jobs:
-  verify:
-    runs-on: windows-2025
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: pwsh
-        working-directory: windows
+  publish:
+    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/publish/w49-windows-test48'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v0.3.3-test.48
+      PRIOR: v0.3.3-test.47
+      BUILD: 07dd5864e0eb271f3605b1c40d8d472188050898
+      RUN: '51211481360'
+      ARTIFACT: '17611902631'
+      DIGEST: 5bd04c69ad8a49723ae3d4dad58c08b521988012716299df706ca9aa654b9da5
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: windows/global.json
-      - name: Verify the launcher and portable storage
-        run: dotnet run --project Tests/Tests.csproj -c Release
-      - name: Build Windows launcher and session components
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Verify build provenance and workflow-only tag commit
+        shell: bash
         run: |
-          $outer = Join-Path $env:RUNNER_TEMP 'accepted-17-ci.zip'
-          gh api "repos/$env:GH_REPO/actions/artifacts/16616525007/zip" > $outer
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $outer).Hash -ne 'a11116f418ee08763eb3609453a7635637cb87b1e3c5a616ebad5941e3f9a076') {
-            throw 'Accepted test.17 CI artifact SHA-256 mismatch.'
-          }
-          $extracted = Join-Path $env:RUNNER_TEMP 'accepted-17-assets'
-          Expand-Archive -LiteralPath $outer -DestinationPath $extracted
-          $package = Join-Path $extracted 'GWENT-Reborn-Storage-B2-Windows-x64.zip'
-          $expected = ((Get-Content -LiteralPath "$package.sha256" -Raw).Trim() -split ' ')[0]
-          if ((Get-FileHash $package).Hash -ne $expected) { throw 'Accepted test.17 installer hash mismatch.' }
-          $destination = Join-Path $env:RUNNER_TEMP 'accepted-17-Unpacked'
-          Expand-Archive -LiteralPath $package -DestinationPath $destination
-          $root = Join-Path $destination 'GWENT Reborn'
-          $prior = Join-Path $root 'Core/Windows/0.3.3-test.25'
-          $release = "https://github.com/$env:GH_REPO/releases/download/v0.3.3-test.25"
-          $coreZip = Join-Path $env:RUNNER_TEMP 'published-25.zip'
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "$release/GWENT-Reborn-Storage-Windows-x64.zip" -o $coreZip
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $coreZip).Hash -ne 'fdba5cfa50dcb0b474b0b778a7c5806c7e46e17a2152e9d09baf9f9a67f63815') {
-            throw 'Published test.25 package SHA-256 mismatch.'
-          }
-          Expand-Archive -LiteralPath $coreZip -DestinationPath $prior
-          $digest = (Get-FileHash (Join-Path $prior 'SHA256SUMS')).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText((Join-Path $root 'Core/active-version'), "0.3.3-test.25`n$digest`n")
-          $publicManifest = Join-Path $env:RUNNER_TEMP 'published-25.json'
-          curl.exe -fsSL --proto '=https' --proto-redir '=https' "$release/REBORN-STORAGE-UPDATE.json" -o $publicManifest
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $publicManifest).Hash -ne '9010a743f6d85ec722283d611e2e254321ce9701147bc8f819d48368862acc29') {
-            throw 'Published test.25 manifest SHA-256 mismatch.'
-          }
-          $public = Get-Content -LiteralPath $publicManifest -Raw | ConvertFrom-Json
-          if ((Get-Content -LiteralPath (Join-Path $prior 'SHA256SUMS') -Raw) -cne $public.sums) {
-            throw 'Test.25 package differs from the published manifest.'
-          }
-          "REBORN_OLD_ROOT=$root" >> $env:GITHUB_ENV
-          ./tools/Publish.ps1 -StorageB2 -Version '0.3.3-test.26' -Destination artifacts -ReuseRuntimeFrom $prior
-          if ($LASTEXITCODE -ne 0) { throw 'Voice candidate build failed.' }
-      - name: Verify portable storage and the packaged LAN service
+          set -euo pipefail
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA" | jq -e --arg build "$BUILD" '
+            [.parents[].sha] == [$build] and [.files[].filename] == [".github/workflows/reborn-windows-storage-b2.yml"]'
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg build "$BUILD" '
+            .head_sha == $build and .head_branch == "dev/w49-friend" and
+            .path == ".github/workflows/w46-pilot.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" | jq -e --arg build "$BUILD" --argjson run "$RUN" --arg hash "$DIGEST" '
+            .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $build and
+            .name == "W46-channel-windows" and .digest == ("sha256:" + $hash)'
+          gh api "repos/$GH_REPO/releases/tags/server-win-v0.2.15" | jq -e '.immutable and (.draft|not) and (.prerelease|not) and .target_commitish=="ddcd9d650617ea0930f02f85f41d96c6ccb869f8"'
+          gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" | jq -e '.total_count == 2 and any(.jobs[]; .labels | index("windows-2025") != null) and any(.jobs[]; .labels | index("macos-26") != null) and all(.jobs[]; .conclusion == "success")'
+          gh api "repos/$GH_REPO/releases/tags/$PRIOR" | jq -e '.immutable and .prerelease'
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG" | jq -e --arg tag "refs/tags/$RELEASE_TAG" 'all(.[]; .ref != $tag)'
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -se --arg tag "$RELEASE_TAG" 'all(.[][]; .tag_name != $tag)'
+      - name: Verify the original CI archive and updater files without rebuilding
+        shell: bash
         run: |
-          $core = ./tools/TestStorageB1.ps1 -Artifacts artifacts -Stage B2
-          $env:REBORN_VOICE_TOOLS = "$core/tools"
-          & "$core/runtime/python/python.exe" -X utf8 -B ../tools/test_voice_pilot.py -v
-          if ($LASTEXITCODE -ne 0) { throw 'Packaged voice pilot integration failed.' }
-          if ((Get-FileHash "$core/tools/RebornVoice.dll").Hash -ne (Get-FileHash '../tools/voice-c1/RebornVoice.dll').Hash) {
-            throw 'Packed Voice pilot mismatch.'
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$DIGEST" | sha256sum -c -
+          mkdir assets
+          diff -u <(printf '%s\n' GWENT-Reborn-Storage-Windows-x64.zip REBORN-STORAGE-UPDATE.json UPDATE-SHA256SUMS component-ai-dependencies.zip component-ai-engine.zip component-dotnet.zip component-launcher.zip component-python.zip component-runtime.zip | sort) <(unzip -Z1 candidate.zip | sort)
+          unzip -q candidate.zip -d assets
+          cd assets
+          sha256sum -c UPDATE-SHA256SUMS
+          python3 - <<'PY_VERIFY'
+          import hashlib, json, os, pathlib, zipfile
+          tag = os.environ['RELEASE_TAG']
+          def digest(path):
+              with path.open('rb') as f:
+                  return hashlib.file_digest(f, 'sha256').hexdigest()
+          files = {p.name: digest(p) for p in pathlib.Path('.').iterdir()}
+          m = json.loads(pathlib.Path('REBORN-STORAGE-UPDATE.json').read_bytes())
+          assert m['schema'] == 1 and 'v' + m['version'] == tag
+          assert set(m['components']) == {n for n in files if n.startswith('component-')}
+          with zipfile.ZipFile('GWENT-Reborn-Storage-Windows-x64.zip') as z:
+              assert z.read('SHA256SUMS').decode('ascii') == m['sums']
+              assert z.read('REBORN-VERSION').decode().strip() == m['version']
+              assert hashlib.sha256(z.read('tools/RebornVoice.C2.dll')).hexdigest() == '37c423b84645db97c23d37c41a04d04ab5d33850e0a5bf5a9fdcee469f48b4a2'
+              assert b'foltest-ru' in z.read('tools/voice_pilot.py')
+              assert hashlib.sha256(z.read('tools/lan/RebornLan.dll')).hexdigest() == '744bb68cfc93974ad49d61e11295cc3d9cd46d6fbc188ee9184d84d95b3e089b'
+              assert not any('VO_FLTS_' in name or 'Foltest-RU.zip' in name for name in z.namelist())
+          sums = 'UPDATE-SHA256SUMS'
+          listed = dict(line.split('  ', 1)[::-1] for line in pathlib.Path(sums).read_text().splitlines())
+          assert listed == {key: value for key, value in files.items() if key != sums}
+          pathlib.Path('../hashes.json').write_text(json.dumps(files))
+          print(json.dumps(files, indent=2))
+          PY_VERIFY
+      - name: Compare every uploaded digest before publishing the immutable pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          W4.9 · Дружеские матчи
+
+          Сначала обновите Reborn Server до 0.2.15. При закрытой игре установите Windows test.48 и macOS test.39 через «Проверить обновления» в тестовом канале. Повторная привязка компьютеров не требуется.
+
+          Оба лаунчера сохраняют отчёты и повторяют отправку после восстановления связи, в том числе при смене профиля. После подтверждения партии каждый игрок видит свои награды. При ожидании свыше четырёх секунд игра переходит к статистике. Для сверки отложенного результата проверьте историю сервера и синхронизируйте исходный профиль при закрытой игре.
+
+          [Проверка на двух компьютерах](https://github.com/$GH_REPO/blob/$BUILD/tools/w4-lab/W49.md). Для проверки используйте подключённые тестовые профили W4.
+
+          [Сборка и CI](https://github.com/$GH_REPO/actions/runs/$RUN) · $BUILD
+          [Публикация](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID) · $GITHUB_SHA
+          Файлы перенесены без пересборки. Коммит тега меняет только сценарий публикации.
+          EOF
+          gh release create "$RELEASE_TAG" assets/* --target "$GITHUB_SHA" --draft --prerelease \
+            --title "GWENT Reborn Windows 0.3.3-test.48" --notes-file notes.md
+          id=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -er --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag and .draft) | .id')
+          verify() {
+            gh api "repos/$GH_REPO/releases/$id" | jq -e --arg commit "$GITHUB_SHA" --slurpfile sums hashes.json --arg tag "$RELEASE_TAG" --argjson draft "$1" '
+              .target_commitish == $commit and .tag_name == $tag and .draft == $draft and .prerelease and ($draft or .immutable) and
+              all(.assets[]; .state == "uploaded") and
+              ([.assets[] | {key:.name, value:.digest}] | from_entries) == ($sums[0] | with_entries(.value = ("sha256:" + .value)))'
           }
-          if (Get-ChildItem artifacts/update -File -Filter '*.wav') { throw 'Voice media must stay private.' }
-          $env:REBORN_DIAGNOSTIC_MODULE = "$core/tools/diagnostic_export.py"
-          & "$core/runtime/python/python.exe" -X utf8 -B ../tools/test_diagnostic_export.py -v
-          if ($LASTEXITCODE -ne 0) { throw 'Packaged diagnostic export failed.' }
-          & "$core/runtime/python/python.exe" -X utf8 -B ../tools/lan-core/test_pairing.py "$core/runtime/ai"
-          if ($LASTEXITCODE -ne 0) { throw 'Packaged pairing regression failed.' }
-          & "$core/runtime/python/python.exe" -X utf8 -B ../tools/lan-core/test_launcher_service.py "$core/tools/lan/launcher_service.py" "$core/runtime/ai"
-          if ($LASTEXITCODE -ne 0) { throw 'Packaged LAN service regression failed.' }
-          & "$core/runtime/python/python.exe" -X utf8 -B tools/TestRegistrationServer.py "$core"
-          if ($LASTEXITCODE -ne 0) { throw 'HTTPS profile registration regression failed.' }
-          dotnet run --project tools/TestCasual/TestCasual.csproj -c Release -- "$core/runtime/ai/dist/GwentAI.dll"
-          if ($LASTEXITCODE -ne 0) { throw 'Packaged Casual adapter verification failed.' }
-      - name: Check packaged gameplay, clocks, ACKs and match results
-        run: |
-          $core = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'Storage B2') -Recurse -Filter 'GWENT-Reborn.exe' |
-            Where-Object { $_.DirectoryName -like '*Core*0.3.3-test.26' } | Select-Object -First 1).DirectoryName
-          $env:REBORN_TEST_LAN_CORE = "$core/tools/lan"
-          & "$core/runtime/python/python.exe" -X utf8 -B ../tools/lan-core/test_lan.py "$core/runtime/ai"
-          if ($LASTEXITCODE -ne 0) { throw 'Friend invitation protocol checks failed.' }
-      - name: Verify test.25 update, preserved preparation and rollback
-        run: dotnet run --project Tests/Tests.csproj -c Release -- --voice-pilot-update "$env:REBORN_OLD_ROOT" "artifacts/update"
-      - name: Verify private IPv4 stability and recovery in both roles
-        run: |
-          $core = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'Storage B2') -Recurse -Filter 'GWENT-Reborn.exe' |
-            Where-Object { $_.DirectoryName -like '*Core*0.3.3-test.26' } | Select-Object -First 1).DirectoryName
-          if (!$core) { throw 'Installed Windows launcher was not found.' }
-          & "$core/runtime/python/python.exe" -X utf8 -B tools/TestLanLauncher.py "$core"
-          if ($LASTEXITCODE -ne 0) { throw 'Private IPv4 endurance test failed.' }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: GWENT-Reborn-Windows-Voice-candidate-test.26
-          if-no-files-found: error
-          path: |
-            windows/artifacts/update/*
+          verify true
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --silent
+          verify false
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
