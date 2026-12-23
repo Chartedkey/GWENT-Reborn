@@ -30,6 +30,13 @@ namespace RebornVoice
             return null;
         }
 
+        internal static bool IsLeader(int card)
+        {
+            foreach (var line in Leaders)
+                if (line.Card == card) return true;
+            return false;
+        }
+
         internal static int Slot(Line[] lines, int card, string path)
         {
             for (int i = 0; i < lines.Length; ++i)

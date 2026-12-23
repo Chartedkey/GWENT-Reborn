@@ -1,7 +1,7 @@
-name: Windows test.50 · Voice C.5 and W4.9
+name: Windows test.51 · Voice C.6 and W4.9
 on:
   push:
-    branches: [dev/voice-c5-collection]
+    branches: [dev/voice-c6]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'

@@ -12,7 +12,7 @@ using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice", "0.5.0", "GWENT: Reborn")]
+[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice", "0.6.0", "GWENT: Reborn")]
 [assembly: MelonGame("CDProjektRED", "Gwent")]
 
 namespace RebornVoice
@@ -23,7 +23,7 @@ namespace RebornVoice
         private static MethodInfo nativeRead;
         private static MethodInfo nativePost;
         private HarmonyLib.Harmony harmony;
-        private MethodInfo patchedMethod;
+        private MethodInfo patchedMethod, requestMethod;
 
         private static volatile byte[][] cache;
         private static ClipCache clips;
@@ -42,7 +42,7 @@ namespace RebornVoice
             bool full = requested == "collection-ru";
             bool combined = full || requested == "starters-ru";
             if (requested == "leaders-ru") label = "[Voice C.3] ";
-            if (combined) label = full ? "[Voice C.5] " : "[Voice C.4] ";
+            if (combined) label = full ? "[Voice C.6] " : "[Voice C.4] ";
             string directory;
             string mode;
             try
@@ -84,6 +84,7 @@ namespace RebornVoice
                 harmony.Patch(original, Hook("Enter"), null, Hook("Rewrite"), Hook("Exit"), null);
                 patchedMethod = original;
                 if (!combined) ThreadPool.QueueUserWorkItem(_ => Preload(directory));
+                if (full) PatchRequests();
                 Write("installed mode=" + mode);
             }
             catch (Exception error)
@@ -99,6 +100,30 @@ namespace RebornVoice
             }
         }
 
+        private void PatchRequests()
+        {
+            try
+            {
+                requestMethod = AccessTools.DeclaredMethod(typeof(CardVoiceManager),
+                    "HandleOnRequestAudio", new[] { typeof(CardViewSoundRequestInfo) });
+                if (requestMethod == null) throw new MissingMethodException();
+                harmony.Patch(requestMethod, Hook("EnterRequest"), null, Hook("Rewrite"), Hook("Exit"), null);
+            }
+            catch (Exception error)
+            {
+                UnpatchRequests();
+                Write("unavailable stage=requests reason=" + error.GetType().Name);
+            }
+        }
+
+        private void UnpatchRequests()
+        {
+            if (requestMethod == null) return;
+            try { harmony.Unpatch(requestMethod, HarmonyPatchType.All, PatchId); }
+            catch (Exception error) { Write("unavailable stage=quit reason=" + error.GetType().Name); }
+            requestMethod = null;
+        }
+
         public override void OnApplicationQuit()
         {
             player.Poll(true);
@@ -108,6 +133,7 @@ namespace RebornVoice
             try { harmony.Unpatch(patchedMethod, HarmonyPatchType.All, PatchId); }
             catch (Exception error) { Write("unavailable stage=quit reason=" + error.GetType().Name); }
             patchedMethod = null;
+            UnpatchRequests();
             harmony = null;
             OnUpdate();
         }
@@ -148,7 +174,26 @@ namespace RebornVoice
         private static void Enter(Card __0, out int __state)
         {
             __state = current;
-            current = __0 == null ? 0 : __0.Template.Id;
+            int id = __0 == null ? 0 : __0.Template.Id;
+            current = PilotPolicy.IsAmbush(id) ? 0 : id;
+        }
+
+        // This is the game's own request at versus display or reveal time.
+        // Never infer a hidden card from the turn, placement or elapsed time.
+        private static void EnterRequest(CardViewSoundRequestInfo __0, out int __state)
+        {
+            __state = current;
+            current = 0;
+            if (Thread.CurrentThread.ManagedThreadId != mainThread) return;
+            var card = __0?.Source?.CardView?.Card;
+            if (card == null) return;
+            int id = card.Template.Id;
+            if (__0.TriggerType == ECardAudioTriggerType.AmbushCardRevealed &&
+                card.Visibility == ECardVisibility.Both && PilotPolicy.IsAmbush(id))
+                current = id;
+            else if (__0.TriggerType == ECardAudioTriggerType.CardPlacedOnBoard &&
+                     PilotPolicy.IsLeader(id))
+                current = id;
         }
 
         private static Exception Exit(Exception __exception, int __state)
@@ -179,7 +224,7 @@ namespace RebornVoice
             try
             {
                 float gain = Volume();
-                // TriggerVoiceover skips its Wwise post on a null read. Only claim this
+                // Both routes skip their Wwise post on a null read. Only claim this
                 // request after WinMM has queued it. Never replay a queued clip by timer.
                 if (gain > 0)
                 {

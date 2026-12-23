@@ -107,7 +107,7 @@ def install(scope):
         ('"install_backend_routes": install_backend_routes', '"install": install')])
     if platform == 'windows':
         change(root / 'windows/Tests/Program.cs', [
-            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.49", "0.3.3-test.50"')])
+            ('"0.3.3-test.35", "0.3.3-test.36"', '"0.3.3-test.50", "0.3.3-test.51"')])
         change(root / 'windows/Core/OfflineRuntime.cs', [
             ('        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");', '''        info.Environment.Remove("REBORN_LAN_BOOTSTRAP");
         if (profileModule is not null && createProfile is null && storage is not null &&
@@ -119,7 +119,7 @@ def install(scope):
 local = (tools / "local_profiles.py").read_text(encoding="utf8")
 local = local.replace('runtime / "server-data"', 'runtime / "ServerData"').replace(' / "profiles" / str(uid)', ' / "ByProfile" / str(uid)')
 changes["tools/local_profiles.py"] = local.encode("utf8")"""),
-            ('0.3.3-test.36', '0.3.3-test.50'),
+            ('0.3.3-test.36', '0.3.3-test.51'),
             ('("linked.py", "launcher_service.py",', '("backend.py", "bridge.py", "linked.py", "launcher_service.py",')])
     else:
         change(root / 'mac/prototype.py', [

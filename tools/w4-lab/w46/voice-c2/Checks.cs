@@ -16,22 +16,27 @@ internal static class Checks
     private static void Main(string[] args)
     {
         using var module = ModuleDefinition.ReadModule(Path.Combine(args[0], "Assembly-CSharp.dll"));
-        var route = module.GetType("GwentUnity.Audio.CardVoiceManager").Methods.Single(m => m.Name == "TriggerVoiceover");
-        var calls = route.Body.Instructions.Where(i => i.OpCode.Code is Code.Call or Code.Callvirt).ToArray();
-        var read = calls.Single(i => i.Operand is MethodReference m && m.Name == "GetStreamAudioData");
-        var post = calls.Single(i => i.Operand is MethodReference m && m.Name == "PostEvent");
-        Require(read.OpCode.Code == Code.Callvirt &&
-            ((MethodReference)read.Operand).FullName ==
-            "GwentUnity.Audio.AudioDataWrapper GwentUnity.Audio.VoiceStreamer::GetStreamAudioData(System.String,System.Boolean)",
-            "Unexpected native GetStreamAudioData call");
-        Require(post.OpCode.Code == Code.Call && read.Offset < post.Offset &&
-            ((MethodReference)post.Operand).FullName ==
-            "System.UInt32 AkSoundEngine::PostEvent(System.UInt32,UnityEngine.GameObject,System.UInt32,AkCallbackManager/EventCallback,System.Object,System.UInt32,AkExternalSourceInfo)",
-            "Unexpected native Wwise post");
-        var usesOriginalCallback = route.Body.Instructions.Any(i => i.OpCode.Code == Code.Ldftn &&
-            i.Operand is MethodReference m && m.Name == "OnCardVoiceoverFinished");
-        Require(usesOriginalCallback, "Missing original Wwise callback");
-        Console.WriteLine("PASS: original card IL has one expected read and one expected Wwise post with its callback.");
+        foreach (var name in new[] { "TriggerVoiceover", "HandleOnRequestAudio" })
+        {
+            var route = module.GetType("GwentUnity.Audio.CardVoiceManager").Methods.Single(m => m.Name == name);
+            var calls = route.Body.Instructions.Where(i => i.OpCode.Code is Code.Call or Code.Callvirt).ToArray();
+            var read = calls.Single(i => i.Operand is MethodReference m && m.Name == "GetStreamAudioData");
+            var post = calls.Single(i => i.Operand is MethodReference m && m.Name == "PostEvent");
+            Require(read.OpCode.Code == Code.Callvirt &&
+                ((MethodReference)read.Operand).FullName ==
+                "GwentUnity.Audio.AudioDataWrapper GwentUnity.Audio.VoiceStreamer::GetStreamAudioData(System.String,System.Boolean)",
+                "Unexpected native GetStreamAudioData call");
+            Require(post.OpCode.Code == Code.Call && read.Offset < post.Offset &&
+                ((MethodReference)post.Operand).FullName ==
+                "System.UInt32 AkSoundEngine::PostEvent(System.UInt32,UnityEngine.GameObject,System.UInt32,AkCallbackManager/EventCallback,System.Object,System.UInt32,AkExternalSourceInfo)",
+                "Unexpected native Wwise post");
+            var usesOriginalCallback = route.Body.Instructions.Any(i => i.OpCode.Code == Code.Ldftn &&
+                i.Operand is MethodReference m && m.Name == "OnCardVoiceoverFinished");
+            Require(usesOriginalCallback, "Missing original Wwise callback");
+            if (name == "HandleOnRequestAudio")
+                Require(calls.Count(i => i.Operand is MethodReference m && m.Name == "OnFinished") == 1, "Request fallback");
+            Console.WriteLine("PASS: native read, post and callback in " + name);
+        }
 
         var legacy = PilotPolicy.Select("foltest-ru");
         var leaders = PilotPolicy.Select("leaders-ru");
@@ -61,8 +66,19 @@ internal static class Checks
         Console.WriteLine("PASS: all 60 leader keys, PCM format, volume scaling, scope and truncation checks.");
         if (args.Length < 3) return;
         var all = PilotPolicy.Select("collection-ru");
-        Require(all.Length == 998 && all.Select(row => row.Key).Distinct().Count() == 882, "Combined keys");
-        var clips = new ClipCache(args[2]);
+        Require(all.Length == 1013 && all.Select(row => row.Key).Distinct().Count() == 894, "Combined keys");
+        const int MiB = 1024 * 1024;
+        const ulong GiB = 1024UL * MiB;
+        Require(ClipCache.BudgetFor(false, 32 * GiB, 8 * GiB) == 16 * MiB &&
+                ClipCache.BudgetFor(true, 16 * GiB, 0) == 16 * MiB &&
+                ClipCache.BudgetFor(true, 4 * GiB, GiB) == 32 * MiB &&
+                ClipCache.BudgetFor(true, 8 * GiB, 2 * GiB) == 64 * MiB &&
+                ClipCache.BudgetFor(true, 16 * GiB, 4 * GiB) == 128 * MiB, "Budget limits");
+        var reveals = all.Where(l => PilotPolicy.IsAmbush(l.Card)).ToArray();
+        Require(reveals.Length == 15 && reveals.Select(l => l.Card).Distinct().Count() == 5 &&
+                reveals.All(l => !PilotPolicy.IsLeader(l.Card)), "Ambush scope");
+        Require(new ClipCache(args[2]).Get(reveals[0]) == null, "Old pack fallback");
+        var clips = new ClipCache(args[2], Path.Combine(args[2], "..", "RebornVoice.C6"), 128 * MiB);
         int peak = 0;
         var first = clips.Get(all[0]);
         Require(first != null && ReferenceEquals(first, clips.Get(all[0])), "Cache hit");
@@ -73,7 +89,7 @@ internal static class Checks
             Require(PilotPolicy.Slot(all, line.Card, line.Path.Replace("en-us", "de-de")) < 0, "Language");
             var data = clips.Get(line);
             Require(data != null && data.Length == line.Size && PilotPolicy.IsPcm(data), "Checked clip " + line.Key);
-            Require(clips.Used <= ClipCache.Budget, "Cache overflow");
+            Require(clips.Used <= clips.Budget, "Cache overflow");
             peak = Math.Max(peak, clips.Used);
             foreach (var other in all.Where(x => x.Key == line.Key && line != x))
                 Require(ReferenceEquals(data, clips.Get(other)), "Shared recording duplicated");
@@ -93,6 +109,6 @@ internal static class Checks
             Require(empty.Get(all[0]) != null, "Repaired clip");
         }
         finally { testDir.Delete(true); }
-        Console.WriteLine("PASS 998 routes, sharing, eviction, corruption and recovery. Peak cached bytes " + peak);
+        Console.WriteLine("PASS 1013 routes, sharing, eviction, corruption and recovery. Peak cached bytes " + peak);
     }
 }

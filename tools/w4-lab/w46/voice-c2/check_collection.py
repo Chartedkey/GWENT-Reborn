@@ -54,19 +54,52 @@ def test(home):
     voice.attach(home, module, 'disabled')
     assert not voice.needs_cleanup(home)
     manage(home, 'verify-ru')
+    assert len(voice.C6_LINES) == 1013 and len(voice.C6_AUDIO) == 894
+    assert sum(n for n, _ in voice.C6_AUDIO.values()) == 466793068
+    extension = pack.with_name(voice.C6_NAME)
+    more = {n: n.encode() for n in voice.AMBUSH_AUDIO}
+    voice.AMBUSH_AUDIO = {n: (len(b), sha256(b).hexdigest()) for n, b in more.items()}
+    voice.C6_AUDIO = {**voice.C5_AUDIO, **voice.AMBUSH_AUDIO}
+    manifest += ''.join(f'{pin}  {n}\n' for n, (_, pin) in voice.AMBUSH_AUDIO.items())
+    original = pack / next(iter(data))
+    before = original.stat().st_mtime_ns
+    archive = home / 'Пакет 1.0.1.zip'
+    for broken in (True, False):
+        with ZipFile(archive, 'w') as bundle:
+            bundle.writestr('SHA256SUMS', manifest)
+            for name, payload in {**data, **more}.items():
+                bundle.writestr(name, b'broken' if broken and name == next(reversed(more)) else payload)
+        if broken:
+            reject(manage, home, 'install-ru', archive)
+            assert not extension.exists()
+            manage(home, 'verify-ru')
+            with voice.session(home, module, voice.COLLECTION):
+                assert dll.exists()
+    for _ in range(2):
+        manage(home, 'install-ru', archive)
+        manage(home, 'verify-ru')
+        assert original.stat().st_mtime_ns == before
+    assert len(list(extension.glob('*.wav'))) == 12
+    (extension / next(iter(more))).write_bytes(b'bad')
+    reject(manage, home, 'verify-ru')
+    manage(home, 'remove-ru')
+    assert not pack.exists() and not extension.exists()
+    manage(home, 'install-ru', archive)
+    archive.unlink()
+    manage(home, 'verify-ru')
     extra = pack / 'other.txt'
     extra.write_bytes(b'keep')
     reject(manage, home, 'remove-ru')
-    assert extra.read_bytes() == b'keep'
+    assert extension.exists() and extra.read_bytes() == b'keep'
     extra.unlink()
     (pack / next(iter(data))).write_bytes(b'corrupt')
     reject(manage, home, 'verify-ru')
     manage(home, 'remove-ru')
     assert not pack.exists() and (old / 'keep').read_bytes() == b'old'
-    entry = diagnostic_export.voice_event('[Voice C.5] installed mode=collection-ru path=private', 'latest')
-    assert 'voice_c5' in entry and 'collection-ru' in entry and 'private' not in entry
+    entry = diagnostic_export.voice_event('[Voice C.6] installed mode=collection-ru path=private', 'latest')
+    assert 'voice_c6' in entry and 'collection-ru' in entry and 'private' not in entry
 
 
 with TemporaryDirectory() as work:
     test(Path(work))
-print('PASS Russian pack 1.0.0 lifecycle, rollback to original audio and isolation')
+print('PASS Russian pack 1.0.0 -> 1.0.1 upgrade, rollback to original audio and isolation')

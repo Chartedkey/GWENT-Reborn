@@ -1,4 +1,4 @@
-"""Build the private Russian 1.0.0 pack. Never put audio in source control."""
+"""Build the private Russian 1.0.1 pack. Never put audio in source control."""
 import csv
 from hashlib import sha256
 import io
@@ -26,15 +26,18 @@ def mapping(defs):
             continue
         seen.add(card)
         cue = cues[t.find('ArtDefinition').get('AudioId')]
-        if cue.find('./Triggers/Trigger[@type="3"][@vo="True"]') is None:
+        reveal = cue.find('./Triggers/Trigger[@type="2"][@vo="True"]') is not None
+        if reveal != (card in {142204, 142208, 142210, 142307, 201779}):
+            raise ValueError("Unexpected ambush route")
+        if not reveal and cue.find('./Triggers/Trigger[@type="3"][@vo="True"]') is None:
             continue
         for line in cue.findall('./Voiceovers/VoiceoverGroup/Voiceover'):
             key = line.get('key')
             if not re.fullmatch('[a-zA-Z0-9_.]+', key):
                 raise ValueError('Invalid voice key')
             lines.setdefault(key, set()).add(card)
-    if (len(seen) != 480 or len(lines) != 882 or len({key.lower() for key in lines}) != len(lines)
-            or len(set.union(*lines.values())) != 303 or sum(map(len, lines.values())) != 998):
+    if (len(seen) != 480 or len(lines) != 894 or len({key.lower() for key in lines}) != len(lines)
+            or len(set.union(*lines.values())) != 308 or sum(map(len, lines.values())) != 1013):
         raise ValueError('Unexpected collection coverage')
     return lines
 
@@ -62,8 +65,8 @@ def build(items, output):
     if output.resolve().is_relative_to(HERE.parents[3]):
         raise ValueError('Store private audio outside the source repository')
     pilot = runpy.run_path(str(PILOT))
-    expected = pilot['C5_LINES']
-    audio = pilot['C5_AUDIO']
+    expected = pilot['C6_LINES']
+    audio = pilot['C6_AUDIO']
     from zipfile import ZipInfo
 
     def write(name, data):
@@ -90,7 +93,7 @@ def build(items, output):
             destination.close()
             output.unlink(missing_ok=True)
             raise
-    print('Verified RU 1.0.0', len(seen), 'routes, ZIP bytes', output.stat().st_size)
+    print('Verified RU 1.0.1', len(seen), 'routes, ZIP bytes', output.stat().st_size)
 
 
 if __name__ == '__main__':

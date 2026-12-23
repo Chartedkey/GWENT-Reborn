@@ -15,14 +15,16 @@ FOLTEST = "foltest-ru"
 LEADERS = "leaders-ru"
 STARTERS = "starters-ru"
 COLLECTION = "collection-ru"
+C6_NAME = "RebornVoice.C6"
 C5_NAME = "RebornVoice.C5"
 C4_NAME = "RebornVoice.C4"
 C3_NAME = "RebornVoice.C3"
 C2_NAME = "RebornVoice.C2"
 C2_DLL = C2_NAME + ".dll"
-C2_SHA = "1eece830046edb2332d68c070bcc253dc274abf8c73af49874fdc90ff30c203c"
+C2_SHA = "4eed2c353f1b2435755dbb5d32edae2eb0631be122082129093ce89b52c22968"
 # Earlier builds are recognized for cleanup only, never for playback.
 C2_PREVIOUS_SHA = {
+    "1eece830046edb2332d68c070bcc253dc274abf8c73af49874fdc90ff30c203c",
     "599625faa54304d22809fa82cd5453560c3d15cc62c3cbf30974568d6718df36",
     "26e6a48fc6eaf2ffae446327e52281856ee663f064609d10e9468e7c6986d2e4",
     "37c423b84645db97c23d37c41a04d04ab5d33850e0a5bf5a9fdcee469f48b4a2",
@@ -1039,6 +1041,26 @@ C5_LINES = {
     (201781, "SAY.Battlecries.853"): (391912, "833c3c9393ddb2671acc382d09a4488096b2585141348e50fbba5bc129ff3933"),
 }
 C5_AUDIO = {key + ".ru.wav": pin for (_, key), pin in C5_LINES.items()}
+AMBUSH_LINES = {
+    (142204, "SAY.Battlecries.775"): (714472, "4c1c5fc1ef15fb41cbaff8b9b31317440c6274db7a05d4463f7f1b595cc49f79"),
+    (142204, "SAY.Battlecries.776"): (548584, "b3cec302a4e379821fdd7bc37a159dcb4cda49f248d7fd97834835a609bc9ead"),
+    (142204, "SAY.Battlecries.777"): (594664, "b0d126d7aa8103c05e20a0f2c04bdf3ed157d711da54583ce774ffd572881e74"),
+    (142208, "SAY.Battlecries.164"): (608488, "25bbeccb592a33f79ac2897f865c2e376257d62dcd42e10ca6426e9c6288f4d2"),
+    (142208, "SAY.Battlecries.165"): (682216, "3f8d482ed7dd8bd4adb28955d84bd6ac6609958c28ffe34e4026c7e745bae78a"),
+    (142208, "SAY.Battlecries.166"): (525544, "2e0280e8cc4110d0deb23a185721c9aa88e8881d59e713b86d57b7da6ca22516"),
+    (142210, "VO_MALN_106657_0009"): (825064, "8a46c0ce07a69cbffcccc806d1533f45d3be7a6d65596908a76c1a43a0d0f7b7"),
+    (142210, "VO_MALN_106745_0017"): (313576, "d8b0c80f7812167e428debff88de953e548be56287985c4ec4a9789eb6167e46"),
+    (142210, "VO_MALN_106817_0005"): (797416, "e6fd5570e642cc8ced2252338e5c3d87300df3a225d4ecffe1d4a7c14c359eff"),
+    (142307, "VO_SMV2_202544_0022"): (299752, "78f47b0abf96b9e75e1a23a4898287a869ab7cc153a3149e813c6a8ef1c82ff0"),
+    (142307, "VO_SMV2_202963_0006"): (350440, "e033323784371a69cb4be8270fcf888771632613ca5af716e6f76e648611671f"),
+    (142307, "VO_SMV2_202963_0007"): (313576, "f1d71b78b0ae16027c5eb23bca02921b289aa1f32d7a7a268f0e35fe47320737"),
+    (201779, "SAY.Battlecries.164"): (608488, "25bbeccb592a33f79ac2897f865c2e376257d62dcd42e10ca6426e9c6288f4d2"),
+    (201779, "SAY.Battlecries.165"): (682216, "3f8d482ed7dd8bd4adb28955d84bd6ac6609958c28ffe34e4026c7e745bae78a"),
+    (201779, "SAY.Battlecries.166"): (525544, "2e0280e8cc4110d0deb23a185721c9aa88e8881d59e713b86d57b7da6ca22516"),
+}
+AMBUSH_AUDIO = {key + '.ru.wav': pin for (_, key), pin in AMBUSH_LINES.items()}
+C6_LINES = {**C5_LINES, **AMBUSH_LINES}
+C6_AUDIO = {**C5_AUDIO, **AMBUSH_AUDIO}
 C2_AUDIO = {
     "VO_FLTS_000811_0001.ru.wav": (488680, "f407718be26e9c2fcdd60a2a936d7372bb53be5c7b13463afadde14584e15971"),
     "VO_FLTS_000811_0002.ru.wav": (350440, "ef71aaab81b7ffc320dd8f6621c17bce51e80e4722f3bc9a80ce114d1deba6f2"),
@@ -1105,7 +1127,7 @@ def directory_payload(source, audio):
 
 
 def identify(names):
-    for folder, audio in ((NAME, AUDIO), (C2_NAME, C2_AUDIO), (C3_NAME, C3_AUDIO), (C4_NAME, C4_AUDIO), (C5_NAME, C5_AUDIO)):
+    for folder, audio in ((NAME, AUDIO), (C2_NAME, C2_AUDIO), (C3_NAME, C3_AUDIO), (C4_NAME, C4_AUDIO), (C5_NAME, C5_AUDIO), (C6_NAME, C6_AUDIO)):
         if len(names) == len(audio) + 1 and set(names) == {*audio, "SHA256SUMS"}:
             return folder, audio
     raise ValueError("Select one complete, supported voice package.")
@@ -1119,20 +1141,43 @@ def save_files(folder, payload):
 
 def install_pack(root, pack, audio, read):
     # Bound peak memory to individual clips. A partial import is never selectable.
-    target = ordinary(root / "Dependencies" / pack)
-    if target.exists():
-        for name, data in verified_files(read, audio):
-            if small_file(target / name, len(data)) != data:
-                raise ValueError("Existing voice pack differs from verified import.")
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".voice-", dir=target.parent) as temp:
-        stage = Path(temp) / pack
-        stage.mkdir(mode=0o700)
-        for name, data in verified_files(read, audio):
-            with (stage / name).open("xb") as stream:
-                stream.write(data)
-        stage.rename(target)
+    parts = [(pack, audio)]
+    if pack == C6_NAME:
+        # Validate the combined manifest before splitting storage. The existing
+        # 1.0.0 directory and MODE stay usable even across a failed upgrade.
+        sums(read("SHA256SUMS", MANIFEST_LIMIT), audio)
+        parts = [(C5_NAME, C5_AUDIO), (C6_NAME, AMBUSH_AUDIO)]
+
+    parent = ordinary(root / "Dependencies")
+    parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".voice-", dir=parent) as temp:
+        pending = []
+        for name, catalog in parts:
+            target = ordinary(parent / name)
+            exists = target.exists()
+            if exists and {p.name for p in target.iterdir()} != {*catalog, "SHA256SUMS"}:
+                raise ValueError("Unexpected or missing voice pack files.")
+            if not exists:
+                stage = Path(temp) / name
+                stage.mkdir(mode=0o700)
+                pending.append((stage, target))
+
+            def part_read(filename, limit):
+                if pack == C6_NAME and filename == "SHA256SUMS":
+                    return "".join(f"{pin}  {key}\n" for key, (_, pin)
+                                   in sorted(catalog.items())).encode("ascii")
+                return read(filename, limit)
+
+            for filename, data in verified_files(part_read, catalog):
+                if exists:
+                    if small_file(target / filename, len(data)) != data:
+                        raise ValueError("Existing voice pack differs from verified import.")
+                else:
+                    with (stage / filename).open("xb") as stream:
+                        stream.write(data)
+        # Both sets are complete. A clean install exposes the usable base first.
+        for stage, target in pending:
+            stage.rename(target)
 
 
 def import_pack(root, source):
@@ -1175,9 +1220,9 @@ def zip_size(path):
 def import_zip(root, source, size, required=None):
     with ZipFile(source) as archive:
         pack, audio = identify(archive.namelist())
-        if required and pack != required:
-            raise ValueError("Expected Russian voice pack 1.0.0.")
-        if size > {C5_NAME: ZIP_LIMIT, C4_NAME: 192 * 1024**2, C3_NAME: 40 * 1024**2}.get(pack, 1024**2):
+        if required and pack not in required:
+            raise ValueError("Expected Russian voice pack 1.0.0 or 1.0.1.")
+        if size > {C6_NAME: ZIP_LIMIT, C5_NAME: ZIP_LIMIT, C4_NAME: 192 * 1024**2, C3_NAME: 40 * 1024**2}.get(pack, 1024**2):
             raise ValueError("Voice ZIP exceeds its limit.")
 
         def read(name, limit):
@@ -1194,28 +1239,35 @@ def import_zip(root, source, size, required=None):
 def manage_collection(root, command, source=None):
     if command == "install-ru":
         path = ordinary(source)
-        import_zip(root, path, zip_size(path), required=C5_NAME)
+        import_zip(root, path, zip_size(path), required=(C5_NAME, C6_NAME))
         return
-    folder = ordinary(root / "Dependencies" / C5_NAME)
-    names = {p.name for p in folder.iterdir()}
-    known = {*C5_AUDIO, "SHA256SUMS"}
-    if not names <= known:
-        raise ValueError("Unexpected files in the voice folder.")
-    if command == "verify-ru":
-        if names != known:
-            raise ValueError("Voice pack is incomplete.")
-        for _ in verified_files(lambda name, limit: small_file(folder / name, limit), C5_AUDIO):
-            pass
-    elif command == "remove-ru":
-        # Only remove local files of this edition. Leave older packs and profiles alone.
-        for name in names:
-            if not stat.S_ISREG(ordinary(folder / name).stat().st_mode):
-                raise ValueError("Unexpected entry in the voice folder.")
+    if command not in ("verify-ru", "remove-ru"):
+        raise ValueError("Unknown voice pack operation.")
+    parent = root / "Dependencies"
+    pending = []
+    for pack, audio in ((C6_NAME, AMBUSH_AUDIO), (C5_NAME, C5_AUDIO)):
+        folder = ordinary(parent / pack)
+        if not folder.exists() and (pack == C6_NAME or command == "remove-ru"):
+            continue
+        names = {p.name for p in folder.iterdir()}
+        known = {*audio, "SHA256SUMS"}
+        if not names <= known:
+            raise ValueError("Unexpected files in the voice folder.")
+        if command == "verify-ru":
+            if names != known:
+                raise ValueError("Voice pack is incomplete.")
+            for _ in verified_files(lambda name, limit: small_file(folder / name, limit), audio):
+                pass
+        else:
+            for name in names:
+                if not stat.S_ISREG(ordinary(folder / name).stat().st_mode):
+                    raise ValueError("Unexpected entry in the voice folder.")
+            pending.append((folder, names))
+    # Preflight both folders before removing anything.
+    for folder, names in pending:
         for name in names:
             (folder / name).unlink()
         folder.rmdir()
-    else:
-        raise ValueError("Unknown voice pack operation.")
 
 
 def targets(root, pack=NAME):
@@ -1246,7 +1298,7 @@ def _cleanup(root, module, pack, audio, modes):
         return
     if dll.exists():
         existing = small_file(dll, LIB_LIMIT)
-        previous = pack in (C2_NAME, C3_NAME, C4_NAME) and hashlib.sha256(existing).hexdigest() in C2_PREVIOUS_SHA
+        previous = pack in (C2_NAME, C3_NAME, C4_NAME, C5_NAME) and hashlib.sha256(existing).hexdigest() in C2_PREVIOUS_SHA
         if not previous and existing != small_file(module, LIB_LIMIT):
             raise ValueError("A different voice module is already present in Plugins.")
     files = list(folder.iterdir()) if folder.exists() else []

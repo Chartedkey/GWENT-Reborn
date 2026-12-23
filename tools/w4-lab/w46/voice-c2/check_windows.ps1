@@ -42,7 +42,15 @@ try {
     [IO.File]::WriteAllText((Join-Path $session5 'MODE'), "collection-ru`n")
     $null = [IO.Directory]::CreateDirectory((Join-Path $root 'Dependencies/RebornVoice.C5'))
     if ($read.Invoke($null, @($session5)) -ne 'collection-ru' -or !$open.Invoke($null, @($session5))) { throw 'Collection marker or folder missing' }
-    if ($select.Invoke($null, @('collection-ru')).Length -ne 998) { throw 'Collection catalog mismatch' }
-    Write-Output 'Voice C.5 shipped module accepted a local MODE marker and refused UNC, relative, missing and linked folders'
+    if ($select.Invoke($null, @('collection-ru')).Length -ne 1013) { throw 'Collection catalog mismatch' }
+    $null = [IO.Directory]::CreateDirectory((Join-Path $root 'Dependencies/RebornVoice.C6'))
+    $instance = $open.Invoke($null, @($session5))
+    $budget = $instance.GetType().GetField('Budget', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($instance)
+    if ($budget -notin @(16MB,32MB,64MB,128MB)) { throw 'Unexpected cache budget' }
+    foreach ($pair in @(@('IsAmbush',142307),@('IsLeader',200168))) {
+        $method = $policy.GetMethod($pair[0], [Reflection.BindingFlags]'Static,NonPublic')
+        if (!$method.Invoke($null,@($pair[1])) -or $method.Invoke($null,@(0))) { throw 'Unexpected request scope' }
+    }
+    Write-Output 'Voice C.6 shipped module accepted a local MODE marker and refused UNC, relative, missing and linked folders'
 }
 finally { [IO.Directory]::Delete($root, $true) }

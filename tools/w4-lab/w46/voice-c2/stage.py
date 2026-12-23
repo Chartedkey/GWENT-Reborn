@@ -10,9 +10,9 @@ def install(platform, root, change):
     shutil.copyfile(here.parents[2] / 'voice_pilot.py', tools / 'voice_pilot.py')
     shutil.copyfile(here / 'RebornVoice.C2.dll', tools / 'RebornVoice.C2.dll')
     pilot = runpy.run_path(str(tools / 'voice_pilot.py'))
-    keys = ', '.join(repr(key) for _, key in pilot['C5_LINES'])
+    keys = ', '.join(repr(key) for _, key in pilot['C6_LINES'])
     change(tools / 'diagnostic_export.py', [
-        (r'\[Voice C\.1\]', r'\[Voice C\.(?P<version>[12345])\]'),
+        (r'\[Voice C\.1\]', r'\[Voice C\.(?P<version>[123456])\]'),
         ('([a-z_]+)(?: (.*))?', '(?P<event>[a-z_]+)(?: (?P<fields>.*))?'),
         ('match[1] not in VOICE_EVENTS', 'match["event"] not in VOICE_EVENTS'),
         ('source=voice_c1 event={match[1]}', "source=voice_c{match['version']} event={match['event']}"),
@@ -20,10 +20,10 @@ def install(platform, root, change):
         ('VOICE_KEYS = {', 'VOICE_KEYS = {' + keys + ', '),
         ('"en_cache_fallback"}', '"en_cache_fallback", "native_en_fallback", "wave_out"}'),
         ('"mode": {"en-wem", "ru-pcm"}', '"mode": {"en-wem", "ru-pcm", "foltest-ru", "leaders-ru", "starters-ru", "collection-ru"}'),
-        ('"key": VOICE_KEYS,', '"stage": {"pack", "hook", "quit", "play", "samples", "open", "prepare", "write", "release"}, "reason": {"NotImplementedException", "IOException", "InvalidDataException", "HarmonyException", "EntryPointNotFoundException", "DllNotFoundException"}, "key": VOICE_KEYS,'),
+        ('"key": VOICE_KEYS,', '"stage": {"pack", "hook", "requests", "quit", "play", "samples", "open", "prepare", "write", "release"}, "reason": {"NotImplementedException", "IOException", "InvalidDataException", "HarmonyException", "EntryPointNotFoundException", "DllNotFoundException"}, "key": VOICE_KEYS,'),
         ('"not_available"},', '"not_available", "timeout", "stopped", "done"},'),
         ('{"request", "playing_id", "event"}', '{"request", "playing_id", "event", "duration_ms", "elapsed_ms", "mm_error"}'),
-        ('"ru_pcm": {"0", "1"}', '"ru_pcm": {"0", "1", "3", "60", "320", "882"}')])
+        ('"ru_pcm": {"0", "1"}', '"ru_pcm": {"0", "1", "3", "60", "320", "882", "894"}')])
     if platform == 'windows':
         change(root / 'windows/Core/VoicePilotSession.cs', [
             ('deadline.CancelAfter(TimeSpan.FromSeconds(20));', 'deadline.CancelAfter(TimeSpan.FromSeconds(command is "install-ru" or "verify-ru" or "remove-ru" ? 300 : 20));'),
