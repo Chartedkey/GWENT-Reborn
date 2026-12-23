@@ -136,8 +136,7 @@ changes["tools/local_profiles.py"] = local.encode("utf8")"""),
     runpy.run_path(str(HERE / 'profile_switch.py'))['install'](platform, root, change)
     runpy.run_path(str(HERE / 'progress/adapter.py'))['install'](platform, root, change)
     runpy.run_path(str(HERE / 'friend.py'))['install'](tools / 'lan-core', change)
-    if platform == 'windows':
-        runpy.run_path(str(HERE / 'voice-c2/stage.py'))['install'](platform, root, change)
+    runpy.run_path(str(HERE / 'voice-c2/stage.py'))['install'](platform, root, change)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-"""Install the optional Windows voice pilots into disposable launcher trees."""
+"""Install the optional local voice pack into disposable launcher trees."""
 from pathlib import Path
 import shutil
 import runpy
@@ -37,6 +37,8 @@ def install(platform, root, change):
         Directory.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C4")) ||
         Directory.Exists(storage.PathFor("Game/Client/Plugins/RebornVoice.C5"));''')])
         change(root / 'windows/Core/OfflineRuntime.cs', [
+            ('var voiceMode = lanProfile ? "disabled" : VoicePilotSession.Name(voicePilot);',
+             'var voiceMode = lanProfile && voicePilot != VoicePilotMode.CollectionRu ? "disabled" : VoicePilotSession.Name(voicePilot);'),
             ('public async Task ImportVoicePilotAsync(string package, string archive, CancellationToken token)',
              'public async Task ManageVoiceAsync(string package, string command, string[] args, CancellationToken token)'),
             ('"import", token, archive);', 'command, token, args);')])
@@ -52,13 +54,48 @@ def install(platform, root, change):
             ('    for filename in ("tavern.py",', '    for filename in ("voice_pilot.py", "RebornVoice.C2.dll", "tavern.py",')])
         messages = ['windows/Core/VoicePilotSession.cs', 'windows/Core/OfflineRuntime.cs', 'windows/Launcher/LauncherForm.cs']
     else:
-        change(root / 'mac/app/main.swift', [
-            ('"en-wem", "ru-pcm"]', '"en-wem", "ru-pcm", "foltest-ru"]'),
-            ('"EN WEM", "RU PCM"]', '"EN WEM", "RU PCM", "RU · Фольтест (C.2)"]')])
+        main = root / 'mac/app/main.swift'
+        src = main.read_text('utf8')
+        menu = src[src.index('        let voice = NSMenu(title:'):src.index('        menu.addItem(voiceItem)') + len('        menu.addItem(voiceItem)')]
+        actions = src[src.index('    @objc private func saveVoiceMode'):src.index('    @objc private func checkDependencies')]
+        change(main, [
+            ('["disabled", "en-wem", "ru-pcm"]', '["disabled", "collection-ru"]'),
+            ('    private lazy var dependencies =', '    private lazy var voiceButton = button("Озвучка…", #selector(showVoice))\n    private lazy var dependencies ='),
+            ('section("Локализация и оформление"), options,', 'section("Локализация и оформление"), options, voiceButton,'),
+            ('section("Игровое окружение и озвучка")', 'section("Игровое окружение")'),
+            ('width: 720, height: 720)', 'width: 720, height: 780)'),
+            ('        dependencies.isEnabled = !busy', '        voiceButton.isEnabled = !busy\n        dependencies.isEnabled = !busy'),
+            (menu, ''), (actions, (here / 'VoiceMenu.swift.inc').read_text('utf8')),
+            ('        launcher.showSettings()', '''        launcher.showSettings()
+        let voiceItems = launcher.voiceMenu().items
+        require(launcher.voiceButton.superview != nil && launcher.voiceButton.action != nil, "Voice settings")
+        require(voiceItems.filter { $0.action != nil }.count == 5 && GameOptions.voices == ["disabled", "collection-ru"], "Voice commands")'''),
+            ('Проверьте настройку и частный пакет Voice C.1.', 'Проверьте пакет озвучки или выберите оригинальную озвучку.')])
         change(root / 'mac/prototype.py', [
-            ('voice_pack = str(storage.path("Game/Client/Plugins/RebornVoice.C1"))',
-             '''folder = voice_pilot.C2_NAME if voice_mode == voice_pilot.FOLTEST else voice_pilot.NAME
-        voice_pack = str(storage.path("Game/Client/Plugins/" + folder))'''),
+            ('commands.add_parser("voice-import").add_argument("archive", type=Path)',
+             '''commands.add_parser("install-ru").add_argument("archive", type=Path)
+    commands.add_parser("verify-ru")
+    commands.add_parser("remove-ru")'''),
+            ('"export", "voice-import")', '"export", "install-ru", "verify-ru", "remove-ru")'),
+            ('''elif args.action == "voice-import":
+                with storage.exclusive():
+                    voice_pilot.import_pack(storage.root, args.archive.absolute())
+                    print("Частный пакет Voice C.1 проверен и сохранён.")''',
+             '''elif args.action in ("install-ru", "verify-ru", "remove-ru"):
+                with storage.exclusive():
+                    source = args.archive.absolute() if args.action == "install-ru" else None
+                    voice_pilot.manage_collection(storage.root, args.action, source)'''),
+            ('choices=voice_pilot.MODES', 'choices=("disabled", voice_pilot.COLLECTION)'),
+            ('voice_session(storage, "disabled" if lan else args.voice_pilot)', 'voice_session(storage, args.voice_pilot)'),
+            ('voice_mode="disabled" if lan else args.voice_pilot', 'voice_mode=args.voice_pilot'),
+            ('Пилоту требуется переносимая установка.', 'Озвучке требуется переносимая установка.'),
+            # The LAN wrapper already captures base_transform. Reusing the
+            # same closure variable here would make it call itself recursively.
+            ('''        base_transform = transform
+        voice_pack = str(storage.path("Game/Client/Plugins/RebornVoice.C1"))''',
+             '''        before_voice = transform
+        voice_pack = str(storage.path("Game/Client/Plugins/" + voice_pilot.C5_NAME))'''),
+            ('overlay.replace_once(base_transform(source),', 'overlay.replace_once(before_voice(source),'),
             ('        voice_pilot.attach(storage.root, module, mode)',
              '''        verify(assets / voice_pilot.C2_DLL, voice_pilot.C2_SHA)
         voice_pilot.attach(storage.root, module, mode)''')])

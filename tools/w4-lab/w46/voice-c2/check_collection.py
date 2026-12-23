@@ -75,6 +75,8 @@ def test(home):
             manage(home, 'verify-ru')
             with voice.session(home, module, voice.COLLECTION):
                 assert dll.exists()
+    if sys.platform == 'darwin':
+        (pack / '.DS_Store').write_bytes(b'finder')
     for _ in range(2):
         manage(home, 'install-ru', archive)
         manage(home, 'verify-ru')

@@ -1,7 +1,7 @@
-name: Windows test.51 · Voice C.6 and W4.9
+name: Voice C.8.2 · Mac test.40 and Windows test.52
 on:
   push:
-    branches: [dev/voice-c6]
+    branches: [dev/voice-c82]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
@@ -19,6 +19,11 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
+          - os: macos-26
+            platform: mac
+            wheel: websockets-mac
+            ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
+            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -48,7 +53,6 @@ jobs:
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
       - name: Check full Russian pack import, recovery and legacy modes
-        if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_session.py candidate/tools
       - name: Check the compiled voice plugin on a fixed Windows drive
         if: runner.os == 'Windows'
@@ -89,6 +93,7 @@ jobs:
           assert hashlib.sha256(raw).hexdigest()=='d4b061f6bd949a314d3d9e87ed7e6854eb4bba6f11d14761f7cb48a43629eb11'
           with zipfile.ZipFile(io.BytesIO(raw)) as archive:
               pathlib.Path("schema").mkdir()
+              pathlib.Path("schema/local_session.py").write_bytes(archive.read("gwent-ai/scripts/local_session.py"))
               for name in ("db.py","server.py","arena.py"):
                   member, = [m for m in archive.namelist() if m.endswith("server/deploy/"+name)]
                   pathlib.Path("schema",name).write_bytes(archive.read(member))
@@ -106,6 +111,8 @@ jobs:
         run: python -X utf8 -B tools/w4-lab/w46/check.py candidate schema/server.py
       - name: Profile transfer with deployed limits to 100000 cards
         run: python -X utf8 -B tools/w4-lab/capacity_link.py candidate/tools
+      - name: Verify local voice selection and network adapter coexistence
+        run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_network.py candidate schema/local_session.py
       - name: Build and verify Windows portable client
         if: runner.os == 'Windows'
         run: ./tools/w4-lab/w46/windows.ps1
@@ -121,7 +128,7 @@ jobs:
               for path in sorted(root.glob('*.zip')):
                   with zipfile.ZipFile(path) as z:
                       assert z.testzip() is None
-                      assert not any(n.endswith(('.pfx','.sqlite3','gwent.db','Device.v1','devices-v1.json')) for n in z.namelist())
+                      assert not any(n.lower().endswith(('.wav','.wem','.pfx','.sqlite3','gwent.db','device.v1','devices-v1.json')) for n in z.namelist())
                   print(hashlib.sha256(path.read_bytes()).hexdigest(), path.name, sep='  ',file=f)
           print((root / "SHA256SUMS").read_text())
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

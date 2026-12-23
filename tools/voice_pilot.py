@@ -1,10 +1,11 @@
-"""Import and attach an offline voice pilot without downloading media."""
+"""Import and attach local voice packs without downloading media."""
 import argparse
 from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
 import stat
+import sys
 import tempfile
 from zipfile import BadZipFile, ZipFile
 
@@ -1139,6 +1140,13 @@ def save_files(folder, payload):
             stream.write(data)
 
 
+def finder_entry(path):
+    # Finder may create metadata after the user browses a pack. Never allow
+    # a directory, symlink or extra ZIP member through this exception.
+    return (sys.platform == "darwin" and path.name == ".DS_Store"
+            and stat.S_ISREG(ordinary(path).lstat().st_mode))
+
+
 def install_pack(root, pack, audio, read):
     # Bound peak memory to individual clips. A partial import is never selectable.
     parts = [(pack, audio)]
@@ -1155,7 +1163,7 @@ def install_pack(root, pack, audio, read):
         for name, catalog in parts:
             target = ordinary(parent / name)
             exists = target.exists()
-            if exists and {p.name for p in target.iterdir()} != {*catalog, "SHA256SUMS"}:
+            if exists and {p.name for p in target.iterdir() if not finder_entry(p)} != {*catalog, "SHA256SUMS"}:
                 raise ValueError("Unexpected or missing voice pack files.")
             if not exists:
                 stage = Path(temp) / name
@@ -1249,7 +1257,7 @@ def manage_collection(root, command, source=None):
         folder = ordinary(parent / pack)
         if not folder.exists() and (pack == C6_NAME or command == "remove-ru"):
             continue
-        names = {p.name for p in folder.iterdir()}
+        names = {p.name for p in folder.iterdir() if not finder_entry(p)}
         known = {*audio, "SHA256SUMS"}
         if not names <= known:
             raise ValueError("Unexpected files in the voice folder.")
@@ -1262,6 +1270,9 @@ def manage_collection(root, command, source=None):
             for name in names:
                 if not stat.S_ISREG(ordinary(folder / name).stat().st_mode):
                     raise ValueError("Unexpected entry in the voice folder.")
+            info = folder / ".DS_Store"
+            if info.exists() and finder_entry(info):
+                names.add(info.name)
             pending.append((folder, names))
     # Preflight both folders before removing anything.
     for folder, names in pending:
@@ -1303,6 +1314,8 @@ def _cleanup(root, module, pack, audio, modes):
             raise ValueError("A different voice module is already present in Plugins.")
     files = list(folder.iterdir()) if folder.exists() else []
     for path in files:
+        if finder_entry(path):
+            continue
         if path.name in audio:
             size, digest = audio[path.name]
             data = small_file(path, size)

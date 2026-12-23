@@ -69,11 +69,10 @@ if ('finished_ms' not in Path(wire.__file__).read_text(encoding='utf8')
     raise ValueError('Missing W4.9 result path')
 print('W4.9 Friend result delivery and receipt view verified')
 
-if base.name != 'mac':
-    import voice_pilot
-    voice_base = base / 'session-assets' if base.name == 'mac' else base
-    if (not {voice_pilot.FOLTEST, voice_pilot.LEADERS, voice_pilot.STARTERS, voice_pilot.COLLECTION}.issubset(voice_pilot.MODES) or
-            sha256((voice_base / voice_pilot.C2_DLL).read_bytes()).hexdigest() != voice_pilot.C2_SHA or
-            any((voice_base / name).exists() for name in voice_pilot.C5_AUDIO)):
-        raise ValueError('Missing or invalid voice module or unexpected private content')
-    print('Voice C.2 through C.4 module verified')
+import voice_pilot
+voice_base = base / 'session-assets' if base.name == 'mac' else base
+if (not {voice_pilot.FOLTEST, voice_pilot.LEADERS, voice_pilot.STARTERS, voice_pilot.COLLECTION}.issubset(voice_pilot.MODES) or
+        sha256((voice_base / voice_pilot.C2_DLL).read_bytes()).hexdigest() != voice_pilot.C2_SHA or
+        any((voice_base / name).exists() for name in voice_pilot.C6_AUDIO)):
+    raise ValueError('Missing or invalid voice module or unexpected private content')
+print('Voice C.8.2 local module verified')

@@ -11,7 +11,7 @@
         voice.DropDownItems.AddRange(new ToolStripItem[] {
             summary, new ToolStripSeparator(), original, russian, previous, new ToolStripSeparator(),
             install, verify, remove, new ToolStripSeparator(),
-            new ToolStripMenuItem(T("Только для автономной игры", "Offline play only")) { Enabled = false }
+            new ToolStripMenuItem(T("Автономно и через Reborn Server", "Offline and on Reborn Server")) { Enabled = false }
         });
         voice.DropDownOpening += (_, _) =>
         {
@@ -51,7 +51,7 @@
     {
         preferences = preferences with { VoicePilot = mode };
         WritePreferences();
-        status.Text = T("Озвучка изменится при следующем автономном запуске.", "Applies to the next offline game.");
+        status.Text = T("Озвучка изменится при следующем запуске игры.", "Applies to the next game.");
     }
 
     private void ManageVoice(string command)
