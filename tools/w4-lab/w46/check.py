@@ -92,9 +92,26 @@ def exercise(home, config, uid, previous, lan):
                                        '<Rarity>1</Rarity><Kind>1</Kind></Template>')
     sys.path.insert(0, str(server.parent))
     env = dict(GWENT_USE_SQLITE='1', GWENT_DATA_DIR=str(data), GWENT_BIND_HOST='127.0.0.1')
+    mac = (suite.tools / 'w45/mac_identity.py').exists()
     def boot():
         target = dict(__file__=str(server), __name__='w46_pilot')
-        with patch.dict(os.environ, dict(env, **lan)), patch.object(linked, 'vault', return_value=json.dumps(config).encode()):
+        params = dict(env, **lan)
+        if mac:
+            import mac_identity
+            import w46_runtime
+            with patch.object(linked, 'vault', return_value=json.dumps(config).encode()):
+                raw = mac_identity.prepare(home, uid)
+            check(json.loads(raw) == dict(pin=config['pin'], installation=config['installation'],
+                                           player=str(uid)), 'Only the public profile identity may cross')
+            params[mac_identity.KEY] = raw
+            def denied(*a):
+                raise AssertionError('The Mac backend must not open Keychain')
+            with patch.dict(os.environ, params), patch.object(w46_runtime, 'vault', denied), patch.object(linked, 'vault', denied):
+                exec(compile(code, str(server), 'exec'), target)
+                backend.install(target)
+                check(mac_identity.KEY not in os.environ, 'Unconsumed identity')
+            return target
+        with patch.dict(os.environ, params), patch.object(linked, 'vault', return_value=json.dumps(config).encode()):
             exec(compile(code, str(server), 'exec'), target)
             backend.install(target)
         return target

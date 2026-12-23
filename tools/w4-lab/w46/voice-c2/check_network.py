@@ -37,6 +37,12 @@ def observe(ai, renderer, fetch, env, transform, storage):
     assert env.get('REBORN_LAN_LOCAL_TOKEN') == ('a'*64 if lan else None)
     assert 'a'*64 not in text and env['GWENT_AI_EMOTES'] == '0'
     assert text.count('backend.py') == int(lan or profile)
+    if profile:
+        assert env['REBORN_MAC_W4_IDENTITY'] == 'public-test'
+        assert 'public-test' not in text and "os.environ.pop('REBORN_MAC_W4_IDENTITY')" in text
+        assert "if name == 'server' else env" in text
+    else:
+        assert 'REBORN_MAC_W4_IDENTITY' not in env
     raise Captured
     yield
 
@@ -58,7 +64,8 @@ with tempfile.TemporaryDirectory() as work:
                         try:
                             t.session(storage.work, False, 0, 'practice', renderer=engine,
                                       display='game', storage=storage, lan=lan,
-                                      voice_mode='collection-ru' if voice else 'disabled')
+                                      voice_mode='collection-ru' if voice else 'disabled',
+                                      identity='public-test' if profile else '')
                         except Captured:
                             count += 1
 assert count == 32

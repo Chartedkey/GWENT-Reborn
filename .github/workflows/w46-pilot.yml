@@ -1,7 +1,7 @@
-name: Voice C.8.2 · Mac test.40 and Windows test.52
+name: macOS test.41 · W4 launch and Keychain
 on:
   push:
-    branches: [dev/voice-c82]
+    branches: [dev/mac-w4-keychain]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
@@ -14,11 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2025
-            platform: windows
-            wheel: python-win-websockets
-            ref: 82737786faf31a392eae56feaf5542e58b206822
-            python: '3.13'
           - os: macos-26
             platform: mac
             wheel: websockets-mac
@@ -111,6 +106,8 @@ jobs:
         run: python -X utf8 -B tools/w4-lab/w46/check.py candidate schema/server.py
       - name: Profile transfer with deployed limits to 100000 cards
         run: python -X utf8 -B tools/w4-lab/capacity_link.py candidate/tools
+      - name: Check that the Mac backend never needs Keychain access
+        run: python -I -B tools/w4-lab/w46/check_identity.py candidate
       - name: Verify local voice selection and network adapter coexistence
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_network.py candidate schema/local_session.py
       - name: Build and verify Windows portable client
