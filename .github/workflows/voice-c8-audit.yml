@@ -1,0 +1,35 @@
+name: Voice C.8 · macOS silent Wine audit
+on:
+  push:
+    branches: [audit/voice-c8]
+    paths: ['tools/w4-lab/w46/voice-c8/**', '.github/workflows/voice-c8-audit.yml']
+permissions:
+  contents: read
+jobs:
+  silent:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [dxvk, dxmt]
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/w4-lab/w46/voice-c8
+      - name: Run 100 ms of silence through the mapper
+        working-directory: tools/w4-lab/w46/voice-c8
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          arch -x86_64 /usr/bin/true
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' https://files.pythonhosted.org/packages/e6/14/3587387c715175ed5bb103c94c0df554fabac5bc97de153e9eec2fa905aa/ziglang-0.13.0-py3-none-macosx_12_0_arm64.whl -o "$RUNNER_TEMP/zig.zip"
+          echo "5408ad3a6cb342fb4e4e2351a3725adfcae82eaadebe85fdbbdad9c0ac8b1e24  $RUNNER_TEMP/zig.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/zig.zip" -d "$RUNNER_TEMP/compiler"
+          zig="$RUNNER_TEMP/compiler/ziglang/zig"
+          chmod +x "$zig"
+          "$zig" cc -target x86_64-windows-gnu -Os silent.c -lwinmm -o silent.exe
+          python3 -B runner.py
