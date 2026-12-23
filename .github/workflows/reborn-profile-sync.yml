@@ -1,7 +1,7 @@
 name: Server 0.2.16 profile transfer
 on:
   push:
-    branches: [dev/server-0216]
+    branches: [dev/server-0216-mac15]
     paths-ignore: [tools/reborn-server/windows-setup/W212.md]
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
           - os: windows-2025
             python: '3.13'
             wheel: python-win-websockets
-          - os: macos-26
+          - os: macos-15
             python: '3.12'
             wheel: websockets-mac
     runs-on: ${{ matrix.os }}
