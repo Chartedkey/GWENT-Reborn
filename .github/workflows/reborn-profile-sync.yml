@@ -1,7 +1,7 @@
-name: Server 0.2.15 profile transfer
+name: Server 0.2.16 profile transfer
 on:
   push:
-    branches: [dev/server-0215]
+    branches: [dev/server-0216]
     paths-ignore: [tools/reborn-server/windows-setup/W212.md]
 permissions:
   contents: read

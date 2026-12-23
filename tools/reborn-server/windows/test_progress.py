@@ -133,6 +133,44 @@ class Integration(unittest.TestCase):
         self.link(self.home, event)
         self.assertEqual(self.view(user)['experience'], 125)
 
+    def test_terminal_surrender_history_and_retries(self):
+        for device, account in ((self.home, self.p), (self.peer, self.q)):
+            self.link(device, packet(account))
+        def history(account):
+            return self.send('history',id=account['profile'],mode='friend',page=1)
+        def state():
+            return [self.view(account) for account in (self.p, self.q)]
+        before = state()
+        info = dict(first=dict(installation=self.home,player='11'),
+                    second=dict(installation=self.peer,player='22'),
+                    reason='conceded',f1=16,f2=32,seconds=37,
+                    finished_ms=int(datetime.now(timezone.utc).timestamp()*1000))
+        for a,b,winner in [(0,2,'p2'),(2,0,'p1'),(1,2,'p2'),(2,1,'p1'),(0,0,'p2')]:
+            game = uid()
+            def send(side):
+                self.send('friend-result',match_id=game,side=side,a=a,b=b,winner=winner,**info)
+            send(2)
+            send(2)
+            self.assertEqual(history(self.p)['totals']['friend']['pending'],1)
+            for side in (1,2,1):
+                send(side)
+            for account in (self.p,self.q):
+                row, = [r for r in history(account)['items'] if r['match_id']==game]
+                self.assertEqual((row['status'],row['winner'],row['reason'],row['rounds']),
+                                 ('agreed',winner,'conceded',[a,b]))
+                self.assertNotIn('xp',row)
+        self.assertEqual(history(self.p)['totals']['friend']['losses'],3)
+        self.assertEqual(history(self.q)['totals']['friend']['wins'],3)
+        for a,b in [(2,2),(2,0),(2,1)]:
+            with self.assertRaises(ValueError):
+                self.send('friend-result',match_id=uid(),side=1,a=a,b=b,winner='p2',**info)
+        self.assertEqual(history(self.q)['totals']['friend']['total'],5)
+        game = uid()
+        self.send('friend-result', match_id=game, side=1, a=0,b=2,winner='p2',**info)
+        self.send('friend-result', match_id=game, side=2, a=1,b=2,winner='p2',**info)
+        self.assertEqual(history(self.q)['totals']['friend']['conflicted'],1)
+        self.assertEqual(before,state())
+
     def test_friend_end_and_private_receipt(self):
         from datetime import timedelta
         end = datetime.now(timezone.utc).replace(hour=0, minute=59, second=59, microsecond=0) - timedelta(days=1)

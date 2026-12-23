@@ -108,7 +108,7 @@ try:
     with zipfile.ZipFile(proof / 'synthetic.zip') as archive:
         assert archive.namelist()==["diagnostics.txt"] and archive.testzip() is None
         report = archive.read('diagnostics.txt').decode("utf-8-sig")
-        assert "18765" in report and "0.2.15" in report
+        assert "18765" in report and "0.2.16" in report
         forbidden = [fake_token, fake_password, str(root), "RS1 ", "RS2 ", "Bearer "]
         for player in before:
             forbidden.extend(str(player[field]) for field in ("nickname","id","local_id","installation_id"))

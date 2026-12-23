@@ -100,16 +100,16 @@ def submit(lab, installation, player, profile, *, game, score, winner,
 
 def _submit(db, installation, player, profile, *, game, score, winner,
             reason, faction=None, seconds=None, eligible=None):
-    rewards.validate(score, winner, reason)
     if (faction is not None and (type(faction) is not str or len(faction) > 64)
             or seconds is not None and (type(seconds) is not int or not 0 <= seconds < 2**31)):
         raise ValueError("Invalid secondary metadata")
-    outcome = json.dumps(dict(score=list(score), winner=winner, reason=reason), sort_keys=True)
-    metadata = json.dumps([faction, seconds])
     verified_owner(db, installation, player, profile)
     match = db.execute("SELECT * FROM w4_game WHERE id=?", (uuid_text(game),)).fetchone()
     if not match or profile not in (match["p1"], match["p2"]):
         raise Conflict("Unknown game or participant")
+    rewards.validate(score, winner, reason, friend_report=match["mode"] == "friend")
+    outcome = json.dumps(dict(score=list(score), winner=winner, reason=reason), sort_keys=True)
+    metadata = json.dumps([faction, seconds])
     people = {s: match[s] for s in ("p1", "p2") if match[s] is not None}
     heads = {uid: _verified_head(db, uid, get_profile(db, uid)["local_id"])
              for uid in people.values()}
@@ -144,7 +144,10 @@ def _submit(db, installation, player, profile, *, game, score, winner,
         status = "pending"
     else:
         result = parse(final[0]["result"])
-        if result["reason"] == "aborted" or not any(result["score"]):
+        # A terminal surrender score does not tell us how many rounds were
+        # actually played. Preserve both raw reports and never grant for it.
+        final_surrender = result["reason"] == "conceded" and 2 in result["score"]
+        if final_surrender or result["reason"] == "aborted" or not any(result["score"]):
             status = "excluded"
         else:
             receipts = {uid: _credit(db, match, seat, uid, heads[uid], result, eligible)

@@ -33,7 +33,7 @@ def progress(total):
                 filled_cells=earned * 5 // width if width else 5)
 
 
-def validate(score, winner, reason):
+def validate(score, winner, reason, *, friend_report=False):
     if (type(score) not in (tuple, list) or len(score) != 2 or
             any(type(n) is not int or not 0 <= n <= 2 for n in score)):
         raise ValueError("Invalid score")
@@ -43,6 +43,11 @@ def validate(score, winner, reason):
         if winner != expected or (a == b == 0) or (a != b and max(score) != 2):
             raise ValueError("Inconsistent final result")
     elif reason == "conceded":
+        # Legacy multiplayer clients can report the awarded final score. Only
+        # accept this for history when the declared winner alone has two.
+        if friend_report and ((winner == "p1" and a == 2 and b < 2) or
+                              (winner == "p2" and b == 2 and a < 2)):
+            return
         if winner not in ("p1", "p2") or max(score) >= 2:
             raise ValueError("Expected actual score before surrender")
     elif reason not in ("disconnect", "aborted") or winner is not None:
