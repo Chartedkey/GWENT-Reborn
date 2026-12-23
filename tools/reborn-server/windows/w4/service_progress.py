@@ -1,5 +1,6 @@
 """Translate authenticated launcher commands into W4.6 operations."""
 from datetime import datetime, timezone, timedelta
+import json
 import progression as w4
 import delivery
 import economy
@@ -42,6 +43,17 @@ class Service:
                                       head=[result.pop('revision'), encode(data, session[1])[1]],
                                       data=data)
             return result
+        if action == 'friend':
+            # Projection only. Ownership and the selected account were checked by profile().
+            shape(args, ('game',))
+            game = uuid_text(args['game'])
+            with self.lab.transaction() as db:
+                row = db.execute("""SELECT l.result FROM w4_game g
+                    JOIN match m ON m.match_id=g.id AND m.p1=g.p1 AND m.p2=g.p2
+                    JOIN w4_ledger l ON l.operation='match/' || g.id AND l.profile_id=?
+                    WHERE g.id=? AND g.mode='friend' AND m.status='agreed'
+                    AND ? IN (g.p1,g.p2)""", (uid, game, uid)).fetchone()
+                return dict(receipt=json.loads(row[0]) if row else None)
         if action == 'pending':
             shape(args, ())
             return dict(opening=economy.pending(self.lab, *session))

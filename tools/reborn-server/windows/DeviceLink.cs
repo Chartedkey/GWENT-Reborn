@@ -460,18 +460,34 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         catch(OperationCanceledException){ctx.Abort();}
     }
 
-    string PairId()=>Convert.ToHexStringLower(SHA256.HashData(
+    string PairId()=>PairId(Active(state.devices[0]),Active(state.devices[1]));
+    string PairId(string left,string right)=>Convert.ToHexStringLower(SHA256.HashData(
         System.Text.Encoding.ASCII.GetBytes(state.devices[0].id+state.devices[1].id+
-        (state.devices.All(d=>d.player==Active(d)) ? "" : ":"+Active(state.devices[0])+":"+Active(state.devices[1])))));
+        (state.devices[0].player==left && state.devices[1].player==right ? "" : ":"+left+":"+right))));
 
     object? Report(Device sender, JsonElement body)
     {
-        if(state.devices.Length!=2||Field(body,"pair")!=PairId())return null;
-        var first=state.devices.SingleOrDefault(d=>Active(d)==Field(body,"p1"));
-        var second=state.devices.SingleOrDefault(d=>Active(d)==Field(body,"p2"));
+        if(state.devices.Length!=2)return null;
+        string p1=Field(body,"p1"), p2=Field(body,"p2"), player=Field(body,"player");
+        if(!ValidPlayer(p1)||!ValidPlayer(p2)||p1==p2||(player!=p1&&player!=p2))return null;
+        var peer=state.devices.Single(d=>d!=sender);
+        var first=player==p1?sender:peer;
+        var second=first==sender?peer:sender;
+        // The session pair binds both installation identities in device order.
+        // A delayed report must never be rebound to the current selection.
+        var original=first==state.devices[0]?PairId(p1,p2):PairId(p2,p1);
+        if(Field(body,"pair")!=original)return null;
+        bool historical=Active(first)!=p1||Active(second)!=p2;
+        if(historical && (!first.profiles||!second.profiles))return null;
+        long? finished_ms=null;
+        if(body.TryGetProperty("finished_ms",out var value))
+        {
+            if(value.ValueKind!=JsonValueKind.Number||!value.TryGetInt64(out long stamp)
+                ||stamp<1577836800000L||stamp>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+300000)return null;
+            finished_ms=stamp;
+        }
         var match_id=Field(body,"match_id");
-        if(first==null||second==null||first==second||!Guid.TryParseExact(match_id,"D",out var match)
-            ||match==Guid.Empty||match.ToString()!=match_id)return null;
+        if(!Guid.TryParseExact(match_id,"D",out var match)||match==Guid.Empty||match.ToString()!=match_id)return null;
         int Number(string key)=>body.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.Number
             &&v.TryGetInt32(out var n)?n:-1;
         int a=Number("a"),b=Number("b"),seconds=Number("seconds"),f1=Number("f1"),f2=Number("f2");
@@ -479,8 +495,8 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         if(a is <0 or >2||b is <0 or >2||seconds is <0 or >86400||
            f1 is not (0 or 2 or 4 or 8 or 16 or 32)||f2 is not (0 or 2 or 4 or 8 or 16 or 32)||
            winner is not ("p1" or "p2" or "draw")||reason is not ("completed" or "conceded"))return null;
-        return new {match_id,first=new {first.installation,player=Active(first)},
-            second=new {second.installation,player=Active(second)},side=sender==first?1:2,
+        return new {match_id,first=new {first.installation,player=p1},
+            second=new {second.installation,player=p2},side=sender==first?1:2,finished_ms,historical,
             winner,reason,a,b,seconds,f1,f2};
     }
 
@@ -512,6 +528,7 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         if(path=="/v1/check"&&pending?.id==id)return new {status="pending"};
         var device=state.devices.SingleOrDefault(d=>d.id==id);
         if(device==null)return null;
+        if(path=="/v1/result")return Report(device,body);
         // A launcher returning to its original non-W4 profile sends presence without a bind.
         if(path=="/v1/presence" && Field(body,"player")==device.player &&
            Active(device)!=device.player && !transfers.Contains(id) && Available(device,device.player))
@@ -526,7 +543,6 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
             online.Remove(id);Expire();
             return new {status="offline"};
         }
-        if(path=="/v1/result")return Report(device,body);
         if(path!="/v1/presence")return null;
         var player=Field(body,"player");
         if(!Regex.IsMatch(player,@"\A[1-9][0-9]{0,18}\z")||!long.TryParse(player,out _))return null;

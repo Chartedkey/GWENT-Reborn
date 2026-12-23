@@ -133,6 +133,31 @@ class Integration(unittest.TestCase):
         self.link(self.home, event)
         self.assertEqual(self.view(user)['experience'], 125)
 
+    def test_friend_end_and_private_receipt(self):
+        from datetime import timedelta
+        end = datetime.now(timezone.utc).replace(hour=0, minute=59, second=59, microsecond=0) - timedelta(days=1)
+        game = uid()
+        info = dict(match_id=game, first=dict(installation=self.home,player='11'),
+                    second=dict(installation=self.peer,player='22'), winner='p2',
+                    reason='completed', a=1,b=2,f1=2,f2=4,seconds=60, historical=True,
+                    finished_ms=int(end.timestamp()*1000))
+        def read(device, account):
+            return self.link(device, packet(account, 'friend', game=game))['result']['receipt']
+        with self.assertRaises(ValueError):
+            self.send('friend-result', side=2, **dict(info, finished_ms=True))
+        self.send('friend-result', side=2, **info)
+        self.assertIsNone(read(self.home,self.p))
+        self.send('friend-result', side=1, **dict(info, finished_ms=info['finished_ms']+3000))
+        self.send('friend-result', side=2, **info)
+        for device,account,xp in ((self.home,self.p,50),(self.peer,self.q,125)):
+            row = read(device,account)
+            self.assertEqual((row['profile'],row['credited'],row['day'],row['finished']),
+                             (account['profile'],xp,(end.date()-timedelta(days=1)).isoformat(),end.isoformat()))
+        self.assertIsNone(read(self.home, self.start(self.home,'1','44')))
+        self.send('friend-result', side=2, **dict(info, winner='p1',a=2,b=1))
+        self.assertIsNone(read(self.home,self.p))
+        self.assertEqual(self.view(self.p)['experience'],50)
+
     def test_two_confirmations(self):
         info = dict(match_id=uid(),first=dict(installation=self.home,player='11'),
                     second=dict(installation=self.peer,player='22'), winner='p1',
@@ -269,7 +294,11 @@ def installed(api, one, two):
                    a=2,b=1,f1=2,f2=4,seconds=65)
     one.request('result',player='402',**details)
     assert result('profile-view',y['profile'])['experience']==0
+    connect(one,'401')
     two.request('result',player='403',**details)
+    assert two.request('profile',**packet(z,'friend',game=details['match_id']))['result']['receipt']['credited']==50
+    assert result('profile-view',x['profile'])['experience']==125
+    connect(one,'402')
     assert result('profile-view',y['profile'])['experience']==125
     assert result('profile-view',z['profile'])['experience']>0
     casual = result('history',x['profile'],'casual','1')

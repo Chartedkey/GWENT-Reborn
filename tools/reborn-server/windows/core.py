@@ -105,7 +105,13 @@ def prepare(config):
             raise ValueError("WAL unavailable")
 
 
-def friend_result(db, *, match_id, first, second, side, winner, reason, a, b, f1, f2, seconds):
+def friend_result(db, *, match_id, first, second, side, winner, reason, a, b, f1, f2, seconds,
+                  finished_ms=None, historical=False):
+    finished = datetime.now(timezone.utc)
+    if finished_ms is not None:
+        if type(finished_ms) is not int or not 1577836800000 <= finished_ms <= finished.timestamp()*1000 + 300000:
+            raise ValueError("Invalid match end")
+        finished = datetime.fromtimestamp(finished_ms / 1000, timezone.utc)
     # first / second are resolved from approved devices in the service, never from the packet.
     uuid_text(match_id)
     if (type(side) is not int or side not in (1, 2) or
@@ -129,13 +135,15 @@ def friend_result(db, *, match_id, first, second, side, winner, reason, a, b, f1
         if db.execute("""SELECT 1 FROM match LEFT JOIN friend_v1 USING(match_id)
                          WHERE match.match_id=? AND friend_v1.match_id IS NULL""", (match_id,)).fetchone():
             raise ValueError("Legacy match")
+        if historical and not all(progress.active(db, uid) for uid in players):
+            raise ValueError("Unbound W4 participants")
         result = insert_receipt(db, origin_id=first["installation"], match_id=match_id,
                                 p1=players[0], p2=players[1], reporter=players[side-1],
                                 outcome=dict(winner=winner, rounds=[a,b], reason=reason))
         db.execute("""INSERT INTO friend_v1(match_id, received, seconds, f1, f2)
                       VALUES(?,?,?,?,?) ON CONFLICT(match_id) DO UPDATE SET disputed=1
                       WHERE seconds<>excluded.seconds OR f1<>excluded.f1 OR f2<>excluded.f2""",
-                   (match_id, datetime.now(timezone.utc).isoformat(), seconds, f1, f2))
+                   (match_id, finished.isoformat(), seconds, f1, f2))
         settlement = progress.settle(db, match_id, players, side, winner, reason, a, b, f1, f2, seconds)
         if db.execute("SELECT disputed FROM friend_v1 WHERE match_id=?", (match_id,)).fetchone()[0] and not settlement:
             db.execute("UPDATE match SET status='conflicted' WHERE match_id=?", (match_id,))
