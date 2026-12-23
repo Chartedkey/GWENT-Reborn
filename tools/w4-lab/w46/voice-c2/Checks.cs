@@ -41,23 +41,14 @@ internal static class Checks
                  PilotPolicy.Slot(200168, path.Replace("en-us", "pl-pl")) == -1, "Overbroad key");
             var pcm = File.ReadAllBytes(Path.Combine(args[1], key + ".ru.wav"));
             Require(PilotPolicy.IsPcm(pcm) && !PilotPolicy.IsPcm(pcm[..^1]), "Invalid WAV boundary");
+            var samples = WavePlayer.Samples(pcm, 1f);
+            Require(samples.SequenceEqual(pcm.Skip(44)), "Unexpected PCM payload");
+            Require(samples.Any(b => b != 0), "Silent sample");
+            var quiet = WavePlayer.Samples(pcm, 0.5f);
+            for (int i = 0; i < samples.Length; i += 2)
+                Require(BitConverter.ToInt16(quiet, i) == BitConverter.ToInt16(samples, i) / 2, "Gain");
             Require(Convert.ToHexString(SHA256.HashData(pcm)).ToLowerInvariant() == PilotPolicy.Pins[slot], "Wrong key");
         }
-        Console.WriteLine("PASS: all Foltest keys, PCM format, pinning, scope and truncation checks.");
-        int enPosts = 0;
-        uint English() { enPosts++; return 19u; }
-        Require(PilotPolicy.Post(() => 17u, English) == 17u && enPosts == 0,
-            "An accepted primary playing ID was posted twice");
-        Require(PilotPolicy.Post(() => 0u, English) == 19u && enPosts == 1,
-            "A rejected PCM post did not fall back exactly once");
-        Require(PilotPolicy.Post(() => 0u, null) == 0u && enPosts == 1,
-            "A rejected EN post should not retry");
-        try
-        {
-            PilotPolicy.Post(() => throw new ApplicationException(), English);
-            throw new InvalidDataException("A primary post exception was hidden");
-        }
-        catch (ApplicationException) { Require(enPosts == 1, "An uncertain result must not replay"); }
-        Console.WriteLine("PASS: one accepted post, one fallback after zero, and no retry on uncertain delivery.");
+        Console.WriteLine("PASS: all Foltest keys, PCM format, volume scaling, scope and truncation checks.");
     }
 }

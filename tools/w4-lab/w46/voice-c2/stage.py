@@ -15,9 +15,11 @@ def install(platform, root, change):
         ('source=voice_c1 event={match[1]}', "source=voice_c{match['version']} event={match['event']}"),
         ('for field in (match[2] or "").split():', 'for field in (match["fields"] or "").split():'),
         ('VOICE_KEYS = {', 'VOICE_KEYS = {"VO_FLTS_000811_0001", "VO_FLTS_000811_0002", "VO_FLTS_000811_0004", '),
-        ('"en_cache_fallback"}', '"en_cache_fallback", "native_en_fallback"}'),
+        ('"en_cache_fallback"}', '"en_cache_fallback", "native_en_fallback", "wave_out"}'),
         ('"mode": {"en-wem", "ru-pcm"}', '"mode": {"en-wem", "ru-pcm", "foltest-ru"}'),
-        ('"key": VOICE_KEYS,', '"stage": {"pack", "hook", "quit"}, "reason": {"NotImplementedException", "IOException", "InvalidDataException", "HarmonyException", "EntryPointNotFoundException", "DllNotFoundException"}, "key": VOICE_KEYS,'),
+        ('"key": VOICE_KEYS,', '"stage": {"pack", "hook", "quit", "play", "samples", "open", "prepare", "write", "release"}, "reason": {"NotImplementedException", "IOException", "InvalidDataException", "HarmonyException", "EntryPointNotFoundException", "DllNotFoundException"}, "key": VOICE_KEYS,'),
+        ('"not_available"},', '"not_available", "timeout", "stopped", "done"},'),
+        ('{"request", "playing_id", "event"}', '{"request", "playing_id", "event", "duration_ms", "elapsed_ms", "mm_error"}'),
         ('"ru_pcm": {"0", "1"}', '"ru_pcm": {"0", "1", "3"}')])
     if platform == 'windows':
         change(root / 'windows/Core/VoicePilotSession.cs', [

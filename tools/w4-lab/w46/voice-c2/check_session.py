@@ -48,7 +48,7 @@ def check(root):
     try:
         # Simulate the exact prior module left behind by a killed launcher.
         old = b'known previous DLL'
-        pilot.C2_PREVIOUS_SHA = sha256(old).hexdigest()
+        pilot.C2_PREVIOUS_SHA = {sha256(old).hexdigest()}
         dll.write_bytes(old)
         pilot.attach(root, module, 'disabled')
     finally:
@@ -61,10 +61,11 @@ def check(root):
     refuse(lambda: pilot.cleanup(root, module))
     assert dll.read_bytes() == b'foreign plugin'
     assert not (root / 'Profiles').exists()
-    msg = '[RebornVoice_C.2] [Voice C.2] post key=VO_FLTS_000811_0004 source=ru_pcm result=accepted path=private'
+    msg = '[RebornVoice_C.2] [Voice C.2] post key=VO_FLTS_000811_0004 source=wave_out result=accepted duration_ms=2665 path=private'
     event = diagnostic_export.voice_event(msg, 'latest')
     failure = diagnostic_export.voice_event('[Voice C.2] unavailable stage=pack reason=NotImplementedException path=private', 'latest')
     assert 'stage=pack' in failure and 'reason=NotImplementedException' in failure and 'private' not in failure
+    assert 'duration_ms=2665' in event and 'voice_source=wave_out' in event
     assert 'voice_c2' in event and '0004' in event and 'private' not in event
 
 

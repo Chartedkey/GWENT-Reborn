@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Runtime.InteropServices;
+using GwentUnity;
 using System.Security.Cryptography;
 using System.Threading;
 using GwentGameplay;
@@ -12,7 +12,7 @@ using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.2", "0.2.1", "GWENT: Reborn")]
+[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.2", "0.2.2", "GWENT: Reborn")]
 [assembly: MelonGame("CDProjektRED", "Gwent")]
 
 namespace RebornVoice
@@ -25,17 +25,10 @@ namespace RebornVoice
         private HarmonyLib.Harmony harmony;
         private MethodInfo patchedMethod;
 
-        private sealed class Call
-        {
-            internal int Id;
-            internal string Key;
-            internal string Source;
-            internal AudioDataWrapper Selected;
-            internal AudioDataWrapper English;
-        }
-
-        private static volatile AudioDataWrapper[] cache;
-        [ThreadStatic] private static Call current;
+        private static volatile byte[][] cache;
+        private static readonly WavePlayer player = new WavePlayer(Write);
+        private static int mainThread;
+        [ThreadStatic] private static int current;
         private static int nextId;
 
         public override void OnApplicationStarted()
@@ -66,6 +59,7 @@ namespace RebornVoice
             MethodInfo original = null;
             try
             {
+                mainThread = Thread.CurrentThread.ManagedThreadId;
                 harmony = new HarmonyLib.Harmony(PatchId);
                 original = AccessTools.DeclaredMethod(typeof(CardVoiceManager),
                     "TriggerVoiceover", new[] { typeof(Card) });
@@ -97,6 +91,7 @@ namespace RebornVoice
 
         public override void OnApplicationQuit()
         {
+            player.Poll(true);
             if (ReferenceEquals(patchedMethod, null)) return;
             try { harmony.Unpatch(patchedMethod, HarmonyPatchType.All, PatchId); }
             catch (Exception error) { Write("unavailable stage=quit reason=" + error.GetType().Name); }
@@ -135,96 +130,53 @@ namespace RebornVoice
 
             code[read].opcode = OpCodes.Call;
             code[read].operand = AccessTools.DeclaredMethod(typeof(VoicePilot), "Read");
-            code[post].operand = AccessTools.DeclaredMethod(typeof(VoicePilot), "Post");
             return code;
         }
 
-        private static void Enter(Card __0, out Call __state)
+        private static void Enter(Card __0, out int __state)
         {
             __state = current;
             current = __0 != null && __0.Template.Id == PilotPolicy.Card
-                ? new Call { Id = Interlocked.Increment(ref nextId) } : null;
+                ? Interlocked.Increment(ref nextId) : 0;
         }
 
-        private static Exception Exit(Exception __exception, Call __state)
+        private static Exception Exit(Exception __exception, int __state)
         {
             current = __state;
             return __exception;
         }
 
+        private static float Volume()
+        {
+            if (!Application.isFocused || !SettingsRegistry.IsSpawned) return 0f;
+            var settings = SettingsRegistry.Instance;
+            var mute = (AudioNodeWrapper)settings.GetNodeForKey(SettingsKey.MUTE);
+            var voice = (AudioNodeWrapper)settings.GetNodeForKey(SettingsKey.VOICE);
+            return mute.GetValueAsBool() ? 0f : voice.GetTrueLevel();
+        }
+
         private static AudioDataWrapper Read(VoiceStreamer streamer, string path, bool loadIfMissing)
         {
-            // Keep the original loader and buffer lifetime, even for the three matches.
             var native = streamer.GetStreamAudioData(path, loadIfMissing);
-            var call = current;
-            if (call == null || native == null || native.DataPointer == IntPtr.Zero || native.DataSize == 0)
+            if (current == 0 || native == null || Thread.CurrentThread.ManagedThreadId != mainThread)
                 return native;
-            call.Source = "native_en";
             var ready = cache;
             int slot = PilotPolicy.Slot(PilotPolicy.Card, path);
             if (slot < 0 || ready == null) return native;
-            call.Key = PilotPolicy.Keys[slot];
-            call.English = native;
-            call.Selected = ready[slot];
-            call.Source = "ru_pcm";
-            return call.Selected;
-        }
-
-        private static uint Post(uint eventId, GameObject target, uint flags,
-            AkCallbackManager.EventCallback callback, object cookie, uint count, AkExternalSourceInfo external)
-        {
-            var call = current;
-            if (call == null)
-                return AkSoundEngine.PostEvent(eventId, target, flags, callback, cookie, count, external);
-
-            bool cached = call.Selected != null && external.pInMemory == call.Selected.DataPointer;
-            bool russian = cached && call.Source == "ru_pcm";
-            string source = cached ? call.Source : "native_en";
-            if (russian && (count != 1 || external.idCodec != PilotPolicy.VorbisCodec))
-            {
-                external.pInMemory = call.English.DataPointer;
-                external.uiMemorySize = call.English.DataSize;
-                external.idCodec = PilotPolicy.VorbisCodec;
-                source = "native_en_fallback";
-                russian = false;
-            }
-            uint codec = russian ? PilotPolicy.PcmCodec : external.idCodec;
-            return PilotPolicy.Post(
-                () => Submit(call, source, codec, eventId, target, flags, callback, cookie, count, external),
-                russian ? (Func<uint>)(() =>
-                {
-                    external.pInMemory = call.English.DataPointer;
-                    external.uiMemorySize = call.English.DataSize;
-                    return Submit(call, "native_en_fallback", PilotPolicy.VorbisCodec, eventId,
-                        target, flags, callback, cookie, count, external);
-                }) : null);
-        }
-
-        private static uint Submit(Call call, string source, uint codec, uint eventId, GameObject target, uint flags,
-            AkCallbackManager.EventCallback callback, object cookie, uint count, AkExternalSourceInfo external)
-        {
-            string context = " request=" + call.Id + " key=" + call.Key + " source=" + source
-                + " codec=" + codec + " event=" + eventId;
-            external.idCodec = codec;
+            string request = " request=" + current + " key=" + PilotPolicy.Keys[slot];
             try
             {
-                uint id = AkSoundEngine.PostEvent(eventId, target, flags, (originalCookie, type, info) =>
-                {
-                    if (type == AkCallbackType.AK_EndOfEvent)
-                    {
-                        var completed = info as AkEventCallbackInfo;
-                        Write("finished" + context + " playing_id=" + (completed == null ? 0u : completed.playingID));
-                    }
-                    if (callback != null) callback(originalCookie, type, info);
-                }, cookie, count, external);
-                Write("post" + context + " playing_id=" + id + " result=" + (id == 0 ? "rejected" : "accepted"));
-                return id;
+                float gain = Volume();
+                // TriggerVoiceover skips its Wwise post on a null read. Only claim this
+                // request after WinMM has queued it. Never replay a queued clip by timer.
+                if (gain > 0 && player.Play(ready[slot], gain, request)) return null;
             }
-            catch (Exception error)
+            catch (Exception ex)
             {
-                Write("post" + context + " result=exception reason=" + error.GetType().Name);
-                throw;
+                Write("unavailable" + request + " stage=play reason=" + ex.GetType().Name);
             }
+            Write("decision" + request + " source=native_en_fallback");
+            return native;
         }
 
         private static void Preload(string directory)
@@ -238,10 +190,9 @@ namespace RebornVoice
                     throw new InvalidDataException("Invalid checksum manifest");
                 string[] lines = File.ReadAllLines(manifest.FullName);
                 if (lines.Length != PilotPolicy.Keys.Length) throw new InvalidDataException();
-                var ready = new AudioDataWrapper[lines.Length];
                 var payload = new byte[lines.Length][];
                 int total = 0;
-                for (int i=0; i<ready.Length; ++i)
+                for (int i=0; i<payload.Length; ++i)
                 {
                     byte[] ru = ReadVerified(folder, lines, PilotPolicy.Keys[i]+".ru.wav", PilotPolicy.Pins[i]);
                     if (ru == null || !PilotPolicy.IsPcm(ru)) throw new InvalidDataException();
@@ -249,9 +200,8 @@ namespace RebornVoice
                     if (total > PilotPolicy.MaxPack) throw new InvalidDataException();
                     payload[i] = ru;
                 }
-                for (int i=0; i<ready.Length; ++i) ready[i] = PinForSession(payload[i]);
-                cache = ready;
-                Write("cache_ready ru_pcm=" + ready.Length);
+                cache = payload;
+                Write("cache_ready ru_pcm=" + payload.Length);
             }
             catch (Exception error) { Write("cache_unavailable reason=" + error.GetType().Name); }
         }
@@ -289,25 +239,6 @@ namespace RebornVoice
             }
         }
 
-        private static AudioDataWrapper PinForSession(byte[] audio)
-        {
-            var pointer = Marshal.AllocHGlobal(audio.Length);
-            try
-            {
-                Marshal.Copy(audio, 0, pointer, audio.Length);
-                // At most three immutable buffers. Wwise may still use them when
-                // MelonLoader shuts down; process termination reclaims them.
-                return new AudioDataWrapper { DataPointer = pointer, DataSize = (uint)audio.Length, DisposeAfterUse = false };
-            }
-            catch
-            {
-                Marshal.FreeHGlobal(pointer);
-                throw;
-            }
-        }
-
-        // MelonLogger can write to disk. Queue bounded lines for the next update;
-        // never call it from the patched game method or the native callback.
         private static readonly object LogGate = new object();
         private static readonly Queue<string> Log = new Queue<string>();
         private static int linesRemaining = 512;
@@ -328,6 +259,11 @@ namespace RebornVoice
 
         public override void OnUpdate()
         {
+            if (player.Active)
+            {
+                try { player.Poll(!(Volume() > 0)); }
+                catch (Exception) { player.Poll(true); }
+            }
             for (int i = 0; i < 8; ++i)
             {
                 string line;

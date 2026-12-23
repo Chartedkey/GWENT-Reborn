@@ -1,7 +1,7 @@
-name: Voice C.2.1 Foltest startup on Windows
+name: Voice C.2.2 Foltest playback on Windows
 on:
   push:
-    branches: [dev/voice-c21-win]
+    branches: [dev/voice-c22-windows]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
@@ -75,6 +75,9 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           global-json-file: windows/global.json
+      - name: Test Windows voice output with synthetic PCM or no device
+        if: runner.os == 'Windows'
+        run: dotnet run --file tools/w4-lab/w46/voice-c2/CheckWave.cs -- candidate/tools/RebornVoice.C2.dll
       - name: Pinned backend schema and starter deck references
         shell: python
         run: |

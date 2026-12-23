@@ -28,7 +28,7 @@ def build(dotnet, csc, managed, loader, output):
            "-target:library", "-deterministic+", "-optimize+", "-out:" + str(output)]
     cli += ["-r:" + str(path) for path in sorted(managed.glob("*.dll"))]
     cli += ["-r:" + str(loader / file) for file in LOADER]
-    cli += [str(path) for path in (HERE / "RebornVoice.cs", HERE / "PilotPolicy.cs", HERE / "LocalPack.cs")]
+    cli += [str(path) for path in (HERE / "RebornVoice.cs", HERE / "PilotPolicy.cs", HERE / "LocalPack.cs", HERE / "WavePlayer.cs")]
     if subprocess.run(cli).returncode:
         raise SystemExit("Failed to compile RebornVoice.C2.dll")
 
