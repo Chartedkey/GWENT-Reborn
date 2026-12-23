@@ -15,9 +15,9 @@ def fetch(url, digest, output):
             raise ValueError("Unexpected dependency digest")
 
 def run(root, engine):
-    env = dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin', WINEDEBUG='-all',
+    env = dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin', WINEDEBUG='-all,err+all,+timestamp', LANG='en_US.UTF-8', MVK_CONFIG_LOG_LEVEL='0',
                WINEDLLOVERRIDES='mscoree,mshtml,winemenubuilder=d', HOME=str(root/'home'),
-               WINEPREFIX=str(root/'prefix'), TMPDIR=str(root))
+               WINEPREFIX=str(root/'prefix'), TMPDIR=os.environ['TMPDIR'])
     (root/'home').mkdir()
     wine=root/'wine'
     if engine=='dxvk':
@@ -28,29 +28,47 @@ def run(root, engine):
     else:
         fetch('https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_8.tar.xz',
               '2a6bcf2a3bf13cddf825599b6bc1e3659cbf71e1282c6d77141a92f6ac8d4c68',root/'wine.tar.xz')
-        fetch('https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.26.tar.xz',
-              '547ae98121ca80ce1c259eff44c4365d62c915ac47d5453e9480ef1f3f51eb9f',root/'template.tar.xz')
+        # Upstream removed 1.0.26. This tests the same Wine binary with newer
+        # supporting libraries. It does not validate the retired installer.
+        print("::notice::DXMT control: Sikarugir Wine 10.0_8, Template 1.0.31 (not 1.0.26)")
+        fetch('https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.31.tar.xz',
+              '39f8d3ee1bfbb6f106cddef7a6106159b49d4ac5427e7f138f1284e7091a81f5',root/'template.tar.xz')
         sp.run(['tar','-xJf',root/'wine.tar.xz','-C',root],check=True)
         wine=root/'wswine.bundle'
-        sp.run(['tar','-xJf',root/'template.tar.xz','-C',wine,'--strip-components=2','Template-1.0.26.app/Contents/Frameworks'],check=True)
+        sp.run(['tar','-xJf',root/'template.tar.xz','-C',wine,'--strip-components=2','Template-1.0.31.app/Contents/Frameworks'],check=True)
         fw=wine/'Frameworks'
         env['DYLD_FALLBACK_LIBRARY_PATH']=os.pathsep.join(map(str,[fw,fw/'GStreamer.framework/Versions/1.0/lib',wine/'lib/wine/x86_64-unix']))
+        gst=fw/'GStreamer.framework/Versions/1.0'
+        env.update(GST_PLUGIN_SYSTEM_PATH_1_0=str(gst/'lib/gstreamer-1.0'),
+                   GST_PLUGIN_PATH_1_0='', GST_PLUGIN_SCANNER_1_0=str(gst/'libexec/gstreamer-1.0/gst-plugin-scanner'))
     marker=root/'Игрок на Mac'/'Game/Client/Plugins/RebornVoice.C5/MODE'
     marker.parent.mkdir(parents=True)
     marker.write_bytes(b'collection-ru\n')
     env['REBORN_VOICE_C11_PACK']='Z:'+str(marker.parent).replace('/','\\')
     probe=Path('silent.exe').resolve()
+    log=root/'stdout'
     try:
-        proc=sp.run([wine/'bin/wine',probe],cwd=root,env=env,timeout=140,stdout=sp.PIPE)
-        print(proc.stdout.decode(errors="replace"),flush=True)
-        if b'Playback unverified' in proc.stdout:
+        # A Wine child can retain a pipe beyond the lifetime of the probe.
+        # Wait only for the actual executable and read its output from disk.
+        print("Initializing",engine,flush=True)
+        with log.open("wb") as stream:
+            proc=sp.run([wine/'bin/wine',probe],cwd=root,env=env,timeout=100,
+                        stdin=sp.DEVNULL,stdout=stream)
+        report=log.read_bytes()
+        if b'Playback unverified' in report and b'device_count=0' in report:
             print("::warning::Wine has no output device. Only environment checks completed.")
-        elif proc.returncode==0 and b'completed reset=1' not in proc.stdout:
+        elif proc.returncode==0 and not all(s in report for s in (
+                b'drive_type=3 ', b'marker path and parents OK',
+                b'completed reset=0', b'completed reset=1')):
             raise ValueError("Incomplete audio probe")
         print(engine,'result',proc.returncode,flush=True)
         proc.check_returncode()
     finally:
-        sp.run([wine/'bin/wineserver','-w'],env=env,timeout=90)
+        if log.exists():
+            print(log.read_text(errors="replace")[:2000],flush=True)
+        # This temporary prefix belongs exclusively to this probe.
+        sp.run([wine/'bin/wineserver','-k'],env=env,timeout=15)
+        sp.run([wine/'bin/wineserver','-w'],env=env,timeout=25)
 
 with tempfile.TemporaryDirectory() as work:
     run(Path(work).resolve(),os.environ['ENGINE'])
