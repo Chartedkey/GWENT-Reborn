@@ -103,5 +103,5 @@ def test(home):
 
 
 with TemporaryDirectory() as work:
-    test(Path(work))
+    test(Path(work).resolve())
 print('PASS Russian pack 1.0.0 -> 1.0.1 upgrade, rollback to original audio and isolation')

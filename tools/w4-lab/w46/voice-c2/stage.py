@@ -69,7 +69,12 @@ def install(platform, root, change):
             ('        launcher.showSettings()', '''        launcher.showSettings()
         let voiceItems = launcher.voiceMenu().items
         require(launcher.voiceButton.superview != nil && launcher.voiceButton.action != nil, "Voice settings")
-        require(voiceItems.filter { $0.action != nil }.count == 5 && GameOptions.voices == ["disabled", "collection-ru"], "Voice commands")'''),
+        require(voiceItems.filter { $0.action != nil }.count == 5 && GameOptions.voices == ["disabled", "collection-ru"], "Voice commands")
+        if role == "voice" {
+            require(voiceItems[2].state == .on && !voiceItems[3].isEnabled, "Default voice without pack")
+            print("PASS macOS voice menu and original audio default")
+            return
+        }'''),
             ('Проверьте настройку и частный пакет Voice C.1.', 'Проверьте пакет озвучки или выберите оригинальную озвучку.')])
         change(root / 'mac/prototype.py', [
             ('commands.add_parser("voice-import").add_argument("archive", type=Path)',

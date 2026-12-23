@@ -78,5 +78,5 @@ def check(home):
 
 
 with tempfile.TemporaryDirectory() as work:
-    check(Path(work))
+    check(Path(work).resolve())
 print('PASS combined pack integrity, streaming import, isolation and cleanup')

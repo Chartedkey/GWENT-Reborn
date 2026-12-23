@@ -20,6 +20,8 @@ cp "$RUNNER_TEMP/pilot/GWENT-Reborn-macOS-Storage-arm64.zip" artifacts/W46-launc
 checked="$RUNNER_TEMP/check/GWENT Reborn/GWENT Reborn.app"
 /usr/bin/codesign --verify --deep --strict "$checked"
 "$checked/Contents/MacOS/GWENT Reborn" --reborn-ci-profiles
+"$checked/Contents/MacOS/GWENT Reborn" --reborn-ci-lan voice
+"$checked/Contents/Resources/python/bin/python3" -B tools/w4-lab/w46/voice-c2/check_mac.py "$checked/Contents/Resources/mac"
 "$checked/Contents/Resources/python/bin/python3" -B tools/w4-lab/w46/inspect_kit.py "$checked/Contents/Resources/mac"
 
 "$resources/python/bin/python3" -B candidate/mac/ci_storage_update.py "$base" "$RUNNER_TEMP/pilot" mac-v0.1.8-test.39 mac-v0.1.8-test.40
