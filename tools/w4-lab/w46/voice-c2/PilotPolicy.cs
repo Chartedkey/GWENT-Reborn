@@ -3,19 +3,34 @@ using System.IO;
 
 namespace RebornVoice
 {
-    internal static class PilotPolicy
+    internal static partial class PilotPolicy
     {
-        internal const int Card = 200168;
-        internal const int MaxPack = 2 * 1024 * 1024;
-        internal static readonly string[] Keys = { "VO_FLTS_000811_0001", "VO_FLTS_000811_0002", "VO_FLTS_000811_0004" };
-        internal static readonly string[] Pins = { "f407718be26e9c2fcdd60a2a936d7372bb53be5c7b13463afadde14584e15971", "ef71aaab81b7ffc320dd8f6621c17bce51e80e4722f3bc9a80ce114d1deba6f2", "98457718feb4d8a98815f2214a7290e09612bab466796754343cd9ff4c592730" };
         internal const int MaxFile = 1024 * 1024;
-
-        internal static int Slot(int card, string path)
+        internal const int MaxPack = 40 * 1024 * 1024;
+        internal sealed class Line
         {
-            if (card != Card) return -1;
-            for (int i=0; i<Keys.Length; ++i)
-                if (path == "Audio/Converted/HighEnd/Battlecries/en-us/" + Keys[i]) return i;
+            internal readonly int Card;
+            internal readonly string Key, Pin, Path;
+            internal Line(int card, string key, string pin)
+            {
+                Card = card;
+                Key = key;
+                Pin = pin;
+                Path = "Audio/Converted/HighEnd/Battlecries/en-us/" + key;
+            }
+        }
+
+        internal static Line[] Select(string mode)
+        {
+            if (mode == "leaders-ru") return Leaders;
+            if (mode == "foltest-ru") return Array.FindAll(Leaders, line => line.Card == 200168);
+            return null;
+        }
+
+        internal static int Slot(Line[] lines, int card, string path)
+        {
+            for (int i = 0; i < lines.Length; ++i)
+                if (lines[i].Card == card && lines[i].Path == path) return i;
             return -1;
         }
 

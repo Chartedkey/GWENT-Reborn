@@ -3,6 +3,9 @@ import argparse
 from hashlib import file_digest
 from pathlib import Path
 import subprocess
+import runpy
+import tempfile
+import re
 
 HERE = Path(__file__).resolve().parent
 CLIENT = {
@@ -14,6 +17,25 @@ LOADER = {
     "0Harmony.dll": "1a21cc03424fc82c3dd1346905d16494536b9595ae4162228d99fb7c285c1031",
     "MelonLoader.dll": "33d1ed82da16eee25ed543002d4241bd4701d427dff082134df2bc62098a9511",
 }
+
+
+def generate_table(path):
+    # Compile the exact allowlist used by the private ZIP importer into the plugin.
+    pilot = runpy.run_path(str(HERE.parents[2] / 'voice_pilot.py'))
+    rows = pilot['C3_LINES']
+    if (len(rows) != 60 or len(pilot['C3_AUDIO']) != len(rows)
+            or sum(size for size, _ in rows.values()) > 40 * 1024**2
+            or {k+'.ru.wav': p for (i,k), p in rows.items() if i == 200168} != pilot['C2_AUDIO']):
+        raise ValueError('Unexpected leader catalog')
+    entries = []
+    for (card, key), (size, pin) in rows.items():
+        if (type(card) is not int or not re.fullmatch('[a-zA-Z0-9_.]+', key)
+                or not re.fullmatch('[a-f0-9]{64}', pin) or not 44 < size <= 1024**2):
+            raise ValueError('Invalid pilot record')
+        entries.append(f'new Line({card}, "{key}", "{pin}")')
+    path.write_text('namespace RebornVoice { internal static partial class PilotPolicy {'
+                    ' internal static readonly Line[] Leaders = {'
+                    + ','.join(entries) + '}; }}', encoding='ascii')
 
 
 def build(dotnet, csc, managed, loader, output):
@@ -29,8 +51,11 @@ def build(dotnet, csc, managed, loader, output):
     cli += ["-r:" + str(path) for path in sorted(managed.glob("*.dll"))]
     cli += ["-r:" + str(loader / file) for file in LOADER]
     cli += [str(path) for path in (HERE / "RebornVoice.cs", HERE / "PilotPolicy.cs", HERE / "LocalPack.cs", HERE / "WavePlayer.cs")]
-    if subprocess.run(cli).returncode:
-        raise SystemExit("Failed to compile RebornVoice.C2.dll")
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(work) / 'Leaders.cs'
+        generate_table(source)
+        if subprocess.run(cli + ['-pathmap:' + work + '=/generated', str(source)]).returncode:
+            raise SystemExit("Failed to compile RebornVoice.C2.dll")
 
 
 if __name__ == "__main__":

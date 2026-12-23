@@ -33,12 +33,21 @@ internal static class Checks
         Require(usesOriginalCallback, "Missing original Wwise callback");
         Console.WriteLine("PASS: original card IL has one expected read and one expected Wwise post with its callback.");
 
-        foreach (var key in PilotPolicy.Keys) {
+        var legacy = PilotPolicy.Select("foltest-ru");
+        var leaders = PilotPolicy.Select("leaders-ru");
+        Require(legacy.Length == 3 && legacy.All(x => x.Card == 200168), "Legacy scope");
+        Require(leaders.Length == 60 && leaders.Select(x => x.Card).Distinct().Count() == 19, "Coverage");
+        Require(PilotPolicy.Select("disabled") == null, "Disabled mode");
+        foreach (var line in leaders) {
+            var key = line.Key;
             var path = "Audio/Converted/HighEnd/Battlecries/en-us/" + key;
-            var slot = PilotPolicy.Slot(200168, path);
-            Require(slot >= 0 && PilotPolicy.Keys[slot] == key, "Failed mapping");
-            Require(PilotPolicy.Slot(200166, path) == -1 && PilotPolicy.Slot(200168, path+"4") == -1 &&
-                 PilotPolicy.Slot(200168, path.Replace("en-us", "pl-pl")) == -1, "Overbroad key");
+            var slot = PilotPolicy.Slot(leaders, line.Card, path);
+            Require(slot >= 0 && leaders[slot] == line, "Failed mapping");
+            Require((PilotPolicy.Slot(legacy, line.Card, path) >= 0) == (line.Card == 200168), "C.2 isolation");
+            foreach (var other in leaders.Where(o => o.Card != line.Card))
+                Require(PilotPolicy.Slot(leaders, other.Card, path) == -1, "Cross-leader playback");
+            Require(PilotPolicy.Slot(leaders, line.Card, path+"X") == -1 &&
+                 PilotPolicy.Slot(leaders, line.Card, path.Replace("en-us", "pl-pl")) == -1, "Overbroad key");
             var pcm = File.ReadAllBytes(Path.Combine(args[1], key + ".ru.wav"));
             Require(PilotPolicy.IsPcm(pcm) && !PilotPolicy.IsPcm(pcm[..^1]), "Invalid WAV boundary");
             var samples = WavePlayer.Samples(pcm, 1f);
@@ -47,8 +56,8 @@ internal static class Checks
             var quiet = WavePlayer.Samples(pcm, 0.5f);
             for (int i = 0; i < samples.Length; i += 2)
                 Require(BitConverter.ToInt16(quiet, i) == BitConverter.ToInt16(samples, i) / 2, "Gain");
-            Require(Convert.ToHexString(SHA256.HashData(pcm)).ToLowerInvariant() == PilotPolicy.Pins[slot], "Wrong key");
+            Require(Convert.ToHexString(SHA256.HashData(pcm)).ToLowerInvariant() == line.Pin, "Wrong key");
         }
-        Console.WriteLine("PASS: all Foltest keys, PCM format, volume scaling, scope and truncation checks.");
+        Console.WriteLine("PASS: all 60 leader keys, PCM format, volume scaling, scope and truncation checks.");
     }
 }

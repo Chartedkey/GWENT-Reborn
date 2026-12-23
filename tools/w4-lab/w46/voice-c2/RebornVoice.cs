@@ -12,7 +12,7 @@ using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.2", "0.2.2", "GWENT: Reborn")]
+[assembly: MelonInfo(typeof(RebornVoice.VoicePilot), "RebornVoice C.3", "0.3.0", "GWENT: Reborn")]
 [assembly: MelonGame("CDProjektRED", "Gwent")]
 
 namespace RebornVoice
@@ -30,11 +30,15 @@ namespace RebornVoice
         private static int mainThread;
         [ThreadStatic] private static int current;
         private static int nextId;
+        private static PilotPolicy.Line[] catalog;
+        private static string label = "[Voice C.2] ";
 
         public override void OnApplicationStarted()
         {
             string requested = Environment.GetEnvironmentVariable("REBORN_VOICE_C11_MODE");
-            if (requested != "foltest-ru") return;
+            catalog = PilotPolicy.Select(requested);
+            if (catalog == null) return;
+            if (requested == "leaders-ru") label = "[Voice C.3] ";
             string directory;
             string mode;
             try
@@ -44,7 +48,7 @@ namespace RebornVoice
                 {
                     string client = Path.GetDirectoryName(Application.dataPath);
                     if (string.IsNullOrEmpty(client)) return;
-                    directory = Path.Combine(Path.Combine(client, "Plugins"), "RebornVoice.C2");
+                    directory = Path.Combine(Path.Combine(client, "Plugins"), requested == "leaders-ru" ? "RebornVoice.C3" : "RebornVoice.C2");
                 }
                 mode = LocalPack.ReadMode(directory);
                 if (mode != requested) throw new InvalidDataException("Unexpected voice mode");
@@ -136,8 +140,7 @@ namespace RebornVoice
         private static void Enter(Card __0, out int __state)
         {
             __state = current;
-            current = __0 != null && __0.Template.Id == PilotPolicy.Card
-                ? Interlocked.Increment(ref nextId) : 0;
+            current = __0 == null ? 0 : __0.Template.Id;
         }
 
         private static Exception Exit(Exception __exception, int __state)
@@ -161,9 +164,10 @@ namespace RebornVoice
             if (current == 0 || native == null || Thread.CurrentThread.ManagedThreadId != mainThread)
                 return native;
             var ready = cache;
-            int slot = PilotPolicy.Slot(PilotPolicy.Card, path);
-            if (slot < 0 || ready == null) return native;
-            string request = " request=" + current + " key=" + PilotPolicy.Keys[slot];
+            if (ready == null) return native;
+            int slot = PilotPolicy.Slot(catalog, current, path);
+            if (slot < 0) return native;
+            string request = " request=" + Interlocked.Increment(ref nextId) + " key=" + catalog[slot].Key;
             try
             {
                 float gain = Volume();
@@ -186,15 +190,15 @@ namespace RebornVoice
                 string folder = LocalPack.Require(directory);
 
                 var manifest = new FileInfo(Path.Combine(folder, "SHA256SUMS"));
-                if (!LocalPack.ReadableLocalFile(manifest, 1024))
+                if (!LocalPack.ReadableLocalFile(manifest, 8192))
                     throw new InvalidDataException("Invalid checksum manifest");
                 string[] lines = File.ReadAllLines(manifest.FullName);
-                if (lines.Length != PilotPolicy.Keys.Length) throw new InvalidDataException();
+                if (lines.Length != catalog.Length) throw new InvalidDataException();
                 var payload = new byte[lines.Length][];
                 int total = 0;
                 for (int i=0; i<payload.Length; ++i)
                 {
-                    byte[] ru = ReadVerified(folder, lines, PilotPolicy.Keys[i]+".ru.wav", PilotPolicy.Pins[i]);
+                    byte[] ru = ReadVerified(folder, lines, catalog[i].Key+".ru.wav", catalog[i].Pin);
                     if (ru == null || !PilotPolicy.IsPcm(ru)) throw new InvalidDataException();
                     total += ru.Length;
                     if (total > PilotPolicy.MaxPack) throw new InvalidDataException();
@@ -272,7 +276,7 @@ namespace RebornVoice
                     if (Log.Count == 0) return;
                     line = Log.Dequeue();
                 }
-                LoggerInstance.Msg("[Voice C.2] " + line);
+                LoggerInstance.Msg(label + line);
             }
         }
     }

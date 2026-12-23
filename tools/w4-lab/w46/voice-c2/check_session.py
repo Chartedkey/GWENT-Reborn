@@ -43,6 +43,7 @@ def check(root):
         assert not any(path.exists() for path in pilot.targets(root))
         assert set(p.name for p in folder.iterdir()) == {*files, 'MODE', 'SHA256SUMS'}
     assert not pilot.needs_cleanup(root)
+    check_leaders(root)
     pilot.attach(root, module, pilot.FOLTEST)
     previous = pilot.C2_PREVIOUS_SHA
     try:
@@ -69,6 +70,54 @@ def check(root):
     assert 'voice_c2' in event and '0004' in event and 'private' not in event
 
 
+def check_leaders(root):
+    module = tools / pilot.DLL
+    assert len(pilot.C3_AUDIO) == 60 and len({i for i, _ in pilot.C3_LINES}) == 19
+    assert all(card not in (200158, 201743) for card, _ in pilot.C3_LINES)
+    refuse(lambda: pilot.attach(root, module, pilot.LEADERS))
+    if len(sys.argv) > 3:
+        archive = Path(sys.argv[3]).absolute()
+    else:
+        archive = root / 'leaders.zip'
+        data = {k: k.encode() for k in pilot.C3_AUDIO}
+        pilot.C3_AUDIO = {k: (len(v), sha256(v).hexdigest()) for k, v in data.items()}
+        with ZipFile(archive, 'w') as bundle:
+            for name, value in data.items():
+                bundle.writestr(name, value)
+            bundle.writestr('SHA256SUMS', ''.join(f'{pin}  {k}\n' for k, (_, pin) in pilot.C3_AUDIO.items()))
+    pilot.import_pack(root, archive)
+    pilot.import_pack(root, archive)
+    dll, folder = pilot.targets(root, pilot.C3_NAME)
+    _, foltest = pilot.targets(root, pilot.C2_NAME)
+    pilot.attach(root, module, pilot.LEADERS)
+    assert dll.exists() and not foltest.exists()
+    assert (folder / 'MODE').read_bytes() == b'leaders-ru\n'
+    assert set(p.name for p in folder.iterdir()) == {*pilot.C3_AUDIO, 'MODE', 'SHA256SUMS'}
+    with (folder / 'SHA256SUMS').open('rb') as f:
+        manifest = f.read()
+    refuse(lambda: pilot.sums(manifest + manifest.splitlines(True)[0], pilot.C3_AUDIO))
+    foreign = folder / 'foreign'
+    foreign.write_bytes(b'unknown')
+    refuse(lambda: pilot.cleanup(root, module))
+    assert foreign.exists() and dll.exists()
+    foreign.unlink()
+    # Recover a session without relying on the previous process having exited cleanly.
+    pilot.attach(root, module, pilot.FOLTEST)
+    assert dll.exists() and foltest.exists() and not folder.exists()
+    pilot.attach(root, module, pilot.LEADERS)
+    assert not foltest.exists() and folder.exists()
+    pilot.attach(root, module, 'disabled')
+    assert not pilot.needs_cleanup(root)
+    (root / 'Dependencies' / pilot.C3_NAME / next(iter(pilot.C3_AUDIO))).write_bytes(b'damaged')
+    refuse(lambda: pilot.attach(root, module, pilot.LEADERS))
+    with pilot.session(root, module, pilot.FOLTEST):
+        assert foltest.exists()
+    assert not pilot.needs_cleanup(root) and not (root / 'Profiles').exists()
+    msg = '[Voice C.3] post key=SAY.Battlecries.133 source=wave_out path=private'
+    event = diagnostic_export.voice_event(msg, 'latest')
+    assert 'voice_c3' in event and 'SAY.Battlecries.133' in event and 'private' not in event
+
+
 with tempfile.TemporaryDirectory() as work:
     check(Path(work))
-print('Voice C.2 optional import, isolation, recovery, diagnostics and integrity OK')
+print('Voice C.2/C.3 optional import, isolation, recovery, diagnostics and integrity OK')
