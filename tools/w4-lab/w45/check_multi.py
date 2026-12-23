@@ -132,7 +132,24 @@ def trial(root, first, second, *, unplayed=False):
     pair = request(c.config, 'presence', {})['pair']
     report = dict(pair=pair, match_id=str(uuid4()), p1=str(y), p2=str(z), a=2, b=1,
                   winner='p1', reason='completed', seconds=180, f1=2, f2=4)
-    request(b.config, 'result', report)
+    # Send the first report through the actual profile outbox on a clean device.
+    box = linked.ResultOutbox(state, play, None)
+    assert not box.folder.parent.exists()
+    outcome = dict(winner=report['winner'], reason=report['reason'], rounds=[report['a'],report['b']])
+    def trace(*event):
+        assert event[2] != 'result_unavailable', event[2]
+    box.trace = trace
+    asyncio.run(box.queue(pair, dict(match_id=report['match_id'], outcome=outcome), report))
+    queued, = box.folder.glob('*.json')
+    assert json.loads(queued.read_bytes()) == dict(report, actor=str(y))
+    with patch.object(linked, 'request', side_effect=OSError):
+        try:
+            box.flush()
+        except OSError:
+            pass
+    assert queued.exists()
+    linked.ResultOutbox(state, play, trace).flush()
+    assert not queued.exists()
     check(b.sync()['xp'] == expected, 'Premature Friend')
     request(c.config, 'result', report)
     after = b.sync()

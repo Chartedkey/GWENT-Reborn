@@ -49,8 +49,16 @@ def shared(tools):
         if not saved or saved['player'] != data['player']:"""),
         ("        self.prefix = sha256(bytes.fromhex(config['token'])).hexdigest()[:16]+'-'",
          """        self.prefix = sha256(bytes.fromhex(config['token'])).hexdigest()[:16]+'-'
+        self.pending_root = self.folder
         if 'w4' in config:
-            self.folder = self.folder / str(UUID(config['w4']))""")])
+            self.folder = self.folder / str(UUID(config['w4']))"""),
+        ('    def save(self, payload):', '''    def save(self, payload):
+        if self.folder != self.pending_root:
+            physical(self.pending_root)
+            self.pending_root.mkdir(mode=0o700, exist_ok=True)
+            physical(self.pending_root)'''),
+        ('    def flush(self):', """    def flush(self):
+        physical(self.pending_root)""")])
     change(tools / 'w44_profiles.py', [
         ('def command(root, operation, *args):', '''def command(root, operation, *args):
     if operation == 'sync':

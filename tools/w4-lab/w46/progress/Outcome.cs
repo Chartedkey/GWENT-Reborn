@@ -5,6 +5,7 @@ using System.Net;
 using System.Reflection;
 using System.Threading;
 using GwentGameplay;
+using GameplayVisuals.Battle;
 using GwentUnity;
 using GwentVisuals;
 using HarmonyLib;
@@ -96,21 +97,25 @@ namespace RebornLan
                 var state = __instance;
                 var config = schedule;
                 if (config == null || config["account"] == null || pendingResult != null ||
-                    state.GameInstance.IsMultiplayer || state.FlowPaused || state.RewardState != null ||
+                    state.FlowPaused || state.RewardState != null ||
                     state.LevelState != null || (state.EndGameReason != EEndGameReason.Normal &&
                     state.EndGameReason != EEndGameReason.PlayerForfeit)) return;
                 var profile = Singleton<ProfileManager>.Instance;
                 string account = (string)config["account"];
                 if (profile.CurrentUser == null || profile.CurrentUser.Id.ToString() != account) return;
-                string report = CasualReport(state.GameController);
+                bool friend = state.GameInstance.IsMultiplayer;
+                if (friend && (state.BattleInstance.Definition.BattleType != BattleDefinition.EBattleType.Friend ||
+                               String.IsNullOrEmpty(matchId))) return;
+                string report = friend ? "friend/" + matchId : CasualReport(state.GameController);
                 if (String.IsNullOrEmpty(report)) return;
                 float now = Time.realtimeSinceStartup;
                 var ticket = new PendingResult { State = state, Report = report, Account = account,
                     Winner = state.Winner == EPlayerId.AllPlayers ? "draw" :
-                        state.Winner == state.GameController.PlayerManager.LocalPlayerId ? "p1" : "p2",
+                        state.Winner == (friend ? EPlayerId.P1 : state.GameController.PlayerManager.LocalPlayerId)
+                            ? "p1" : "p2",
                     Deadline = now + 4f, Retry = now + 1f };
                 // GET triggers the existing history importer, including for a solo launcher.
-                profile.UpdateUserProfile();
+                if (!friend) profile.UpdateUserProfile();
                 if (!ThreadPool.QueueUserWorkItem(ReadResult, ticket)) return;
                 pendingResult = ticket;
                 // The pinned client increments its pause counter on false, releases on true.
@@ -193,6 +198,11 @@ namespace RebornLan
                 foreach (int award in (JArray)reply["quests"]) ore += award;
                 if (ore > 0) dailyLine = "Ежедневные задания   +" + ore + " руды";
                 displayed = state;
+                if (ticket.Report.StartsWith("friend/", StringComparison.Ordinal))
+                {
+                    Trace("w49_ready");
+                    profile.UpdateUserProfile();
+                }
                 Trace("w472_ready");
             }
             catch (Exception e) { MelonLogger.Warning("[W4] Result view " + e.GetType().Name); }

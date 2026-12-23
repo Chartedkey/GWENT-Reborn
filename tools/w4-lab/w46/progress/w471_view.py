@@ -118,9 +118,65 @@ class Results:
         self.send = send
         self.lock = Lock()
         self.matches = {}
+        self.transport = Lock()
+        self.pending = {}
+        self.revision = 0
+
+    def track(self, record):
+        """Only the LAN relay can authorize an outcome lookup. Never trust a UI ID."""
+        import asyncio
+        game = record['match_id']
+        if game in self.pending:
+            return
+        task = asyncio.create_task(self._confirm(record))
+        self.pending[game] = task
+        task.add_done_callback(lambda _: self.pending.pop(game, None))
+
+    async def _confirm(self, record):
+        import asyncio
+        # The outbox survives the presentation timeout. Late grants arrive by normal sync.
+        for delay in (0.1, 0.2, 0.3, 0.4, 0.5, 0.5, 0.6, 0.8, 1, 2, 4):
+            await asyncio.sleep(delay)
+            try:
+                if await asyncio.to_thread(self.friend, record):
+                    return
+            except (TypeError, KeyError, ValueError, AttributeError, IndexError, OSError):
+                return
+
+    def friend(self, record):
+        game = record['match_id']
+        if self.account not in (record['p1'], record['p2']):
+            return False
+        seat = 'p1' if record['p1'] == self.account else 'p2'
+        if not self.transport.acquire(blocking=False):
+            return False
+        try:
+            code, reply = self.send(dict(op='w4.4', account=self.account, profile=self.profile,
+                                         action='friend', args=dict(game=game)))
+        finally:
+            self.transport.release()
+        if code != 200 or reply.get('account') != self.account or reply.get('profile') != self.profile:
+            return False
+        row = reply['result']['receipt']
+        expected = dict(winner=record['winner'], reason=record['reason'], score=[record['a'],record['b']])
+        if (not row or row.get('game') != game or row.get('profile') != self.profile
+                or row.get('mode') != 'friend' or row.get('seat') != seat or row.get('result') != expected):
+            return False
+        data = outcome(row)
+        with self.lock:
+            self.revision = max(self.revision, row['revision'])
+            self.matches['friend/' + game] = data
+            while len(self.matches) > 8:
+                self.matches.pop(next(iter(self.matches)))
+        return True
 
     def __call__(self, body):
-        code, reply = self.send(body)
+        if body == dict(op='w4.4', account=self.account, profile=self.profile,
+                        action='friend_revision', args={}):
+            with self.lock:
+                return 200, dict(account=self.account, profile=self.profile, result=self.revision)
+        with self.transport:
+            code, reply = self.send(body)
         if code == 200 and body.get('action') == 'sync':
             # Presentation must never break the queue's acknowledgement.
             try:
@@ -149,6 +205,11 @@ class Results:
         from uuid import UUID, uuid5
         import re
         name = request.get('report')
+        if (isinstance(name, str) and name.startswith('friend/') and
+                request == dict(op='w472.result', report=name)):
+            with self.lock:
+                data = self.matches.get(name)
+                return dict(data, account=self.account, report=name) if data else {}
         if (set(request) != {'op', 'report'} or request['op'] != 'w472.result' or
                 not isinstance(name, str) or not re.fullmatch(r'[0-9]{8}-[0-9]{6}--?[0-9]{1,10}\.json', name)):
             return {}

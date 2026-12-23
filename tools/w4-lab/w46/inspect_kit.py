@@ -62,10 +62,18 @@ if Path(game_bridge.__file__).read_text(encoding='utf8') != source.read_text(enc
     raise ValueError('Packaged W4 item handler differs from the tested module')
 print('W4.8.2 shop and deck adapters verified')
 
-import voice_pilot
-voice_base = base / 'session-assets' if base.name == 'mac' else base
-if (voice_pilot.FOLTEST not in voice_pilot.MODES or
-        sha256((voice_base / voice_pilot.C2_DLL).read_bytes()).hexdigest() != voice_pilot.C2_SHA or
-        any((voice_base / name).exists() for name in voice_pilot.C2_AUDIO)):
-    raise ValueError('Missing or invalid Foltest module or unexpected private content')
-print('Voice C.2 module verified')
+import wire
+if ('finished_ms' not in Path(wire.__file__).read_text(encoding='utf8')
+        or not callable(w471_view.Results.friend)
+        or 'pending_root' not in Path(linked.__file__).read_text(encoding='utf8')):
+    raise ValueError('Missing W4.9 result path')
+print('W4.9 Friend result delivery and receipt view verified')
+
+if base.name != 'mac':
+    import voice_pilot
+    voice_base = base / 'session-assets' if base.name == 'mac' else base
+    if (voice_pilot.FOLTEST not in voice_pilot.MODES or
+            sha256((voice_base / voice_pilot.C2_DLL).read_bytes()).hexdigest() != voice_pilot.C2_SHA or
+            any((voice_base / name).exists() for name in voice_pilot.C2_AUDIO)):
+        raise ValueError('Missing or invalid Foltest module or unexpected private content')
+    print('Voice C.2 module verified')

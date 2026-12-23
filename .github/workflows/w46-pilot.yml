@@ -1,7 +1,7 @@
-name: Voice C.2.2 Foltest playback on Windows
+name: W4.9 Friend Match on Windows and macOS
 on:
   push:
-    branches: [dev/voice-c22-windows]
+    branches: [dev/w49-friend]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
@@ -19,6 +19,11 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
+          - os: macos-26
+            platform: mac
+            wheel: websockets-mac
+            ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
+            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -48,6 +53,7 @@ jobs:
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
       - name: Check optional Foltest import and session recovery
+        if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_session.py candidate/tools
       - name: Check the compiled voice plugin on a fixed Windows drive
         if: runner.os == 'Windows'
@@ -95,10 +101,12 @@ jobs:
         with:
           persist-credentials: false
           path: paired-server
-          ref: 002ac06c6d71bd27c31ed77610505e6680aa56cc
+          ref: ddcd9d650617ea0930f02f85f41d96c6ccb869f8
           sparse-checkout: tools
-      - name: Exercise collection through staged launcher and 0.2.14 worker
+      - name: Exercise collection through staged launcher and 0.2.15 worker
         run: python -I -X utf8 -B tools/w4-lab/checks/collection48.py candidate paired-server schema
+      - name: Verify W4.9 durable Friend reports and profile switch
+        run: python -X utf8 -B tools/w4-lab/w46/check_friend.py candidate
       - name: Verify multi-profile sync through DeviceLink
         run: python -X utf8 -B tools/w4-lab/w46/check.py candidate schema/server.py
       - name: Profile transfer with deployed limits to 100000 cards

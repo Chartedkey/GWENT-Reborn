@@ -13,7 +13,7 @@ def install(platform, root, change):
             set(body) != {'op', 'profile', 'account', 'action', 'args'} or
             body['op'] != 'w4.4' or body['profile'] != config['w4'] or
             body['account'] != config['player'] or type(body['args']) is not dict or
-            body['action'] not in ('bind', 'sync', 'pending', 'buy', 'open', 'choose',
+            body['action'] not in ('friend', 'bind', 'sync', 'pending', 'buy', 'open', 'choose',
                                    'mill', 'mill_selected', 'mill_spares', 'craft', 'upgrade') or
             (body['action'] == 'bind' and set(body['args']) != {'nickname'})):
         return 403, {}

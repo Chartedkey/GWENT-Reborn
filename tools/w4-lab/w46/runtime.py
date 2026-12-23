@@ -268,6 +268,7 @@ class Pilot(Bridge):
 
     def install(self, scope):
         self.last_daily = {}
+        self.friend_revision = 0
         native, internal = scope['GwentHandler'], scope['InternalHandler']
         routes, _ = self.handlers(native, internal)
         original = scope['load_data']
@@ -293,6 +294,14 @@ class Pilot(Bridge):
                 require(handler.client_address[0] == '127.0.0.1')
                 with self.lock:
                     self.poll()
+                    if (method == 'GET' and path in (f'/users/{uid}', f'/users/{uid}/public')
+                            and isinstance(self.client, Session)):
+                        # This check is local to the authenticated launcher. Fetch a
+                        # new snapshot only once per confirmed Friend receipt.
+                        revision = self.client.call('friend_revision')
+                        if revision > self.friend_revision:
+                            self.client.sync()
+                            self.friend_revision = revision
                     if isinstance(handler, internal):
                         # Casual comes from completed records, Friend from both signed-in players.
                         if path == '/internal/game_finish':

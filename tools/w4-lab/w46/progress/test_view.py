@@ -127,6 +127,31 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual((card['id'], card['card_definition']['id']), (55, fid))
         self.assertTrue(card['card_definition']['premium'])
 
+    def test_friend_both_seats(self):
+        from uuid import uuid4
+        game = str(uuid4())
+        query = dict(op='w472.result', report='friend/'+game)
+        record = dict(match_id=game, p1='11', p2='22', a=2, b=1, winner='p1', reason='completed')
+        for seat, account, xp, crowns in (('p1','11',125,2), ('p2','22',50,1)):
+            profile = str(uuid4())
+            row = self.win(0,0)
+            row.update(rewards.preview(0,0,mode='friend',seat=seat,**row['result']))
+            row.update(profile=profile,game=game,mode='friend',seat=seat,revision=2)
+            result = dict(receipt=None)
+            reply = dict(profile=profile, account=account, result=result)
+            reader = Results(dict(player=account,w4=profile),lambda _: (200,reply))
+            for invalid in (None, dict(row,profile=str(uuid4())),dict(row,mode='casual'),
+                            dict(row,game=str(uuid4())),dict(row,seat='other')):
+                result['receipt'] = invalid
+                self.assertFalse(reader.friend(record))
+                self.assertEqual(reader.read(query),{})
+            result['receipt'] = row
+            self.assertTrue(reader.friend(record))
+            self.assertEqual(reader.read(query)['progress']['experience_change']['to'],xp)
+            self.assertEqual(reader.read(query)['progress']['crown_pieces']['to'],crowns)
+            self.assertEqual(reader.read(dict(query,account='other')), {})
+            self.assertEqual(reader.revision,2)
+
     def test_only_confirmed_session_result(self):
         from uuid import uuid4, uuid5
         profile = uuid4()
