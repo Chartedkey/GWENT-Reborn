@@ -31,7 +31,15 @@ def observe(ai, renderer, fetch, env, transform, storage):
     text = transform(t.graphics.dxmt_session(session) if renderer == 'dxmt' else session)
     ast.parse(text)
     assert text.count("env['REBORN_VOICE_C11_PACK']") == int(voice)
-    assert (str(storage.path("Game/Client/Plugins/RebornVoice.C5")) in text) == voice
+    if voice:
+        assignment, = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Assign)
+                       and "REBORN_VOICE_C11_PACK" in ast.unparse(node.targets[0])]
+        from pathlib import PureWindowsPath
+        pack = PureWindowsPath(ast.literal_eval(assignment.value))
+        assert pack.drive == 'C:' and str(pack).isascii() and len(pack.parts) == 6
+        actual = storage.path('Runtime/macOS/Prefixes/' + renderer.upper() + '/drive_c').joinpath(*pack.parts[1:])
+        assert (actual / 'MODE').read_bytes() == b'collection-ru\n'
+        assert actual.name == t.voice_pilot.C5_NAME
     assert env.get('REBORN_VOICE_C11_MODE') == ('collection-ru' if voice else None)
     assert text.count("env['REBORN_LAN_CLIENT_LOG']") == int(lan)
     assert env.get('REBORN_LAN_LOCAL_TOKEN') == ('a'*64 if lan else None)
@@ -55,6 +63,14 @@ with tempfile.TemporaryDirectory() as work:
         storage = t.portable.Storage(root)
         storage.path('Logs/macOS/Sessions').mkdir(parents=True)
         (storage.work / 'client').mkdir(parents=True)
+        v = t.voice_pilot
+        marker = storage.path('Game/Client/Plugins/' + v.C5_NAME + '/MODE')
+        marker.parent.mkdir(parents=True)
+        marker.write_bytes(b'collection-ru\n')
+        v.C5_AUDIO = {'fixture.ru.wav': (4, '')}
+        source = storage.path('Dependencies/' + v.C5_NAME + '/fixture.ru.wav')
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b'WAVE')
         for profile in (False, True):
             if profile:
                 storage.path('Profiles/W4').mkdir(parents=True)
@@ -67,6 +83,7 @@ with tempfile.TemporaryDirectory() as work:
                                       voice_mode='collection-ru' if voice else 'disabled',
                                       identity='public-test' if profile else '')
                         except Captured:
+                            assert not list(root.rglob('RebornVoice-*'))
                             count += 1
 assert count == 32
 print('PASS 32 Mac launch paths with/without W4, LAN, Unicode and voice on both Wine engines')

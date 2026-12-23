@@ -11,7 +11,7 @@ sys.path[:0] = [str(tools / 'lan-core'), str(tools), str(tools / 'w45')]
 import linked
 
 
-async def check(folder):
+async def check(folder, surrender):
     events = []
     def trace(*event):
         events.append(event[2])
@@ -19,6 +19,8 @@ async def check(folder):
     box = linked.ResultOutbox(folder,config,trace)
     report = dict(op='receipt', match_id=str(uuid4()),
                   outcome=dict(rounds=[1,2], winner='p2', reason='completed'))
+    if surrender:
+        report['outcome'].update(rounds=[0,0], reason='conceded')
     summary = dict(p1='11', p2='22', seconds=180, f1=2, f2=4, finished_ms=1766451599000)
 
     class Relay:
@@ -40,10 +42,33 @@ async def check(folder):
         sender, operation, body = send.call_args.args
         assert sender['player']=='11' and operation=='result'
         assert body == dict(summary,pair=link.pair_id,match_id=report['match_id'],
-                            winner='p2',reason='completed',a=1,b=2)
-    assert not path.exists() and events==['result_unavailable','result_stored']
+                            winner='p2',reason=report['outcome']['reason'],a=report['outcome']['rounds'][0],b=report['outcome']['rounds'][1])
+    assert not path.exists()
+    if (tools.parent/'mac').is_dir():
+        assert events == ['result_unavailable','result_queued','result_queued','result_stored']
+        with patch.object(linked,'request',return_value={}):
+            await link.request(report)
+            try:
+                box.flush()
+            except OSError:
+                pass
+            else:
+                raise AssertionError('No confirmation must be retried')
+        assert events[-1] == 'result_unconfirmed' and path.exists()
+        with patch.object(linked,'request',side_effect=OSError):
+            try:
+                box.flush()
+            except OSError:
+                pass
+        assert events[-1] == 'result_retry' and path.exists()
+        with patch.object(linked,'request',side_effect=linked.Rejected):
+            box.flush()
+        assert events[-1] == 'result_rejected' and not path.exists()
+    else:
+        assert events == ['result_unavailable','result_stored']
 
 
 with tempfile.TemporaryDirectory() as temp:
-    asyncio.run(check(Path(temp)))
+    for surrender in (False, True):
+        asyncio.run(check(Path(temp), surrender))
 print('PASS W4.9 disk failure, retry, delivery after profile change and original end time')

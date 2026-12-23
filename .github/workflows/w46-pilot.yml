@@ -1,7 +1,7 @@
-name: macOS test.41 · W4 launch and Keychain
+name: macOS test.42 · Wine voice, F8 and Friend Match diagnostics
 on:
   push:
-    branches: [dev/mac-w4-keychain]
+    branches: [dev/mac42-voice-panel]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             platform: mac
             wheel: websockets-mac
             ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0

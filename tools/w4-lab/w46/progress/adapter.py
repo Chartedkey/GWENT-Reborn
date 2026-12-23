@@ -19,7 +19,7 @@ def verify(path, digest):
         raise ValueError(f'Unexpected revision of {path.name}')
 
 
-def source(client):
+def source(client, mac=False):
     path = client/'RebornLan.cs'
     verify(path, 'f31b79e5798d9f691f18fbe49dd52c7a1c7ef391a3ca6768851939d34c23440c')
     verify(client/'InviteGate.cs', '6fef1f1d9b2754dd381e983d42300576a390abfcb6c95e94a46610d3415a8ffd')
@@ -33,9 +33,25 @@ def source(client):
         if text.count(old) != 1:
             raise ValueError(old)
         text = text.replace(old, new)
+    if mac:
+        # Keep retries idempotent and avoid clearing a newer result on a late reply.
+        text = text.replace('["reason"] = reason == EEndGameReason.PlayerForfeit ? "conceded" : "completed",\n            }};',
+            '["reason"] = reason == EEndGameReason.PlayerForfeit ? "conceded" : "completed",\n            }};\n            Trace("friend_receipt_created");')
+        text = text.replace('var result = Request(pending);', '''var result = Request(pending);
+                    MatchTrace.Casual(result["status"] != null ? "friend_receipt_queued" :
+                        (string)result["error"] == "unknown_result" ? "friend_receipt_unknown" :
+                        (string)result["error"] == "bad_result" ? "friend_receipt_invalid" : "friend_receipt_wait");''')
+        text = text.replace('                        receipt = null;', '                        if (receipt == pending) receipt = null;')
+        if text.count('friend_receipt_created') != 1 or text.count('friend_receipt_queued') != 1:
+            raise ValueError('Missing receipt diagnostics')
     path.write_text(text, encoding='utf8')
-    shutil.copyfile(HERE/'Outcome.cs', client/'Outcome.cs')
-    shutil.copyfile(HERE/'Progress.cs', client/'Progress.cs')
+    for name in ('Outcome.cs', 'Progress.cs'):
+        code = (HERE/name).read_text('utf8')
+        if mac:
+            code = '#define MAC_WINE\n' + code
+            if name == 'Progress.cs':
+                code += (HERE/'mac/Panel.cs').read_text('utf8') + (HERE/'mac/Atlas.cs').read_text('utf8')
+        (client/name).write_text(code, encoding='utf8')
 
 
 def compile_adapter(client, managed, loader, csc, output):
@@ -52,13 +68,14 @@ def install(platform, root, change):
     lan = root/'tools/lan-core'
     client = lan/'client'
     verify(client/'RebornLan.dll', OLD)
-    source(client)
+    source(client, platform == "mac")
     change(client/'BuildWithClient.ps1', [
         ("(Join-Path $PSScriptRoot 'RebornLan.cs')",
          "(Join-Path $PSScriptRoot 'RebornLan.cs') (Join-Path $PSScriptRoot 'Progress.cs') (Join-Path $PSScriptRoot 'Outcome.cs')")])
-    verify(HERE/'RebornLan.dll', (HERE/'RebornLan.sha256').read_text('ascii').strip())
+    binaries = HERE/'mac' if platform == 'mac' else HERE
+    verify(binaries/'RebornLan.dll', (binaries/'RebornLan.sha256').read_text('ascii').strip())
     for name in ('RebornLan.dll', 'RebornLan.sha256'):
-        shutil.copyfile(HERE/name, client/name)
+        shutil.copyfile(binaries/name, client/name)
     # A local read is available even when presence reports 'peer_offline'.
     # It never reaches the LAN nor the account transaction handler.
     change(lan/'bridge.py', [
@@ -78,8 +95,9 @@ def install(platform, root, change):
         change(root/'windows/Core/LanConnection.cs', [
             ('actual != test29)', 'actual != test29 && actual != "' + OLD + '" && actual != "' + PREVIOUS + '" && actual != "' + W473 + '")')])
     else:
+        prior = (HERE/'RebornLan.sha256').read_text('ascii').strip()
         change(root/'mac/launch_options.py', [
-            ('        if allow_previous:', '        if allow_previous:\n            accepted.update(("' + OLD + '", "' + PREVIOUS + '", "' + W473 + '"))')])
+            ('        if allow_previous:', '        if allow_previous:\n            accepted.update(("' + OLD + '", "' + PREVIOUS + '", "' + W473 + '", "' + prior + '"))')])
 
 
 if __name__ == '__main__':

@@ -224,7 +224,12 @@ namespace RebornLan
             var saved = GUI.color;
             try
             {
+#if MAC_WINE
+                bool atlas = Panel.Ready();
+                if (!atlas && normal == null)
+#else
                 if (normal == null)
+#endif
                 {
                     normal = new GUIStyle(GUI.skin.label);
                     normal.padding = new RectOffset();
@@ -238,9 +243,18 @@ namespace RebornLan
                 bool show = bar.Details(new Rect(x,y,w,34*s).Contains(UnityEngine.Event.current.mousePosition));
                 string content = details + (goals.Length == 0 ? "" : "\n\nЕжедневные задания" + goals);
                 float h = 34*s;
-                normal.fontSize = Mathf.RoundToInt(19*s);
-                title.fontSize = Mathf.RoundToInt(20*s);
-                if (show) h += 14*s + normal.CalcHeight(new GUIContent(content), w-26*s);
+#if MAC_WINE
+                if (atlas)
+                {
+                    if (show) h += 14*s + Panel.Height(content, s);
+                }
+                else
+#endif
+                {
+                    normal.fontSize = Mathf.RoundToInt(19*s);
+                    title.fontSize = Mathf.RoundToInt(20*s);
+                    if (show) h += 14*s + normal.CalcHeight(new GUIContent(content), w-26*s);
+                }
                 float alpha = bar.Opacity;
                 GUI.color = new Color(.035f, .065f, .06f, .96f*alpha);
                 GUI.DrawTexture(new Rect(x,y,w,h), Texture2D.whiteTexture);
@@ -249,6 +263,16 @@ namespace RebornLan
                 GUI.color = new Color(Gold.r, Gold.g, Gold.b, alpha);
                 GUI.DrawTexture(new Rect(x,y+31*s,w*fraction,3*s), Texture2D.whiteTexture);
                 GUI.color = new Color(1f, 1f, 1f, alpha);
+#if MAC_WINE
+                if (atlas)
+                {
+                    Color ink = new Color(Ivory.r, Ivory.g, Ivory.b, alpha);
+                    Panel.Text(caption, x+14*s, y+4*s, w-65*s, s, new Color(Gold.r,Gold.g,Gold.b,alpha));
+                    Panel.Text("F8", x+w-45*s, y+4*s, 43*s, s, ink);
+                    if (show) Panel.Text(content, x+14*s, y+40*s, w-26*s, s, ink);
+                    return;
+                }
+#endif
                 GUI.Label(new Rect(x+14*s,y+3*s,w-28*s,30*s),caption,title);
                 GUI.Label(new Rect(x+w-45*s,y+3*s,43*s,30*s),"F8",normal);
                 if (show)

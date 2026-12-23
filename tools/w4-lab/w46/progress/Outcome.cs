@@ -216,6 +216,20 @@ namespace RebornLan
         {
             if (displayed == null || dailyLine == null || !displayed.RewardState.UIRewards.gameObject.activeInHierarchy) return;
             float s = Mathf.Min(Screen.width / 1280f, Screen.height / 720f);
+#if MAC_WINE
+            if (Panel.Ready())
+            {
+                var old = GUI.color;
+                try
+                {
+                    GUI.color = new Color(.035f, .065f, .06f, .96f);
+                    GUI.DrawTexture(new Rect(Screen.width*.5f-190*s,Screen.height-107*s,380*s,36*s),Texture2D.whiteTexture);
+                    Panel.Text(dailyLine, Screen.width*.5f-180*s, Screen.height-101*s, 360*s, s, Gold, true);
+                }
+                finally { GUI.color = old; }
+                return;
+            }
+#endif
             var style = new GUIStyle(GUI.skin.box);
             style.fontSize = Mathf.RoundToInt(19*s);
             style.normal.textColor = Gold;

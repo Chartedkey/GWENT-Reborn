@@ -31,7 +31,13 @@ import w471_view
 import w473_daily
 from hashlib import sha256
 dll = base / ('session-assets' if base.name == 'mac' else 'lan') / 'RebornLan.dll'
-expected = (Path(__file__).parent / 'progress/RebornLan.sha256').read_text('ascii').strip()
+progress = Path(__file__).parent / 'progress'
+if base.name == 'mac':
+    progress /= 'mac'
+    assert (base / 'FontLicense.txt').read_bytes() == (progress/'FontLicense.txt').read_bytes()
+    assert 'mac_voice_drive' in (base / 'prototype.py').read_text('utf8')
+    assert all(term.encode('utf-16-le') in dll.read_bytes() for term in ('[W4] F8 atlas ready', 'friend_receipt_created'))
+expected = (progress / 'RebornLan.sha256').read_text('ascii').strip()
 if (sha256(dll.read_bytes()).hexdigest() != expected or
         len(w473_daily.definitions()) != 6 or len(w471_view.definitions()) != 108 or
         len(w471_view.plan(1)['levels']) != 100 or

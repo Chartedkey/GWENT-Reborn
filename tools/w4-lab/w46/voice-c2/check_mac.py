@@ -1,5 +1,6 @@
 """Use only synthetic entries and a disposable root with the packaged Mac interpreter."""
 import hashlib
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -42,6 +43,20 @@ with tempfile.TemporaryDirectory() as work:
             assert hashlib.sha256(dll.read_bytes()).hexdigest() == v.C2_SHA
             assert (folder / 'MODE').read_bytes() == b'collection-ru\n'
             assert not list(folder.parent.rglob('*.wav'))
+            for renderer in ('dxmt', 'dxvk'):
+                drive = storage.path('Runtime/macOS/Prefixes/' + renderer.upper() + '/drive_c')
+                with prototype.mac_voice_drive(storage, renderer, v.COLLECTION, io.StringIO()) as name:
+                    assert name.startswith('C:') and name.isascii()
+                    staged = drive / name.split(chr(92))[1]
+                    assert (staged/'Game/Client/Plugins'/v.C5_NAME/'MODE').read_bytes() == b'collection-ru\n'
+                    for key in v.C6_AUDIO:
+                        group = v.C5_NAME if key in v.C5_AUDIO else v.C6_NAME
+                        file = staged/'Dependencies'/group/key
+                        assert file.read_bytes() == key.encode('ascii')
+                        assert not file.samefile(root/'Dependencies'/group/key)
+                assert not staged.exists()
+                with prototype.mac_voice_drive(storage, renderer, 'disabled', io.StringIO()) as name:
+                    assert name is None and not list(drive.glob("RebornVoice-*"))
     assert not v.needs_cleanup(root)
     command('remove-ru')
     assert not any(storage.path('Dependencies/' + p).exists() for p in (v.C5_NAME, v.C6_NAME))

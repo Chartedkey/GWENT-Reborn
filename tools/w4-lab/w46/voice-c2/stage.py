@@ -94,13 +94,20 @@ def install(platform, root, change):
             ('voice_session(storage, "disabled" if lan else args.voice_pilot)', 'voice_session(storage, args.voice_pilot)'),
             ('voice_mode="disabled" if lan else args.voice_pilot', 'voice_mode=args.voice_pilot'),
             ('Пилоту требуется переносимая установка.', 'Озвучке требуется переносимая установка.'),
-            # The LAN wrapper already captures base_transform. Reusing the
-            # same closure variable here would make it call itself recursively.
-            ('''        base_transform = transform
-        voice_pack = str(storage.path("Game/Client/Plugins/RebornVoice.C1"))''',
-             '''        before_voice = transform
-        voice_pack = str(storage.path("Game/Client/Plugins/" + voice_pilot.C5_NAME))'''),
+            ('@contextlib.contextmanager\ndef voice_session(',
+             (here / 'mac_drive.py.inc').read_text('utf8').rstrip() + '\n\n\n' +
+             '@contextlib.contextmanager\ndef voice_session('),
+            ('        base_transform = transform\n        voice_pack = str(storage.path("Game/Client/Plugins/RebornVoice.C1"))',
+             '        before_voice = transform'),
             ('overlay.replace_once(base_transform(source),', 'overlay.replace_once(before_voice(source),'),
+            ("""                f"        session.game_environment(args, env)\\n"
+                f"        env['REBORN_VOICE_C11_PACK'] = wine_path(Path({voice_pack!r}))")""",
+             """                "        session.game_environment(args, env)\\n" +
+                (f"        env['REBORN_VOICE_C11_PACK'] = {voice_pack!r}" if voice_pack else
+                 "        env.pop('REBORN_VOICE_C11_MODE', None)"))"""),
+            ('          graphics.session_environment(ai, renderer, fetch_asset, env, transform, storage) as env):',
+             """          mac_voice_drive(storage, renderer, voice_mode, log) as voice_pack,
+          graphics.session_environment(ai, renderer, fetch_asset, env, transform, storage) as env):"""),
             ('        voice_pilot.attach(storage.root, module, mode)',
              '''        verify(assets / voice_pilot.C2_DLL, voice_pilot.C2_SHA)
         voice_pilot.attach(storage.root, module, mode)''')])
