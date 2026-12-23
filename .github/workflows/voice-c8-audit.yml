@@ -10,26 +10,42 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [dxvk, dxmt]
-    runs-on: macos-26
-    timeout-minutes: 15
+        host: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: tools/w4-lab/w46/voice-c8
-      - name: Run 100 ms of silence through the mapper
+      - name: Check host output and build a silent Windows probe
         working-directory: tools/w4-lab/w46/voice-c8
-        env:
-          ENGINE: ${{ matrix.engine }}
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
+          sw_vers -productVersion
+          uname -m
           arch -x86_64 /usr/bin/true
-          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' https://files.pythonhosted.org/packages/e6/14/3587387c715175ed5bb103c94c0df554fabac5bc97de153e9eec2fa905aa/ziglang-0.13.0-py3-none-macosx_12_0_arm64.whl -o "$RUNNER_TEMP/zig.zip"
-          echo "5408ad3a6cb342fb4e4e2351a3725adfcae82eaadebe85fdbbdad9c0ac8b1e24  $RUNNER_TEMP/zig.zip" | shasum -a 256 -c
+          clang output.c -framework CoreAudio -o "$RUNNER_TEMP/output"
+          "$RUNNER_TEMP/output"
+          case "$(uname -m)" in
+            arm64)
+              wheel=e6/14/3587387c715175ed5bb103c94c0df554fabac5bc97de153e9eec2fa905aa/ziglang-0.13.0-py3-none-macosx_12_0_arm64.whl
+              sha=5408ad3a6cb342fb4e4e2351a3725adfcae82eaadebe85fdbbdad9c0ac8b1e24 ;;
+            x86_64)
+              wheel=4b/38/4f2ef2b1d727d7317b08ef309e52d8c90089272b57d5d940c74524cc4315/ziglang-0.13.0-py3-none-macosx_12_0_x86_64.whl
+              sha=d1b00173b8a5bfbaccb255240b8c091bd523c13743178bc248355ec6484fced7 ;;
+            *) exit 1 ;;
+          esac
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "https://files.pythonhosted.org/packages/$wheel" -o "$RUNNER_TEMP/zig.zip"
+          echo "$sha  $RUNNER_TEMP/zig.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/zig.zip" -d "$RUNNER_TEMP/compiler"
           zig="$RUNNER_TEMP/compiler/ziglang/zig"
           chmod +x "$zig"
           "$zig" cc -target x86_64-windows-gnu -Os silent.c -lwinmm -o silent.exe
-          python3 -B runner.py
+      - name: Silent probe on Wine for DXMT
+        working-directory: tools/w4-lab/w46/voice-c8
+        run: ENGINE=dxmt python3 -B runner.py
+      - name: Silent probe on Wine for DXVK
+        if: ${{ !cancelled() && hashFiles('tools/w4-lab/w46/voice-c8/silent.exe') != '' }}
+        working-directory: tools/w4-lab/w46/voice-c8
+        run: ENGINE=dxvk python3 -B runner.py
