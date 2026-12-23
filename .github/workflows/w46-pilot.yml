@@ -1,7 +1,7 @@
-name: W4.9 Friend Match on Windows and macOS
+name: Windows test.49 · Voice C.4 and W4.9
 on:
   push:
-    branches: [dev/w49-friend]
+    branches: [dev/voice-c4-starters]
     paths:
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
@@ -19,11 +19,6 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
-          - os: macos-26
-            platform: mac
-            wheel: websockets-mac
-            ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
-            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -52,7 +47,7 @@ jobs:
           cp adapter/tools/{profile_sync,profile_contract}.py candidate/tools/
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
-      - name: Check optional Foltest import and session recovery
+      - name: Check combined C.4 pack import, recovery and legacy modes
         if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_session.py candidate/tools
       - name: Check the compiled voice plugin on a fixed Windows drive
