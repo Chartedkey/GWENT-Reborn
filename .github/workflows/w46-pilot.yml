@@ -1,7 +1,7 @@
 name: W5.1 + W5.2 · Windows test.53 and macOS test.43
 on:
   push:
-    branches: [dev/w52-auto]
+    branches: [dev/w52-auto-mac15]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -21,7 +21,7 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
-          - os: macos-26
+          - os: macos-15
             platform: mac
             wheel: websockets-mac
             ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
@@ -75,6 +75,10 @@ jobs:
         run: python -X utf8 -B tools/w4-lab/w46/test_home.py candidate
       - name: Exercise local profile lifecycle with disposable stores
         run: python -X utf8 -B tools/w4-lab/w44/check_accounts.py candidate
+      - name: Verify Mac clock, loader paths, session recovery and rollback
+        if: runner.os == 'macOS'
+        working-directory: candidate/mac
+        run: python3 -B -m unittest -v test_launch_options
       - name: Build AppKit launcher
         if: runner.os == 'macOS'
         working-directory: candidate/mac/app
