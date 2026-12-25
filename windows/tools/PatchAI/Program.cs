@@ -3,6 +3,12 @@ using Mono.Cecil.Cil;
 using System.Security.Cryptography;
 using System.Reflection.PortableExecutable;
 
+if (args is ["--w51-replay", var inputPath, var outputPath])
+{
+    ReplayPatch.Build(inputPath, outputPath);
+    return;
+}
+
 if (args.Length >= 3 && args[0] == "--casual-ui")
 {
     var pinned = File.ReadAllBytes(args[2]);

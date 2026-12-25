@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>probe</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="GwentHost.Core"><HintPath>$(HostDir)/GwentHost.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="GwentAI"><HintPath>$(HostDir)/GwentAI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(HostDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(ClientDir)/Gwent_Data/Managed/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="RedLogger"><HintPath>$(ClientDir)/Gwent_Data/Managed/RedLogger.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

@@ -5,7 +5,21 @@
 namespace GwentGameplay
 {
     internal enum EPlayerId { P1 = 1 }
-    internal class ARequestAction;
+    internal class ARequestAction
+    {
+        public bool Expired => throw new NotSupportedException();
+        public bool CanCancel => throw new NotSupportedException();
+        public EPlayerId TargetPlayer => throw new NotSupportedException();
+        public EPlayerId PlayerId => throw new NotSupportedException();
+    }
+    internal class RequestCardTargetsAction : ARequestAction
+    {
+        public List<ushort> SelectedTargets => throw new NotSupportedException();
+    }
+    internal class RequestManager
+    {
+        public List<ARequestAction> Requests => throw new NotSupportedException();
+    }
     internal class RequestPlayCardAction : ARequestAction
     {
         public ushort CardIdToPlay { get; set; }
@@ -17,6 +31,7 @@ namespace GwentGameplay
 
     internal class GameController
     {
+        public RequestManager RequestManager => throw new NotSupportedException();
         public RoundManager RoundManager => throw new NotSupportedException();
         public PlayerManager PlayerManager => throw new NotSupportedException();
     }
@@ -40,6 +55,7 @@ namespace GwentGameplay
 
     internal class Player
     {
+        public void AskCancelRequest(ARequestAction request) => throw new NotSupportedException();
         public EPlayerId Id => throw new NotSupportedException();
     }
 }

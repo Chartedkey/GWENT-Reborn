@@ -33,13 +33,37 @@ internal static class MulliganPatch
 
     internal static void Apply(ModuleDefinition module)
     {
-        using var template = ModuleDefinition.ReadModule(typeof(MulliganPatch).Assembly.Location);
-        var source = template.GetType(WorkerType);
+        CopyTemplate(module, WorkerType, "Reborn", 9, 7);
         var worker = module.GetType(WorkerType);
-        var fields = source.Fields.Where(field => field.Name.StartsWith("m_Reborn", StringComparison.Ordinal) ||
-            field.Name.StartsWith("s_RebornTurn", StringComparison.Ordinal)).ToArray();
-        var methods = source.Methods.Where(method => method.Name.StartsWith("Reborn", StringComparison.Ordinal)).ToArray();
-        if (fields.Length != 9 || methods.Length != 7)
+        var search = worker.Methods.Single(method => method.Name == "Search" && method.Parameters.Count == 6);
+        var reborn = worker.Methods.Single(method => method.Name == "RebornMulligan");
+        var first = search.Body.Instructions[0];
+        var result = new VariableDefinition(search.ReturnType);
+        search.Body.Variables.Add(result);
+        var il = search.Body.GetILProcessor();
+        il.InsertBefore(first, Instruction.Create(OpCodes.Ldarg_0));
+        foreach (var parameter in search.Parameters)
+            il.InsertBefore(first, Instruction.Create(OpCodes.Ldarg, parameter));
+        foreach (var instruction in new[]
+        {
+            Instruction.Create(OpCodes.Call, reborn), Instruction.Create(OpCodes.Stloc, result),
+            Instruction.Create(OpCodes.Ldloc, result), Instruction.Create(OpCodes.Brfalse, first),
+            Instruction.Create(OpCodes.Ldloc, result), Instruction.Create(OpCodes.Ret)
+        })
+            il.InsertBefore(first, instruction);
+
+        FullTurnPatch.Apply(module, worker, search);
+    }
+
+    internal static void CopyTemplate(ModuleDefinition module, string typeName, string prefix, int expectedFields, int expectedMethods)
+    {
+        using var template = ModuleDefinition.ReadModule(typeof(MulliganPatch).Assembly.Location);
+        var source = template.GetType(typeName);
+        var worker = module.GetType(typeName);
+        var fields = source.Fields.Where(field => field.Name.StartsWith("m_" + prefix, StringComparison.Ordinal) ||
+            field.Name.StartsWith("s_" + prefix + "Turn", StringComparison.Ordinal)).ToArray();
+        var methods = source.Methods.Where(method => method.Name.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+        if (fields.Length != expectedFields || methods.Length != expectedMethods)
             throw new InvalidDataException("Unexpected search patch members.");
 
         var types = module.GetTypeReferences().GroupBy(type => type.FullName)
@@ -49,6 +73,8 @@ internal static class MulliganPatch
 
         TypeReference MapType(TypeReference type)
         {
+            if (type is ArrayType array && array.IsVector)
+                return new ArrayType(MapType(array.ElementType));
             if (type is ByReferenceType byReference)
                 return new ByReferenceType(MapType(byReference.ElementType));
             if (type is GenericInstanceType instance)
@@ -119,25 +145,6 @@ internal static class MulliganPatch
             Instruction? At(Instruction? instruction) => instruction == null ? null : offsets[instruction];
         }
 
-        var search = worker.Methods.Single(method => method.Name == "Search" && method.Parameters.Count == 6);
-        var reborn = worker.Methods.Single(method => method.Name == "RebornMulligan");
-        var first = search.Body.Instructions[0];
-        var result = new VariableDefinition(search.ReturnType);
-        search.Body.Variables.Add(result);
-        var il = search.Body.GetILProcessor();
-        il.InsertBefore(first, Instruction.Create(OpCodes.Ldarg_0));
-        foreach (var parameter in search.Parameters)
-            il.InsertBefore(first, Instruction.Create(OpCodes.Ldarg, parameter));
-        foreach (var instruction in new[]
-        {
-            Instruction.Create(OpCodes.Call, reborn), Instruction.Create(OpCodes.Stloc, result),
-            Instruction.Create(OpCodes.Ldloc, result), Instruction.Create(OpCodes.Brfalse, first),
-            Instruction.Create(OpCodes.Ldloc, result), Instruction.Create(OpCodes.Ret)
-        })
-            il.InsertBefore(first, instruction);
-
-        FullTurnPatch.Apply(module, worker, search);
-
         MemberReference MapMember(MemberReference member)
         {
             if (module.GetType(member.DeclaringType.FullName) is { } type)
@@ -146,6 +153,17 @@ internal static class MulliganPatch
                     ? type.Fields.FirstOrDefault(field => field.FullName == member.FullName) as MemberReference
                     : type.Methods.FirstOrDefault(method => method.FullName == member.FullName);
                 if (local != null) return local;
+            }
+            // The original AI does not ask to cancel a request. Both public signatures
+            // were checked against the pinned client. Use its existing assembly scope.
+            if (member is MethodReference api && member.FullName is
+                "System.Boolean GwentGameplay.ARequestAction::get_CanCancel()" or
+                "System.Void GwentGameplay.Player::AskCancelRequest(GwentGameplay.ARequestAction)")
+            {
+                var call = new MethodReference(api.Name, MapType(api.ReturnType), MapType(api.DeclaringType)) { HasThis = true };
+                foreach (var arg in api.Parameters)
+                    call.Parameters.Add(new ParameterDefinition(MapType(arg.ParameterType)));
+                return call;
             }
             return members.GetValueOrDefault(member.FullName)
                 ?? throw new InvalidDataException($"Unknown search patch member {member.FullName}.");
