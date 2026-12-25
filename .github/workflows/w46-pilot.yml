@@ -1,8 +1,10 @@
-name: macOS test.42 · Wine voice, F8 and Friend Match diagnostics
+name: W5.1 + W5.2 · Windows test.53 and macOS test.43
 on:
   push:
-    branches: [dev/mac42-voice-panel]
+    branches: [dev/w52-auto]
     paths:
+      - 'tools/w5-lab/**'
+      - 'windows/tools/PatchAI/**'
       - "tools/voice_pilot.py"
       - 'tools/w4-lab/**'
       - '.github/workflows/w46-pilot.yml'
@@ -14,6 +16,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: windows-2025
+            platform: windows
+            wheel: python-win-websockets
+            ref: 82737786faf31a392eae56feaf5542e58b206822
+            python: '3.13'
           - os: macos-26
             platform: mac
             wheel: websockets-mac
@@ -107,6 +114,7 @@ jobs:
       - name: Profile transfer with deployed limits to 100000 cards
         run: python -X utf8 -B tools/w4-lab/capacity_link.py candidate/tools
       - name: Check that the Mac backend never needs Keychain access
+        if: runner.os == 'macOS'
         run: python -I -B tools/w4-lab/w46/check_identity.py candidate
       - name: Verify local voice selection and network adapter coexistence
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_network.py candidate schema/local_session.py

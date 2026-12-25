@@ -5,6 +5,7 @@
     <AssemblyName>probe</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="auto/**/*.cs" />
     <Reference Include="GwentHost.Core"><HintPath>$(HostDir)/GwentHost.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="GwentAI"><HintPath>$(HostDir)/GwentAI.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(HostDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>

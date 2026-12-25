@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Candidate)/windows/Core/SearchSpeed.cs" />
+    <Compile Include="$(Candidate)/windows/Core/SearchWorkers.cs" />
+  </ItemGroup>
+</Project>

@@ -1,13 +1,17 @@
 $ErrorActionPreference = 'Stop'
-$version = '0.3.3-test.52'
+$version = '0.3.3-test.53'
 $outer = Join-Path $env:RUNNER_TEMP 'pilot'
 $portable = Join-Path $outer 'Reborn-W46'
 $core = Join-Path $portable "Core/Windows/$version"
 $cache = $env:RUNNER_TEMP
 $archive = Join-Path $cache 'w36.zip'
-curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.51/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '4d43455e9843d2b68798d83d503a96bcb56f9a05df4aa72562d46462647f7bee') { throw 'Baseline mismatch' }
+curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.52/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '3526a9373e284daa75aed59cc2611863cfda31ed2a75c95f053bf3cadf099cf7') { throw 'Baseline mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath $core
+python -B tools/w5-lab/auto/engine.py windows "$core/runtime/ai/dist/GwentAI.dll" candidate/tools/W51.dll
+if ($LASTEXITCODE) { throw 'W5.1 build failed' }
+dotnet run --project tools/w5-lab/auto/check.csproj -c Release "-p:Candidate=$PWD/candidate"
+if ($LASTEXITCODE) { throw 'W5.2 checks failed' }
 Push-Location candidate/windows
 dotnet build Launcher/Launcher.csproj -c Release -p:Version=$version -p:DebugType=None
 if ($LASTEXITCODE) { throw 'Launcher build failed' }
@@ -41,11 +45,11 @@ exit /b %errorlevel%
     & cmd.exe /d /c $compile
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
 $old = Join-Path $cache 'W46 prior'
-$prior = Join-Path $old 'Core/Windows/0.3.3-test.51'
+$prior = Join-Path $old 'Core/Windows/0.3.3-test.52'
 Expand-Archive -LiteralPath $archive -DestinationPath $prior
 Copy-Item -LiteralPath $entry -Destination "$old/GWENT Reborn.exe"
 $prevDigest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.51`n$prevDigest`n")
+[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.52`n$prevDigest`n")
 dotnet run --project Tests/Tests.csproj -c Release -- --m42-casual-update "$old" assets
 if ($LASTEXITCODE) { throw 'Upgrade or rollback failed' }
 Pop-Location

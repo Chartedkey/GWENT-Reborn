@@ -139,6 +139,7 @@ changes["tools/local_profiles.py"] = local.encode("utf8")"""),
     runpy.run_path(str(HERE / 'voice-c2/stage.py'))['install'](platform, root, change)
     if platform == 'mac':
         runpy.run_path(str(HERE / 'mac_launch.py'))['install'](root, change)
+    runpy.run_path(str(LAB.parent / 'w5-lab/auto/stage.py'))['install'](platform, root, change)
 
 
 if __name__ == '__main__':
