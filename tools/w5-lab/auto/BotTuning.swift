@@ -8,7 +8,7 @@ private enum BotTuning {
 
     static func speed(_ mode: String, _ tier: Int) -> String {
         if mode != "auto" { return mode }
-        let speeds = ["lightning", "fast", "balanced", "deliberate"]
+        let speeds = ["fast", "fast", "balanced", "deliberate"]
         return speeds.indices.contains(tier) ? speeds[tier] : "fast"
     }
 

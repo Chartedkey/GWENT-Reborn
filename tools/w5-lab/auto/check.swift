@@ -11,6 +11,8 @@ guard GameOptions.workerIndex(before) == 4 else { exit(1) }
     guard testAuto(6) == 4, calls == 4, testAuto(2) == 1, calls == 4,
           testAuto(6,"changed") == 4, calls == 8,
           BotTuning.resolve(6, limit: 1, file: testURL, key: "manual", probe: sample) == 6, calls == 8,
+          BotTuning.speed("auto",0) == "fast", BotTuning.speed("auto",1) == "fast",
+          BotTuning.speed("lightning",0) == "lightning",
           BotTuning.speed("auto",2) == "balanced", BotTuning.speed("auto",3) == "deliberate",
           BotTuning.speed("stock",3) == "stock", BotTuning.speed("fast",2) == "fast" else { exit(1) }
     try Data("{".utf8).write(to: testURL)

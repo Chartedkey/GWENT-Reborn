@@ -15,6 +15,9 @@ try
     Check(Auto(4) == 4 && calls == 11 && Auto(1) == 1 && calls == 11);
     Check(BotTuning.Resolve(0,2,file,"broken", _ => 0) == 1);
     Check(BotTuning.Resolve(0,2,root.FullName,"broken", Sample) == 1);
+    Check(BotTuning.Speed(SearchSpeed.Automatic,0) == SearchSpeed.Fast);
+    Check(BotTuning.Speed(SearchSpeed.Automatic,1) == SearchSpeed.Fast);
+    Check(BotTuning.Speed(SearchSpeed.Lightning,0) == SearchSpeed.Lightning);
     Check(BotTuning.Speed(SearchSpeed.Automatic,2) == SearchSpeed.Balanced);
     Check(BotTuning.Speed(SearchSpeed.Automatic,3) == SearchSpeed.Deliberate);
     Check(BotTuning.Speed(SearchSpeed.Fast,2) == SearchSpeed.Fast);

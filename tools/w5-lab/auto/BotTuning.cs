@@ -15,7 +15,7 @@ public static class BotTuning
 
     public static SearchSpeed Speed(SearchSpeed mode, int tier) =>
         mode != SearchSpeed.Automatic ? mode : tier switch {
-            0 => SearchSpeed.Lightning, 1 => SearchSpeed.Fast,
+            0 or 1 => SearchSpeed.Fast,
             2 => SearchSpeed.Balanced, 3 => SearchSpeed.Deliberate, _ => SearchSpeed.Fast };
 
     public static string Key(ulong ram)
