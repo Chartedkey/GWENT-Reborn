@@ -1,0 +1,14 @@
+            var me=game.PlayerManager.GetPlayer(seat);
+            if(decision.Stat.Request.ToString()=="PlayCard" && decision.Prefix.Count==0 &&
+               decision.Stat.Round==1 && !me.OpponentPlayer.HasPassed &&
+               result.Action.Key=="pass" && me.CurrentScore>me.OpponentPlayer.CurrentScore && !Report.changed) {
+                Report.changed=true;
+                var alternative=result.Root.Select((x,i)=>new { x,i }).Where(t=>t.x.Key!="pass" && t.x.Visits>0
+                    && decision.Legal.Any(step=>step.Key==t.x.Key)).OrderByDescending(t=>t.x.Visits).FirstOrDefault();
+                var pass=result.Root.FirstOrDefault(x=>x.Key=="pass");
+                Emit("POINT",new {seat=seat.ToString(),state, index=decision.Stat.Index,seed=decision.Seed,
+                    passVisits=pass?.Visits,passMean=pass?.Mean, alt=alternative?.x.Key,altVisits=alternative?.x.Visits,
+                    altMean=alternative?.x.Mean, tie=result.TieBreak});
+                if(alternative!=null && Environment.GetEnvironmentVariable("LAB_CONTINUE")=="1")
+                    RootChoice.Promote(result,alternative.i,decision.Request,me,settings,decision.Legal);
+            }

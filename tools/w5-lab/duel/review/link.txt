@@ -1,0 +1,32 @@
+// Correlate a warning with the most recent simulated Play action, within one playout.
+static class Link {
+    static int lastId, plays, invalid;
+    static bool valid;
+    static string? move;
+    public static void Install(){
+        var h=new HarmonyLib.Harmony("reborn.lab.w535.link");
+        h.Patch(typeof(GwentAI.Sim.Move).GetMethod("Apply"),prefix:new HarmonyLib.HarmonyMethod(typeof(Link),nameof(Record)));
+        h.Patch(typeof(GwentAI.Sim.Playout).GetMethod("Run"),prefix:new HarmonyLib.HarmonyMethod(typeof(Link),nameof(Start)));
+    }
+    static void Start(){lastId=-1;move=null;valid=false;}
+    static void Record(GwentAI.Sim.Move __instance,Player __0,ARequestAction __1){
+        if(!Report.searching || __0 is not SimPlayer)return;
+        move=__instance.Kind.ToString();
+        if(__instance.Kind!=GwentAI.Sim.EMoveKind.Play)return;
+        lastId=__instance.CardId;
+        plays++;
+        valid=__1 is RequestPlayCardAction && !__1.Expired && __1.TargetPlayer==__0.Id &&
+            __0.CurrentGameController.RequestManager.Requests.Contains(__1);
+        if(!valid)invalid++;
+    }
+    public static string Describe(string message,string kind){
+        var m=System.Text.RegularExpressions.Regex.Match(message,@" Id: (\d+)\]");
+        bool same=m.Success && int.Parse(m.Groups[1].Value)==lastId;
+        return "LINK "+JsonSerializer.Serialize(new{kind, move, same, valid, parsed=m.Success});
+    }
+    public static void Stats(){
+        if(plays==0) throw new InvalidOperationException("no simulated play recorded");
+        Console.WriteLine("CHECK "+JsonSerializer.Serialize(new{plays,invalid}));
+        plays=invalid=0;
+    }
+}

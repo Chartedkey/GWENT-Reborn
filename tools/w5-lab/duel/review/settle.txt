@@ -1,0 +1,58 @@
+// Lab only. Observe AI simulations on the single search thread, never the live player.
+static class Settle {
+    static readonly List<(SimPlayer seat,ARequestAction request)> pending=new();
+    static bool updating;
+    static long queued, delivered, expired, abandoned;
+    public static void Install(){
+        var h=new HarmonyLib.Harmony("reborn.lab.w535.settle");
+        HarmonyLib.HarmonyMethod Hook(string method)=>new(typeof(Settle),method);
+        h.Patch(typeof(SimPlayer).GetMethod("OnRequestReceived"),prefix:Hook(nameof(Collect)));
+        h.Patch(HarmonyLib.AccessTools.Method(typeof(GwentAI.Sim.Playout),"RunUpdates"),
+            transpiler:Hook(nameof(ObserveTick)),finalizer:Hook(nameof(Clear)));
+    }
+    static bool Collect(SimPlayer __instance,ARequestAction __0){
+        if(!updating || __0 is not RequestPlayCardAction || __0.TargetPlayer!=__instance.Id || __0.Expired)
+            return true;
+        if(!pending.Any(p=>ReferenceEquals(p.request,__0))){
+            pending.Add((__instance,__0));
+            queued++;
+        }
+        return false;
+    }
+    static void Clear(){
+        updating=false;
+        abandoned+=pending.Count;
+        pending.Clear();
+    }
+    static void BeginTick(){updating=true;}
+    static void EndTick(GwentAI.Sim.Playout p){
+        updating=false;
+        var game=p.Game;
+        while(pending.Count>0 && !p.Ended && GwentAI.Sim.Replay.Settled(game)){
+            var (seat,request)=pending[0];
+            pending.RemoveAt(0);
+            if(!ReferenceEquals(seat.CurrentGameController,game))throw new InvalidOperationException("cross-game request");
+            if(request.Expired || !game.RequestManager.Requests.Contains(request)){expired++; continue;}
+            delivered++;
+            seat.OnRequestReceived(request);
+        }
+    }
+    static IEnumerable<HarmonyLib.CodeInstruction> ObserveTick(IEnumerable<HarmonyLib.CodeInstruction> instructions){
+        int count=0;
+        foreach(var instruction in instructions){
+            if(instruction.operand is MethodInfo m && m.Name=="Update" && m.DeclaringType==typeof(GameController)){
+                count++;
+                yield return HarmonyLib.CodeInstruction.Call(typeof(Settle),nameof(BeginTick));
+                yield return instruction;
+                yield return new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ldarg_0);
+                yield return HarmonyLib.CodeInstruction.Call(typeof(Settle),nameof(EndTick));
+            } else yield return instruction;
+        }
+        if(count!=1)throw new InvalidOperationException("unexpected update loop");
+    }
+    public static void Stats(){
+        if(queued!=delivered+expired+abandoned || queued==0) throw new InvalidOperationException("request accounting");
+        Console.WriteLine("QUEUE "+JsonSerializer.Serialize(new{queued,delivered,expired,abandoned}));
+        queued=delivered=expired=abandoned=0;
+    }
+}

@@ -1,0 +1,27 @@
+sealed class Report : TextWriter {
+    readonly TextWriter inner;
+    static readonly HashSet<string> printed = new();
+    public static bool changed;
+    public static bool searching;
+    public sealed class Scope : IDisposable {
+        public Scope(){ searching=true; }
+        public void Dispose(){ searching=false; }
+    }
+    public Report(TextWriter sink) { inner=sink; }
+    public static void Attach() {
+        Console.SetOut(new Report(Console.Out));
+        Console.SetError(new Report(Console.Error));
+    }
+    public override System.Text.Encoding Encoding => inner.Encoding;
+    public override void Flush() => inner.Flush();
+    public override void Write(char value) => inner.Write(value);
+    public override void Write(string? value) => inner.Write(value);
+    public override void WriteLine(string? value) {
+        inner.WriteLine(value);
+        if(value==null) return;
+        var kind = value.Contains("but there was no request for it") ? "play" :
+                   value.Contains("already in Execution Stack") ? "stack" : null;
+        if(kind!=null) inner.WriteLine("PHASE "+kind+" "+(searching?"search":"live"));
+        if(kind!=null && printed.Add(kind)) inner.WriteLine("DIAG "+kind+" "+Environment.StackTrace);
+    }
+}

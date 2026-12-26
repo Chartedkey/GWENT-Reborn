@@ -1,0 +1,36 @@
+// In simulations only, match the UI convention documented in GwentAI.Sim.Replay.
+// Do not change targeting, forced plays, pass policy or main-game actions.
+static class Finish {
+    static ARequestTargetsAction? previous;
+    static int selected, redundant, sent;
+    public static void Install(){
+        var h=new HarmonyLib.Harmony("reborn.lab.w535.finish");
+        h.Patch(typeof(GwentAI.Sim.Move).GetMethod("Apply"),prefix:new HarmonyLib.HarmonyMethod(typeof(Finish),nameof(Filter)));
+        h.Patch(typeof(GwentAI.Sim.Playout).GetMethod("Run"),prefix:new HarmonyLib.HarmonyMethod(typeof(Finish),nameof(Reset)));
+    }
+    static void Reset(){previous=null;selected=0;}
+    static bool Filter(GwentAI.Sim.Move __instance,Player __0,ARequestAction __1){
+        if(!Report.searching || __0 is not SimPlayer)return true;
+        if(__1 is ARequestTargetsAction r && r.TargetPlayer==__0.Id){
+            if(__instance.Kind is GwentAI.Sim.EMoveKind.Target or GwentAI.Sim.EMoveKind.TargetRow){
+                if(!ReferenceEquals(r,previous)) selected=r.GetNumSelectedTargets();
+                previous=r;
+                selected++;
+                return true;
+            }
+            if(__instance.Kind==GwentAI.Sim.EMoveKind.FinishTargets){
+                bool full=ReferenceEquals(previous,r) && selected==r.MaxTargets && selected>0;
+                Reset();
+                if(full)redundant++; else sent++;
+                return !full;
+            }
+        }
+        Reset();
+        return true;
+    }
+    public static void Stats(){
+        Console.WriteLine("FINISH "+JsonSerializer.Serialize(new{redundant,sent}));
+        redundant=sent=0;
+        Reset();
+    }
+}
