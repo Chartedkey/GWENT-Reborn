@@ -4,7 +4,7 @@ from pathlib import Path
 import os, json, subprocess, re, sys
 
 root = Path.cwd()
-host = Path(os.environ["H"])
+host = Path(os.environ.get("H", root / "runtime/ai/dist/host-core"))
 roster = root / "runtime/ai/data/decks"
 
 

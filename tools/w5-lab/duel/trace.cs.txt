@@ -1,0 +1,16 @@
+    // Record public counts outside search, without any change to agent inputs.
+    object Snapshot() {
+        object Side(EPlayerId id) {
+            var p=game.PlayerManager.GetPlayer(id);
+            return new { hand=p.GetCardsInLocation(ELocation.Hand).Count,
+                         leader=p.GetCardsInLocation(ELocation.Leader, includeOnlyCardsThatCanBePlayed:true).Count,
+                         score=p.CurrentScore, passed=p.HasPassed };
+        }
+        return new { r=game.RoundManager.CurrentRoundIndex+1,
+                     p1=Side(EPlayerId.P1), p2=Side(EPlayerId.P2) };
+    }
+    game.EventManager.OnPlayerPassed.CoreEvent.AddListener((id,passed,automatic)=>{
+        if(passed) Emit("PASS", new { seat=id.ToString(), automatic, state=Snapshot() });
+    });
+    game.EventManager.OnRoundEnded.CoreEvent.AddListener(info=>
+        Emit("END", new { scores=info.PlayerScores.ToArray(), state=Snapshot() }));

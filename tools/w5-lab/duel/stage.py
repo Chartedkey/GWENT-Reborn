@@ -52,6 +52,11 @@ replace(
         if (opener!=config.First) throw new Exception("opener mismatch "+opener+" vs "+config.First);
         Emit("MATCH", new { opener, scores, winner""",
 )
+if "--trace" in sys.argv:
+    trace = Path(__file__).with_name("trace.cs.txt").read_text()
+    replace("    bool finished = false", trace + "    bool finished = false")
+    replace('            var result = decision.Result;', '            var result = decision.Result;\n            var state = Snapshot();')
+    replace("hiddenFallbacks = result.HiddenFallbacks,", "state, hiddenFallbacks = result.HiddenFallbacks,")
 (out / "Program.cs").write_text(s)
 if len(sys.argv) > 2 and sys.argv[2] == "batch":
     replace(

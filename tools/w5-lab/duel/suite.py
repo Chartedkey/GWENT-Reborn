@@ -13,7 +13,7 @@ import time
 
 root = Path.cwd()
 lab = Path(__file__).resolve().parent
-host = Path(os.environ["H"]).resolve()
+host = Path(os.environ.get("H", root / "runtime/ai/dist/host-core")).resolve()
 client = root / "client"
 loader = root / "loader" / "MelonLoader"
 deckroot = root / "runtime" / "ai" / "data" / "decks"
@@ -27,7 +27,7 @@ pins = {
 }
 
 
-def build():
+def build(trace=False):
     if not host.is_relative_to(root):
         raise ValueError("use a disposable host below this lab directory")
     for path, sha in pins.items():
@@ -41,8 +41,10 @@ def build():
         if not path.is_file():
             raise FileNotFoundError(path)
     for mode, name in [("clock", "Match"), ("batch", "Batch"), ("prior", "Prior")]:
+        if trace and mode == "prior":
+            continue
         out = root / ("build-" + mode)
-        sp.run([sys.executable, lab / "stage.py", out, mode], check=True)
+        sp.run([sys.executable, lab / "stage.py", out, mode, *(["--trace"] if trace else [])], check=True)
         sp.run(
             [
                 "dotnet",

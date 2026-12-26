@@ -8,7 +8,7 @@ from itertools import product
 from fractions import Fraction
 
 
-def records(name):
+def records(name, *, allow_local=False):
     config = json.loads(Path(name + ".json").read_text())
     batch = isinstance(config, list)
     if not batch:
@@ -81,7 +81,7 @@ def records(name):
                     rec[seat + "_play_ms"] = round(sum(d["milliseconds"] for d in plays))
                 actual = next(d["seat"] for d in decisions if d["request"] == "PlayCard")
                 assert actual == row["opener"]
-                assert not rec["fallbacks"]
+                assert allow_local or not rec["fallbacks"]
                 if not batch:
                     rec["budget_keeps"] = sum(d["budgetKeep"] for d in decisions)
                     rec["worker_replies"] = sum(
