@@ -166,6 +166,18 @@ public partial class MainWindow
             var text=await Diagnose();
             Check(text.Contains("18765")&&text.Contains("Структура базы")&&!text.Contains("Тест Windows"),"diagnostics");
             ExportReport(Path.Combine(output,"synthetic.zip"),text);
+            var logs=Path.Combine(output,"log-fixture");
+            Directory.CreateDirectory(logs);
+            File.WriteAllText(Path.Combine(logs,"core.log.1"),"2026-12-23 21:58:19,625 WARNING Command rejected (ValueError) SECRET123\n");
+            File.WriteAllText(Path.Combine(logs,"host.log"),"2026-12-23T17:06:27.6350794Z Device listener ready\nSECRET123\n");
+            File.WriteAllText(Path.Combine(logs,"device.v1"),"SECRET123");
+            var bundle=Path.Combine(output,"log-bundle.zip");
+            WriteLogBundle(bundle,logs,text);
+            using(var proof=System.IO.Compression.ZipFile.OpenRead(bundle))
+            {
+                var body=string.Join("\n",proof.Entries.Select(item=>{using var reader=new StreamReader(item.Open());return reader.ReadToEnd();}));
+                Check(proof.Entries.Count==4&&body.Contains("Command rejected (ValueError)")&&body.Contains("Device listener ready")&&!body.Contains("SECRET123"),"private log bundle");
+            }
             ProbeResult.Text=text;
             Capture("settings");
             Page(Home);

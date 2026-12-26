@@ -1,4 +1,4 @@
-"""Upgrade the released-for-testing 0.2.15 layout on a clean Windows Actions runner."""
+"""Upgrade the released-for-testing 0.2.16 layout on a clean Windows Actions runner."""
 import json
 import os
 from pathlib import Path
@@ -26,7 +26,7 @@ try:
     os.environ["REBORN_CI_VOLUME"] = volume
     run(Path("original/candidate/RebornServerSetup.exe").resolve(), "--ci")
     version = root / "App/server-version.txt"
-    assert version.read_text().strip() == "0.2.15.0"
+    assert version.read_text().strip() == "0.2.16.0"
     account = result("profile-create", str(uuid4()), "28", "До обновления")
     sys.path.insert(0,str(root/"App/tools/reborn-server/windows"))
     from core import connection, exchange
@@ -53,16 +53,16 @@ try:
     new = Path("candidate/RebornServerSetup.exe").resolve()
     assert subprocess.run([new, "--ci"], timeout=170).returncode != 0
     assert list((root / "Updates").glob("App.failed-*"))
-    assert version.read_text().strip() == "0.2.15.0"
+    assert version.read_text().strip() == "0.2.16.0"
     assert result("profile-list") == profiles
     old = result("profile-view", account["id"])
     assert old["experience"] == 432 and old["Gold"] == 42 and old["revision"] == 1
     assert any(i["name"] == name and i["valid"] for i in result("backup-list")["items"])
     assert json.loads(run(cli,"health"))["status"]=="ok"
     link.rmdir()
-    print("PASS forced rollback from 0.2.16 to 0.2.15 with matching ID, balance, revision and snapshot")
+    print("PASS forced rollback from 0.2.17 to 0.2.16 with matching ID, balance, revision and snapshot")
     run(new,"--ci")
-    assert version.read_text().strip() == "0.2.16.0"
+    assert version.read_text().strip() == "0.2.17.0"
     assert result("profile-list") == profiles
     view = result("profile-view",account["id"])
     assert view["experience"] == 432 and view["Gold"] == 42 and view["revision"] == 1
@@ -77,7 +77,7 @@ try:
     assert json.loads(run(cli, "health"))["status"] == "ok"
     assert (root / "Reborn Server.lnk").is_file()
     assert not (Path(os.environ["ProgramData"]) / "RebornServerW1").exists()
-    print("PASS 0.2.15 -> 0.2.16, original drive, startup, profile, verified backup and shortcut")
+    print("PASS 0.2.16 -> 0.2.17, original drive, startup, profile, verified backup and shortcut")
 finally:
     if cli.exists():
         run(cli, "uninstall")
