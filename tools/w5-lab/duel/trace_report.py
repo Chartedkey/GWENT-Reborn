@@ -69,14 +69,22 @@ def check_round(r, events, score):
 
 def streams(name):
     data = []
+    warnings = Counter()
     with open(name + ".log") as f:
         for line in f:
+            if "but there was no request for it" in line:
+                warnings["no_request"] += 1
+                warnings["seltkirk"] += int("Card: Seltkirk " in line)
+            if "already in Execution Stack" in line:
+                warnings["in_stack"] += 1
             kind, _, payload = line.partition(" ")
             if kind not in {"DECISION", "PASS", "END", "MATCH"}:
                 continue
             row = json.loads(payload)
             if kind == "MATCH":
+                row["warnings"] = warnings
                 yield data, row
+                warnings = Counter()
                 data = []
             else:
                 data.append((kind, row))
@@ -108,6 +116,8 @@ def detail(name):
     for g, (events, final) in zip(records(name, allow_local=True), streams(name), strict=True):
         gid = f"{g['seed']}-{g['opener']}-{g['p1']}"
         g["game"] = gid
+        for key in ("no_request", "seltkirk", "in_stack"):
+            g["driver_" + key] = final["warnings"][key]
         decisions = [x for k, x in events if k == "DECISION"]
         assert len(decisions) == g["decisions"]
         for d in decisions:

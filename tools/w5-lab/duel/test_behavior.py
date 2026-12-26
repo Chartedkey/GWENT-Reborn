@@ -1,11 +1,12 @@
 import unittest
+import tempfile
 from unittest.mock import patch
 from pathlib import Path
 from fractions import Fraction
 from itertools import product
 
 from behavior import plan, orders
-from trace_report import exact, check_round, worker_stats
+from trace_report import exact, check_round, worker_stats, streams
 from patterns import compare, relative
 
 
@@ -74,3 +75,16 @@ class BehaviorTests(unittest.TestCase):
         )
         with self.assertRaises(AssertionError):
             worker_stats(ds, 1)
+
+    def test_driver_warnings_are_per_game(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stem = str(Path(tmp) / "sample")
+            Path(stem + ".log").write_text(
+                "Card: Seltkirk Id: 2 but there was no request for it\n"
+                "MATCH {}\n"
+                "already in Execution Stack\n"
+                "MATCH {}\n"
+            )
+            a, b = list(streams(stem))
+            self.assertEqual(a[1]["warnings"], {"no_request": 1, "seltkirk": 1})
+            self.assertEqual(b[1]["warnings"], {"in_stack": 1})
