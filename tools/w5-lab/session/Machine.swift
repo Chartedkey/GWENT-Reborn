@@ -10,10 +10,12 @@ private enum Machine {
         // Keep one performance core plus half the efficiency cores free.
         let cpu = max(1, min(active - 1, perf - 1 + max(0, active - perf) / 2))
         let ram = max(1, (mib - 6144) / 2048)
-        let free = available > 0 ? max(1, (available - 2048) / 1536) : 2
-        let cap = saving || pressure != 1 || thermal == 1 ? 2 : 6
+        let free = available > 0 ? max(1, (available - 2048) / 1024) : 2
+        // Warning alone was persistent even on idle Apple Silicon. Keep a 2 GiB reserve.
+        let headroom = pressure == 1 || (pressure == 2 && mib >= 16384 && available >= 6144)
+        let cap = saving || !headroom || thermal == 1 ? 2 : 4
         let budget = min(cpu, ram, free, cap)
-        return [6,4,2,1].first(where: { $0 <= budget }) ?? 1
+        return [4,2,1].first(where: { $0 <= budget }) ?? 1
     }
     static func availableMiB() -> Int {
         var stats = vm_statistics64_data_t()

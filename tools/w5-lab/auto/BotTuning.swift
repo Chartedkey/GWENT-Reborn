@@ -18,12 +18,12 @@ private enum BotTuning {
         var size = model.count
         _ = sysctlbyname("hw.model", &model, &size, nil, 0)
         let hw = "\(info.hostName)|\(String(cString: model))|\(info.processorCount)|\(info.physicalMemory)"
-        return "1-\(engine)-" + SHA256.hash(data: Data(hw.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "2-\(engine)-" + SHA256.hash(data: Data(hw.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     static func select(_ samples: [Sample], _ limit: Int) -> Int {
         var best = 0.0, choice = 1
-        for s in samples where s.workers <= limit && s.rate > best * 1.15 {
+        for s in samples where s.workers <= min(4, limit) && s.rate > best * 1.15 {
             best = s.rate
             choice = s.workers
         }
@@ -34,6 +34,7 @@ private enum BotTuning {
                         probe: (Int) -> Double = measure) -> Int {
         if mode != 0 { return counts.contains(mode) ? mode : 1 }
         guard limit > 1, counts.contains(limit) else { return 1 }
+        let limit = min(4, limit)
         if let meta = try? file.resourceValues(forKeys: [.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
            meta.isRegularFile == true, meta.isSymbolicLink != true, (meta.fileSize ?? 4096) < 4096,
            let data = try? Data(contentsOf: file), let old = try? JSONDecoder().decode(Report.self, from: data),

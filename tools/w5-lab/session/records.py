@@ -9,12 +9,17 @@ MAX_MATCHES = 20
 MAX_RECORD = 2 << 20
 SESSION_ID = re.compile(r"[0-9]{13}-[0-9a-f]{8}")
 DECISION = re.compile(r"workers (\d{1,2})/(\d{1,2})/(\d{1,2}) (\d{1,7}) ms")
-MOVE = re.compile(r"P[12] (?:mulligan|play|target|choose|pass|finish-mulligan|finish-targets|discard|resign|end-turn|cancel)(?: (?:-?[0-9]{1,9}|P[12]|Melee|Ranged|Siege|Deck|Hand|Graveyard|Board|Leader|None|Special|True|False)){0,16}")
+LOCATION = r"(?:Melee|Ranged|Siege|Deck|Hand|Graveyard|Board|Leader|None|Special)"
+MOVE = re.compile(
+    r"P[12] (?:play [0-9]{1,5} P[12] " + LOCATION + r" -?[0-9]{1,9}"
+    r"|(?:target-row|untarget-row) P[12] " + LOCATION +
+    r"|(?:mulligan|target|untarget|choose|unchoose) [0-9]{1,5}"
+    r"|pass|finish-mulligan|finish-targets|finish-choice|discard|resign|end-turn|cancel)")
 METRICS = """started_ms ended_ms workers memory_mib available_mib cpu_count performance_cores
 thermal pressure low_power automatic cpu_busy_pct launch_failed replay_failed worker_fallback
 partial_decisions decisions measured_ms simulations sim_per_second moves_missing crashes
 voice_errors voice_events lan_events progress_events graphics_errors localization_events
-profile_sync ru_text ru_voice renderer_id engine_trials log_truncated""".split()
+profile_sync ru_text ru_voice renderer_id engine_trials log_truncated cpu_choice worker_cap unknown_requests""".split()
 
 
 def select_value(value, choices, default="unknown"):
@@ -83,8 +88,12 @@ def clean_match(row):
             m[deck] = numbers(d, ["leader"])
             m[deck]["cards"] = [c for c in sequence(d.get("cards"),100) if type(c) is int and 0<c<10000000]
     m["moves"] = []
-    for move in sequence(row.get("moves"), 1024):
+    raw_moves = row.get("moves")
+    if isinstance(raw_moves,list):
+        m["moves_missing"] = m.get("moves_missing",0) + max(0,len(raw_moves)-1024)
+    for move in sequence(raw_moves, 1024):
         if not isinstance(move,dict) or not isinstance(move.get("move"), str):
+            m["moves_missing"] += 1
             continue
         command = move["move"].partition("#")[0].strip()
         if len(command) <= 160 and MOVE.fullmatch(command):
@@ -96,7 +105,7 @@ def clean_match(row):
         if not isinstance(x,dict):
             continue
         d = numbers(x, "Index Round Legal Iterations Unfinished Evaluated Ms Visits Value BestVisits BestMean HiddenFallbacks".split())
-        d["Request"] = select_value(x.get("Request"), ("Mulligan","PlayCard","Target","Choice","Choose","SelectTarget","TargetCards","Order","Pass","SelectCard","ChooseCard"))
+        d["Request"] = select_value(x.get("Request"), ("Mulligan","PlayCard","Target","Choice","Choose","SelectTarget","TargetCards","TargetLocations","Order","Pass","SelectCard","ChooseCard"))
         d["Work"] = numbers(x.get("Work"), "Simulations Actions ValuePasses ValueMs PriorMs Units".split())
         source = x.get("Source")
         if isinstance(source,str) and DECISION.fullmatch(source):
@@ -104,6 +113,7 @@ def clean_match(row):
         elif isinstance(source,str) and (source.startswith("local:") or "unavailable" in source or "fallback" in source):
             d["Source"] = "fallback"
         m["ai_decisions"].append(d)
+    m["unknown_requests"] = sum(d["Request"]=="unknown" for d in m["ai_decisions"])
     m["paces"] = [numbers(x, "decision search_ms simulations elapsed waited shown".split())
                   for x in sequence(row.get("paces"),1024)]
     return m if m["moves"] or m["ai_decisions"] else {}
@@ -176,6 +186,8 @@ def summarize_matches(meta, matches):
             if ms >= 100 and n and d["Request"] == "PlayCard":
                 measured += ms
                 sims += n
+    meta.update(moves_missing=sum(m.get("moves_missing",0) for m in matches),
+                unknown_requests=sum(m["unknown_requests"] for m in matches))
     meta.update(decisions=count, partial_decisions=partial, measured_ms=round(measured),
                 simulations=sims, sim_per_second=round(1000*sims/measured) if measured else 0,
                 worker_fallback=max(local, meta.get("worker_fallback",0)))
@@ -284,46 +296,48 @@ def expand_export(archive,root,platform,manifest):
     write("Summary.json",dict(info,version=manifest["version"],sessions=summary, matches=count))
 
 
-def adaptive_workers(root, tier, cap, choice):
-    """Use actual completed searches for the same tier. Never replace a live worker."""
-    try:
-        folder = store_folder(root, "macOS")
-        rows = []
-        for p in recent(folder)[:10]:
-            meta = document(folder,p.name).get("meta",{})
-            if (isinstance(meta,dict) and meta.get("tier")==tier and meta.get("automatic")==1
-                    and meta.get("workers") in COUNTS):
-                rows.append(numbers(meta,METRICS))
-    except OSError:
-        rows = []
-    eligible = [r for r in rows if r.get("workers",7)<=cap]
-    if not eligible:
-        return min(choice,cap,2), 0
-    latest = eligible[0]
-    n = int(latest["workers"])
-    if latest.get("worker_fallback") or latest.get("partial_decisions",0)*4>latest.get("decisions",0):
-        return COUNTS[max(0,COUNTS.index(n)-1)], 0
-    if latest.get("pressure",1)>1 or latest.get("thermal",0)>=2:
-        return min(choice,cap,2), 0
-    scores = {}
-    for r in eligible:
-        if (r.get("measured_ms",0)>=1500 and r.get("sim_per_second",0)>0 and not r.get("low_power")
-                and r.get("thermal",0)<2 and r.get("pressure",1)<=1 and not r.get("worker_fallback")
-                and r.get("partial_decisions",0)*4<=r.get("decisions",0)):
-            scores.setdefault(int(r['workers']),[]).append(r["sim_per_second"])
-    if not scores:
-        return min(choice,cap,2), 0
-    # Compare one higher measured CPU candidate per launch. Use median real throughput.
+def adaptive_workers(root, tier, cap, choice, platform="macOS"):
+    """Start at the calibrated choice. Adjust only between launches, per tier."""
     from statistics import median
-    best = min(scores)
-    for count in COUNTS:
-        if count>cap or count>choice:
+    ceiling = min(4,cap,choice) if cap in COUNTS and choice in COUNTS else 1
+    rows = []
+    try:
+        folder = store_folder(root,platform)
+        for p in recent(folder)[:10]:
+            meta = document(folder,p.name).get("meta")
+            if not isinstance(meta,dict) or meta.get("tier") != tier:
+                continue
+            r = numbers(meta,METRICS)
+            n = r.get("workers")
+            if (r.get("automatic")==1 and r.get("cpu_choice")==choice
+                    and n in COUNTS and n<=ceiling and r.get("worker_cap")==cap
+                    and not r.get("low_power") and not r.get("thermal")
+                    and (r.get("decisions") or r.get("worker_fallback"))):
+                rows.append(r)
+    except OSError:
+        return ceiling,0
+    scores = {}
+    for r in rows:
+        n = int(r["workers"])
+        if r.get("worker_fallback") or r.get("partial_decisions",0)*4>r.get("decisions",0):
+            if not scores:
+                return max(1,n//2),0
             break
-        if count > best and count not in scores:
-            return count, len(scores)
-        if count in scores and median(scores[count]) > median(scores[best])*1.15:
-            best = count
-    return min(best,cap,choice),len(scores)
+        if r.get("measured_ms",0)>=1500 and r.get("sim_per_second",0)>0:
+            scores.setdefault(n,[]).append(r["sim_per_second"])
+    if not scores:
+        return ceiling,0
+    # Retry a reduced configuration one step at a time after a clean session.
+    fastest_tested = max(scores)
+    if fastest_tested < ceiling:
+        return min(ceiling,fastest_tested*2),len(scores)
+    # Only prefer fewer workers after repeated, comparable timings at both counts.
+    best = ceiling
+    if len(scores[ceiling])>=2:
+        for n in sorted(scores,reverse=True):
+            if n<best and len(scores[n])>=2 and median(scores[best])<=1.15*median(scores[n]):
+                best = n
+    return best,len(scores)
 
 
 def mac_ticks():
@@ -349,10 +363,11 @@ def observed_mac_session(storage, args, launch):
                   renderer_id=1 if args.renderer=="dxmt" else 2,ru_text=int(args.ru),
                   ru_voice=int(args.voice_pilot!="disabled"),profile_sync=int(args.profile_sync))
     if auto and cap in COUNTS:
+        params.update(cpu_choice=args.workers,worker_cap=cap)
         try:
             params["workers"],params["engine_trials"] = adaptive_workers(storage.root,args.difficulty,cap,args.workers)
         except Exception:
-            params["workers"] = min(cap,2)
+            params["workers"] = min(cap,args.workers,2)
     before,idle = mac_ticks()
     params["launch_failed"] = 1
     try:

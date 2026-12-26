@@ -1,7 +1,7 @@
-name: W5.2.1 · Windows test.54 and macOS test.44
+name: W5.3.1 + W5.3.2 · Windows test.55 and macOS test.45
 on:
   push:
-    branches: [dev/w521]
+    branches: [dev/w531]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'

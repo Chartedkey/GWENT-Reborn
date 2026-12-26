@@ -21,7 +21,7 @@ public static class BotTuning
     public static string Key(ulong ram)
     {
         string hardware = $"{Environment.MachineName}|{Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER")}|{Environment.ProcessorCount}|{ram >> 30}";
-        return $"1-{Engine}-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hardware)));
+        return $"2-{Engine}-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hardware)));
     }
 
     public static int Select(IEnumerable<Sample> samples, int limit)
@@ -29,7 +29,7 @@ public static class BotTuning
         double best = 0;
         int choice = 1;
         foreach (var s in samples)
-            if (s.Workers <= limit && s.Rate > best * 1.15)
+            if (s.Workers <= Math.Min(4, limit) && s.Rate > best * 1.15)
                 (best, choice) = (s.Rate, s.Workers);
         return choice;
     }
@@ -38,6 +38,7 @@ public static class BotTuning
     {
         if (mode != 0) return SearchWorkers.IsExplicit(mode) ? mode : 1;
         if (limit <= 1 || !Counts.Contains(limit)) return 1;
+        limit = Math.Min(4, limit);
         var counts = Counts.Where(n => n <= limit).ToArray();
         try
         {
