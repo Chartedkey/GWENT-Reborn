@@ -36,19 +36,12 @@ def install(platform, root, change):
         ("Suggested · Auto ({recommended})", "Auto · up to {recommended} workers"),
         ("copies[i].SelectedIndex = i==0 ? 1 : 0;", "copies[i].SelectedIndex = new[] { 1, 4, 6, 0 }[i];")])
     change(win / "Tests/Program.cs", [
-        ('"0.3.3-test.51", "0.3.3-test.52"', '"0.3.3-test.52", "0.3.3-test.53"'),
-        ('runtimeChanges: true, aiChanges: false, runtimeComponentChanges: false',
-         'runtimeChanges: true, aiChanges: true, runtimeComponentChanges: false')])
+        ('"0.3.3-test.51", "0.3.3-test.52"', '"0.3.3-test.53", "0.3.3-test.54"')])
     change(win / "tools/BuildUnifiedCandidate.py", [
-        ('0.3.3-test.52', '0.3.3-test.53'),
-        ('    for relative in ("GwentAI.dll",', '''    patched = (tools / "W51.dll").read_bytes()
-    target = "06f537d507333787d09872bdcd894d435f7af5d3643020feb59e00d45c184988"
-    if sha256(patched).hexdigest() != target:
-        raise ValueError("Unexpected W5.1 engine")
-    for relative in ("GwentAI.dll",'''),
-        ('raise ValueError("Expected unchanged test.29 AI binaries")', '''raise ValueError("Expected original test.52 AI binaries")
-        changes[name] = patched
-        runtime_before[name] = target''')])
+        ('0.3.3-test.52', '0.3.3-test.54'),
+        ('3c63e050e498bc922cc8e235aaff896ca076caf399feb7220d969a6fa138e768',
+         '06f537d507333787d09872bdcd894d435f7af5d3643020feb59e00d45c184988'),
+        ('unchanged test.29', 'unchanged test.53')])
 
 
 def mac(path, change):

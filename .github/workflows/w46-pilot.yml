@@ -1,7 +1,7 @@
-name: W5.1 + W5.2 · Windows test.53 and macOS test.43
+name: W5.2.1 · Windows test.54 and macOS test.44
 on:
   push:
-    branches: [dev/w52-launch]
+    branches: [dev/w521]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -54,6 +54,8 @@ jobs:
           cp adapter/tools/{profile_sync,profile_contract}.py candidate/tools/
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
+      - name: Verify multi-session diagnostics, privacy and adaptive limits
+        run: python -I -B tools/w5-lab/session/test.py candidate/tools
       - name: Check full Russian pack import, recovery and legacy modes
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_session.py candidate/tools
       - name: Check the compiled voice plugin on a fixed Windows drive
