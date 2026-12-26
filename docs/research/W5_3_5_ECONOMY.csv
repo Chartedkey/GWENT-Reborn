@@ -1,0 +1,51 @@
+game,seat,tier,decision,round,rule,score_gap,hand_gap,before,visits_before,mean_before,after,visits_after,mean_after
+9201-P1-hard,P2,impossible,7,1,FirstWithMoreCards,-14,1,card 112102,436,0.611,card 152304,122,0.591
+9201-P1-hard,P1,hard,9,1,First,1,0,card 200160,219,0.520,card 152304,66,0.496
+9201-P1-hard,P2,impossible,9,1,FirstWithMoreCards,-14,1,card 112102,314,0.598,card 200046,154,0.579
+9201-P1-hard,P1,hard,11,1,First,1,0,card 200160,122,0.498,card 152317,68,0.476
+9201-P1-hard,P2,impossible,15,1,FirstWithMoreCards,-26,2,card 112102,822,0.691,pass,771,0.665
+9201-P1-hard,P1,hard,23,2,SecondAfterWin,-3,-2,card 152107,49,0.529,card 113209,47,0.517
+9201-P2-hard,P1,hard,20,1,First,-4,0,card 112102,76,0.367,card 152304,38,0.353
+9201-P2-hard,P1,hard,31,2,SecondAfterWin,-10,-1,card 201776,244,0.247,pass,96,0.222
+9201-P2-impossible,P2,hard,3,1,First,0,0,card 200212,304,0.544,card 200144,268,0.546
+9201-P2-impossible,P2,hard,12,1,FirstWithMoreCards,-10,1,card 112102,93,0.593,card 200046,88,0.565
+9201-P2-impossible,P1,impossible,10,1,First,0,0,card 112102,162,0.566,card 152317,76,0.552
+9201-P2-impossible,P1,impossible,13,1,First,-6,0,card 200160,407,0.577,card 112102,217,0.557
+9201-P2-impossible,P1,impossible,15,1,First,0,-1,card 200160,349,0.642,card 152304,154,0.629
+9201-P2-impossible,P2,hard,18,1,FirstWithMoreCards,-13,2,card 201776,150,0.537,card 152304,91,0.549
+9201-P2-impossible,P1,impossible,17,1,First,-1,-1,card 200160,263,0.659,card 200144,227,0.637
+9201-P2-impossible,P1,impossible,19,1,First,-1,-1,card 200160,291,0.628,card 152304,245,0.623
+9201-P2-impossible,P2,hard,22,1,FirstWithMoreCards,-12,2,card 112102,177,0.462,card 152317,103,0.484
+9201-P2-impossible,P2,hard,25,1,FirstWithMoreCards,-18,2,card 201776,135,0.490,pass,48,0.485
+9201-P1-impossible,P1,impossible,6,1,First,-5,0,card 200160,342,0.519,card 200046,328,0.503
+9201-P1-impossible,P1,impossible,10,1,First,-5,0,card 200160,376,0.500,card 152304,160,0.487
+9201-P1-impossible,P2,hard,12,1,FirstWithMoreCards,-8,1,card 200160,682,0.618,card 200046,466,0.602
+9201-P1-impossible,P1,impossible,18,1,First,-4,0,card 112102,282,0.494,card 200528,273,0.490
+9202-P1-hard,P2,impossible,3,1,First,-9,0,card 200534,254,0.717,card 132312,204,0.737
+9202-P1-hard,P2,impossible,4,1,First,-7,0,card 200534,96,0.681,card 132312,68,0.709
+9202-P1-hard,P1,hard,8,1,FirstWithMoreCards,-10,1,card 201618,61,0.257,card 122316,26,0.244
+9202-P1-hard,P2,impossible,5,1,First,-14,0,card 200534,100,0.646,card 200037,69,0.633
+9202-P1-hard,P1,hard,10,1,FirstWithMoreCards,-8,1,card 201618,11,0.168,card 122311,10,0.241
+9202-P1-hard,P2,impossible,9,1,First,2,0,card 200534,66,0.750,card 200038,42,0.748
+9202-P1-hard,P1,hard,11,1,FirstWithMoreCards,-4,1,card 201618,32,0.142,card 122317,21,0.128
+9202-P1-hard,P2,impossible,10,1,First,-4,0,card 200534,63,0.786,card 200038,46,0.790
+9202-P1-hard,P1,hard,12,1,FirstWithMoreCards,-5,1,card 201618,36,0.111,pass,11,0.121
+9202-P2-hard,P1,hard,3,1,FirstWithMoreCards,-7,1,card 200168,53,0.319,card 122317,35,0.350
+9202-P2-hard,P1,hard,4,1,FirstWithMoreCards,-6,1,card 200168,92,0.276,card 123201,41,0.279
+9202-P2-hard,P2,impossible,5,1,First,0,0,card 200534,72,0.568,card 132312,32,0.595
+9202-P2-hard,P2,impossible,7,1,First,-1,-1,card 200534,176,0.608,card 200037,99,0.601
+9202-P2-hard,P2,impossible,10,1,First,-1,-1,card 200534,94,0.589,card 200037,52,0.564
+9202-P2-hard,P1,hard,9,1,FirstWithMoreCards,-10,2,card 201618,54,0.376,card 122316,37,0.390
+9202-P2-hard,P2,impossible,14,1,First,-7,-1,card 200534,194,0.482,card 132312,114,0.474
+9202-P2-impossible,P1,impossible,3,1,FirstWithMoreCards,-7,1,card 200168,253,0.322,card 122317,80,0.314
+9202-P2-impossible,P1,impossible,4,1,FirstWithMoreCards,-6,1,card 200168,172,0.287,card 123201,53,0.277
+9202-P2-impossible,P2,hard,5,1,First,0,0,card 200534,94,0.569,card 132312,49,0.601
+9202-P2-impossible,P2,hard,14,1,First,-4,-1,card 200222,89,0.586,card 200037,87,0.561
+9202-P1-impossible,P2,hard,3,1,First,-9,0,card 200534,42,0.736,card 200038,23,0.738
+9202-P1-impossible,P2,hard,7,1,First,-5,0,card 200534,47,0.710,card 200038,33,0.720
+9202-P1-impossible,P2,hard,8,1,First,-5,0,card 200534,44,0.760,card 132312,22,0.731
+9202-P1-impossible,P1,impossible,10,1,FirstWithMoreCards,-8,1,card 201618,71,0.184,card 122316,56,0.226
+9202-P1-impossible,P2,hard,10,1,First,-15,0,card 132204,28,0.701,card 132312,13,0.678
+9202-P1-impossible,P1,impossible,11,1,FirstWithMoreCards,4,1,card 122311,52,0.188,pass,48,0.192
+9202-P1-impossible,P2,hard,19,2,SecondAfterWin,-2,-2,card 200158,65,0.390,card 200222,50,0.373
+9202-P1-impossible,P2,hard,28,2,SecondAfterWin,-11,-1,card 132406,162,0.096,card 132301,112,0.090
