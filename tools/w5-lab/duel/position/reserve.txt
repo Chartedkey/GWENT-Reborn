@@ -1,0 +1,46 @@
+// Lab only. Use the existing simulated round boundary and no new search.
+sealed class Reserve : IRoundEvaluator {
+    readonly IRoundEvaluator inner;
+    readonly GameController live;
+    readonly EPlayerId owner;
+    public static int calls, shifted;
+    public static double adjustment;
+    public static void Reset(){ calls=shifted=0; adjustment=0; }
+    public Reserve(IRoundEvaluator evaluator, GameController board, EPlayerId seat) {
+        inner=evaluator ?? throw new InvalidOperationException("No evaluator");
+        live=board;
+        owner=seat;
+    }
+    static int Leader(Player p) =>
+        p.GetCardsInLocation(ELocation.Leader, includeOnlyCardsThatCanBePlayed:true).Count;
+    static double Premium(List<Card> cards) {
+        double value=0;
+        foreach(var c in cards) {
+            if(c.Template.Tier==ECardTier.Gold) value+=0.30;
+            if(c.Template.Tier==ECardTier.Silver) value+=0.15;
+        }
+        return value;
+    }
+    public static double Adjust(double p,int gap,double premium,bool opens) {
+        // Relative resources and a small preference for playing last in the next round.
+        double last = gap==0 ? (opens ? -1 : 1) : Math.Sign(gap);
+        double value=Math.Clamp(gap+premium+0.25*last,-2,2);
+        return p+0.08*p*(1-p)*value;
+    }
+    public double WinProbability(GameController game,EPlayerId seat,IDictionary<ushort,int> remembered) {
+        if(ReferenceEquals(game,live) || owner!=seat) throw new InvalidOperationException("Invalid simulation");
+        var p=inner.WinProbability(game,seat,remembered);
+        if(live.RoundManager.CurrentRoundIndex!=0 || game.RoundManager.CurrentRoundIndex!=1) return p;
+        var me=game.PlayerManager.GetPlayer(seat);
+        var them=me.OpponentPlayer;
+        if(me.Crowns>=2 || them.Crowns>=2) return p;
+        var mine=me.GetCardsInLocation(ELocation.Hand);
+        var other=them.GetCardsInLocation(ELocation.Hand);
+        int gap=mine.Count-other.Count+Leader(me)-Leader(them);
+        double value=Adjust(p,gap,Premium(mine)-Premium(other),game.PlayerManager.CurrentPlayerId==seat);
+        calls++;
+        if(value!=p) shifted++;
+        adjustment+=value-p;
+        return value;
+    }
+}
