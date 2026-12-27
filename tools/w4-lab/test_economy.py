@@ -70,6 +70,28 @@ class Economy(unittest.TestCase):
     def balances(self):
         return tuple(x["amount"] for x in self.data()["currencies"])
 
+    def test_radovid_starter_only_infantry(self):
+        import delivery
+        data = w4._initial(42, "gwentdb-53798-soldier-swarm")
+        data["level"] = 3
+        for row in data["currencies"]:
+            row["amount"] = 10000
+        deck, = data["decks"]
+        delivery.edit(data, 1, deck["name"], [r["id"] for r in deck["user_cards"]])
+        owned, copies = e._inventory(data)
+        ids = copies[20023400]
+        self.assertEqual(len(ids), 3)
+        self.assertTrue(all(owned[n] == 20023400 for n in ids))
+        self.assertNotIn(200234, CARDS)
+        self.assertTrue(all(200234 not in group for group in POOLS.values()))
+        before = deepcopy(data)
+        for action, args in [("craft", dict(template=200234, premium=False)),
+                             ("upgrade", dict(instance=ids[0])), ("mill", dict(instance=ids[1])),
+                             ("mill_selected", dict(ids=ids)), ("mill_spares", {})]:
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                e._collection(data, action, args)
+            self.assertEqual(data, before)
+
     def test_prices_all_rarities_and_versions(self):
         self.seed()
         for rarity, costs in [(1,(30,10,200,100,20)), (2,(80,20,400,200,50)),

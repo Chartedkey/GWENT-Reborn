@@ -1,6 +1,13 @@
 
 extension Launcher {
-    private final class StarterButton: NSButton {
+    private final class StarterButton: NSButton, NSTextFieldDelegate {
+        weak var field: NSTextField?
+        weak var createButton: NSButton?
+        func controlTextDidChange(_ notification: Notification) { refresh() }
+        func refresh() {
+            let name = field?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            createButton?.isEnabled = isEnabled && selection != nil && (1...40).contains(name.unicodeScalars.count)
+        }
         var selection: W44Deck?
         var browse: (() -> Void)?
         @objc func openGallery() { browse?() }
@@ -86,7 +93,10 @@ extension Launcher {
             sheet.accessoryView = pane
             sheet.window.initialFirstResponder = name
             let create = sheet.addButton(withTitle: "Создать и выбрать")
-            create.isEnabled = false
+            deck.field = name
+            deck.createButton = create
+            name.delegate = deck
+            deck.refresh()
             deck.browse = { [weak self, weak deck, weak create, weak summary] in
                 guard let self, let deck, let create, let summary else { return }
                 deck.isEnabled = false
@@ -95,7 +105,7 @@ extension Launcher {
                     guard deck.window?.isVisible == true else { return }
                     defer {
                         deck.isEnabled = true
-                        create.isEnabled = deck.selection != nil
+                        deck.refresh()
                     }
                     guard code == 0,
                           let data = try? JSONDecoder().decode(TavernCatalog.self, from: Data(json.utf8)) else {

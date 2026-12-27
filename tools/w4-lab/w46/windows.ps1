@@ -18,8 +18,6 @@ python -X utf8 -B tools/BuildUnifiedCandidate.py "$core" Launcher/bin/Release/ne
 if ($LASTEXITCODE) { throw 'Packaging failed' }
 $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate',$version
 if ($verification.ExitCode) { throw 'Package integrity failed' }
-& "$core/GWENT-Reborn.exe" --tavern-smoke 2>&1 | Out-Host
-if ($LASTEXITCODE) { throw 'Starter gallery regression' }
 $bundle = $core
 $StorageB2 = $true
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -59,3 +57,8 @@ Move-Item -LiteralPath candidate/windows/assets -Destination channel
 if ($LASTEXITCODE) { throw "Packaged Python check failed" }
 $dest = New-Item -ItemType Directory -Path 'artifacts' -Force
 [IO.Compression.ZipFile]::CreateFromDirectory($outer,(Join-Path $dest 'W46-launcher-win-x64.zip'))
+
+# Initializing portable storage requires the native entry and active-version.
+# Run on the disposable tree only after sealing the untouched archive.
+& "$core/GWENT-Reborn.exe" --tavern-smoke 2>&1 | Out-Host
+if ($LASTEXITCODE) { throw 'Starter gallery regression' }

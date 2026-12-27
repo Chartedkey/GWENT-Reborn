@@ -63,15 +63,16 @@ def daily(rng, swap=False):
     return packet
 
 
+# Keep the published economy study reproducible on its original ten starter decks.
 def initial(index):
-    return progression._initial(42, progression.CANDIDATES[index % len(progression.CANDIDATES)])
+    return progression._initial(42, progression.LEGACY[index % len(progression.LEGACY)])
 
 
 def templates(data):
     return Counter(c["card_definition"]["card_template_id"] for c in data["cards"])
 
 
-DECKS = [templates(initial(i)) for i in range(len(progression.CANDIDATES))]
+DECKS = [templates(initial(i)) for i in range(len(progression.LEGACY))]
 
 
 @lru_cache(None)
