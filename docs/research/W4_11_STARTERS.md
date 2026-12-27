@@ -1,6 +1,6 @@
 # W4.11 · Стартовая колода нового профиля
 
-27 декабря 2026 года · Кандидаты для проверки. Выпуск в каналы согласуется отдельно.
+27 декабря 2026 года · Обновления выпущены по согласованию с владельцем. Сначала опубликован сервер, затем оба лаунчера.
 
 ## Выбор в лаунчере
 
@@ -47,7 +47,15 @@
 
 ## Статус серверной проверки
 
-Все семь заданий на Windows прошли, включая обновление 0.2.17 → 0.2.18. В отдельной проверке сетевого адаптера GitHub трижды отменил задание до выдачи машины Apple Silicon из-за нехватки ресурсов. Две попытки были на macOS 15, [третья на macOS 26](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52146278136). Исходники DeviceLink, HomeNetwork, proof-link, lan-core, переносимая часть теста и реестр зависимостей совпали с [успешной проверкой 0.2.17](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/51955956491/job/160638223529). В macOS test.46 прошла отдельная проверка синхронизации через DeviceLink. Перед выпуском сервера повторить mac-adapter-proof на доступной машине Apple Silicon.
+Все восемь заданий серверной сборки прошли. После трёх отмен из-за нехватки машин [проверка на Apple Silicon](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52142348255/job/161310662902) завершилась успешно. Проверены обе роли в LAN, подтверждение и отмена приглашения, отзыв доступа. [Отдельная проверка переноса профилей](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52166398162) прошла на Windows и macOS.
+
+На временной установке панель 0.2.17 обнаружила 0.2.18, установила обновление и открылась снова. Служба ответила, сохранились идентификатор тестового профиля, резервная копия и предыдущая версия для отката. Результат проверки на домашних устройствах пока неизвестен.
+
+| Обновление | Проверка публикации |
+| --- | --- |
+| [Reborn Server 0.2.18](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/server-win-v0.2.18) | [Выпуск и обновление через панель](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52166824667) |
+| [Windows test.56](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/v0.3.3-test.56) | [Тестовый канал](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52167027543) |
+| [macOS test.46](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/mac-v0.1.8-test.46) | [Тестовый канал](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52167042974) |
 
 ## Проверка после выпуска
 
