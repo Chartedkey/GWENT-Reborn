@@ -1,7 +1,7 @@
-name: W4.11 · Windows test.56 and macOS test.46
+name: W5.4.1 · Casual opponents
 on:
   push:
-    branches: [dev/w411]
+    branches: [dev/w541]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -90,6 +90,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           global-json-file: windows/global.json
+      - name: Build Casual plugin against pinned loader
+        run: python -I -X utf8 -B tools/w5-lab/opponents/build.py candidate
       - name: Test Windows voice output with synthetic PCM or no device
         if: runner.os == 'Windows'
         run: dotnet run --file tools/w4-lab/w46/voice-c2/CheckWave.cs -- candidate/tools/RebornVoice.C2.dll

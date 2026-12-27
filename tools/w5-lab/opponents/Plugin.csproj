@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <AssemblyName>RebornOpponents</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <LangVersion>7.3</LangVersion>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="MelonLoader"><HintPath>obj/refs/MelonLoader.dll</HintPath></Reference>
+    <Reference Include="0Harmony"><HintPath>obj/refs/0Harmony.dll</HintPath></Reference>
+    <Compile Include="Club.cs;Plugin.cs;obj/Catalog.cs" />
+  </ItemGroup>
+</Project>
