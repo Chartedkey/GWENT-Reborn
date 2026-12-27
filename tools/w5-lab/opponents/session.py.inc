@@ -20,7 +20,21 @@ def opponent_session(storage):
             candidate = Path(tmp) / name
             shutil.copyfile(source, candidate)
             verify(candidate, expected)
-            os.link(candidate, target)
+            # External volumes may lack hard links. Publish the verified file
+            # before the game starts, never replacing an existing plugin.
+            try:
+                os.link(candidate, target)
+            except FileExistsError:
+                raise
+            except OSError:
+                with target.open("xb") as out:
+                    try:
+                        out.write(candidate.read_bytes())
+                        out.flush()
+                        verify(target, expected)
+                    except BaseException:
+                        target.unlink(missing_ok=True)
+                        raise
     try:
         yield
     finally:

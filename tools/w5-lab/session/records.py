@@ -147,6 +147,16 @@ def reports_since(root, start, end):
 
 def add_event(content, source):
     line = content.lower()
+    if "[w5.4.1] " in line:
+        # Never pass names, report paths, card lists or the raw exception to exports.
+        detail = line.partition("[w5.4.1] ")[2].strip()
+        match = re.fullmatch(r"(selected|recorded) (north|isles|forest|empire|wild|strategist|experimenter)(?: pool=([0-9]{1,2}))?", detail)
+        if match:
+            return ("event=opponent_" + match[1] + " role=" + match[2] +
+                    (" pool=" + match[3] if match[3] else ""))
+        if detail == "ready":
+            return "event=opponent_ready"
+        return "event=opponent_fallback"
     if "replay failed" in line:
         num = re.search(r"replayed move ([0-9]{1,6})\b", line)
         return "event=replay_failed" + (" move="+num[1] if num else "")

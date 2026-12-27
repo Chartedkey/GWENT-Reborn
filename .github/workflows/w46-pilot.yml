@@ -58,6 +58,9 @@ jobs:
         run: python -X utf8 -B tools/w4-lab/w44/check_accounts.py candidate
       - name: Verify multi-session diagnostics, privacy and adaptive limits
         run: python -I -B tools/w5-lab/session/test.py candidate/tools
+      - name: Check Casual plugin session and cleanup on external storage
+        if: runner.os == 'macOS'
+        run: python -I -B tools/w5-lab/opponents/tests/mac_session.py candidate
       - name: Check full Russian pack import, recovery and legacy modes
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_session.py candidate/tools
       - name: Check the compiled voice plugin on a fixed Windows drive

@@ -60,7 +60,8 @@ namespace GwentAI.Practice
         public string Name=d.Title,Faction=d.Faction,Owner=null,Versus=null;
         public Card Leader = new(d.Leader,1);
         public Card[] Cards = d.Cards.GroupBy(i=>i).Select(g=>new Card(g.Key,g.Count())).ToArray();
-        public object ToBattleDeck() => this;
+        public bool Broken = false;
+        public object ToBattleDeck() => Broken ? throw new InvalidOperationException() : this;
     }
     class Roster
     {

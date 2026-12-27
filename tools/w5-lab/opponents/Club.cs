@@ -63,7 +63,10 @@ namespace Reborn.Casual
         internal Club(string home)
         {
             Home = home;
+            if (Directory.Exists(Home) && (File.GetAttributes(Home) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException();
             if (!File.Exists(Settings)) return;
+            if ((File.GetAttributes(Settings) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
             if (new FileInfo(Settings).Length > 4096) throw new InvalidDataException();
             var lines = File.ReadAllLines(Settings, Encoding.UTF8);
             if (lines.Length != Bots.Length + 1 || !(lines[0] == "auto" || Bots.Any(x => x.Id == lines[0])))
@@ -93,7 +96,7 @@ namespace Reborn.Casual
                 string[] row;
                 try
                 {
-                    if (new FileInfo(path).Length > 1024) continue;
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || new FileInfo(path).Length > 1024) continue;
                     row = File.ReadAllText(path, Encoding.UTF8).Split('\t');
                 }
                 catch (IOException) { continue; }
@@ -139,7 +142,8 @@ namespace Reborn.Casual
 
         internal Build Choose(Build[] available, Random random, out Bot bot)
         {
-            var history = History().ToArray();
+            var history = History();
+            var latest = history.FirstOrDefault();
             var choices = Bots.Where(b => available.Any(x => x.Fits(b))).ToArray();
             bot = null;
             if (choices.Length == 0) return null;
@@ -147,12 +151,12 @@ namespace Reborn.Casual
             if (candidate == null)
             {
                 if (Pick != "auto") return null;
-                if (history.Length > 0 && choices.Length > 1)
-                    choices = choices.Where(b => b.Id != history[0][1]).ToArray();
+                if (latest != null && choices.Length > 1)
+                    choices = choices.Where(b => b.Id != latest[1]).ToArray();
                 candidate = choices[random.Next(choices.Length)];
             }
             bot = candidate;
-            var last = history.Where(h => h[1] == candidate.Id).Take(2).Concat(history.Take(1))
+            var last = history.Where(h => h[1] == candidate.Id).Take(2).Concat(latest == null ? new string[0][] : new[] { latest })
                 .SelectMany(h => Catalog.All.Where(d => d.Key == h[3])).ToArray();
             return Select(available.Where(x => x.Fits(candidate)).ToArray(), last, random);
         }

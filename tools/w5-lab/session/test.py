@@ -14,6 +14,9 @@ spec.loader.exec_module(e)
 
 def tests(root):
     secret = "SecretFixture612"
+    assert e.add_event("[W5.4.1] selected strategist pool=78", "melonloader") == "event=opponent_selected role=strategist pool=78"
+    assert e.add_event("[W5.4.1] recorded experimenter", "melonloader") == "event=opponent_recorded role=experimenter"
+    assert e.add_event("[W5.4.1] selected " + secret, "melonloader") == "event=opponent_fallback"
     verbs = ("play 3 P1 Melee 1","pass","mulligan 5","finish-mulligan","target 1","untarget 1",
              "target-row P2 Siege","untarget-row P2 Ranged","finish-targets","choose 2","unchoose 2","finish-choice")
     clean=e.clean_match(dict(moves=[dict(move="P1 "+v+" # "+secret) for v in verbs]+

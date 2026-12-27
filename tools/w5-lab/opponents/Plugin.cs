@@ -100,17 +100,30 @@ public sealed class Opponents : MelonPlugin
             }
             Func<Build,string> signature = d => Build.Signature(d.Faction, d.Leader, d.Cards);
             var options = Catalog.All.Where(d => valid.ContainsKey(signature(d))).ToArray();
-            Bot bot;
-            var pick = club.Choose(options, new Random(random.Next()), out bot);
-            if (pick == null) { log("stock roster fallback"); return true; }
-            var choice = valid[signature(pick)];
-            // Require conversion by this client's own deck builder before committing.
-            if (choice.GetType().GetMethod("ToBattleDeck").Invoke(choice, null) == null) return true;
-            __instance.GetType().GetField("m_Last", Flags).SetValue(__instance, Read(choice,"Name"));
-            __result = choice;
-            selected = pick; opponent = bot;
-            log("selected " + bot.Id + " pool=" + options.Length);
-            return false;
+            var rng = new Random(random.Next());
+            while (options.Length != 0)
+            {
+                Bot bot;
+                var pick = club.Choose(options, rng, out bot);
+                if (pick == null) break;
+                var choice = valid[signature(pick)];
+                // Require conversion by this client's own deck builder before committing.
+                bool usable;
+                try { usable = choice.GetType().GetMethod("ToBattleDeck").Invoke(choice, null) != null; }
+                catch (TargetInvocationException) { usable = false; }
+                if (!usable)
+                {
+                    options = options.Where(x => x != pick).ToArray();
+                    continue;
+                }
+                __instance.GetType().GetField("m_Last", Flags).SetValue(__instance, Read(choice,"Name"));
+                __result = choice;
+                selected = pick; opponent = bot;
+                log("selected " + bot.Id + " pool=" + options.Length);
+                return false;
+            }
+            log("stock roster fallback");
+            return true;
         }
         catch (Exception e) { log("stock deal " + e.GetType().Name); return true; }
     }
