@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
-$version = '0.3.3-test.55'
+$version = '0.3.3-test.56'
 $outer = Join-Path $env:RUNNER_TEMP 'pilot'
 $portable = Join-Path $outer 'Reborn-W46'
 $core = Join-Path $portable "Core/Windows/$version"
 $cache = $env:RUNNER_TEMP
 $archive = Join-Path $cache 'w36.zip'
-curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.54/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'a27bdcf3e272c877d550f3193c7a457d1e38abb39efd09a6650683d70132449f') { throw 'Baseline mismatch' }
+curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.55/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '6737361784e575c2353562d06b4b8282f0cf4e458fb73e11f29d2df198ce7b4d') { throw 'Baseline mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath $core
 if ((Get-FileHash "$core/runtime/ai/dist/GwentAI.dll").Hash -ne '06f537d507333787d09872bdcd894d435f7af5d3643020feb59e00d45c184988') { throw 'Unexpected AI' }
 dotnet run --project tools/w5-lab/auto/check.csproj -c Release "-p:Candidate=$PWD/candidate"
@@ -18,6 +18,8 @@ python -X utf8 -B tools/BuildUnifiedCandidate.py "$core" Launcher/bin/Release/ne
 if ($LASTEXITCODE) { throw 'Packaging failed' }
 $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate',$version
 if ($verification.ExitCode) { throw 'Package integrity failed' }
+& "$core/GWENT-Reborn.exe" --tavern-smoke 2>&1 | Out-Host
+if ($LASTEXITCODE) { throw 'Starter gallery regression' }
 $bundle = $core
 $StorageB2 = $true
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -44,11 +46,11 @@ exit /b %errorlevel%
     & cmd.exe /d /c $compile
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
 $old = Join-Path $cache 'W46 prior'
-$prior = Join-Path $old 'Core/Windows/0.3.3-test.54'
+$prior = Join-Path $old 'Core/Windows/0.3.3-test.55'
 Expand-Archive -LiteralPath $archive -DestinationPath $prior
 Copy-Item -LiteralPath $entry -Destination "$old/GWENT Reborn.exe"
 $prevDigest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.54`n$prevDigest`n")
+[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.55`n$prevDigest`n")
 dotnet run --project Tests/Tests.csproj -c Release -- --m42-casual-update "$old" assets
 if ($LASTEXITCODE) { throw 'Upgrade or rollback failed' }
 Pop-Location

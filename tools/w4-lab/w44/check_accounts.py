@@ -59,7 +59,7 @@ class LocalProfiles(unittest.TestCase):
         return next(v['token'] for v in self.act('list')['profiles'] if v['id'] == uid)
 
     def test_all_starters(self):
-        self.assertEqual(len(self.decks), 10)
+        self.assertEqual(len(self.decks), 78)
         for i, deck in enumerate(self.decks):
             uid = self.create(f'Игрок {i}', i)
             d = json.loads(self.row(uid)['user'][4])
@@ -69,7 +69,7 @@ class LocalProfiles(unittest.TestCase):
             self.assertEqual(d['decks'][0]['user_id'], uid)
             self.assertEqual([r['id'] for r in d['cards']], [c['id'] for c in d['decks'][0]['user_cards']])
             self.assertTrue(all(not r['card_definition']['premium'] for r in d['cards']))
-        self.assertEqual(len(self.act('list')['profiles']), 10)
+        self.assertEqual(len(self.act('list')['profiles']), 78)
 
     def test_launcher_round_trip(self):
         old, history = self.load_old()

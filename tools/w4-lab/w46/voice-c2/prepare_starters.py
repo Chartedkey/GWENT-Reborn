@@ -19,7 +19,8 @@ def mapping(defs):
     audio = ET.parse(verified(defs / 'CardAudio.xml',
         '25ad7c2cc49d832434f7a8001fe455a9f1edf0b7660e65fefbf79e5b85b39eb0'))
     cues = {c.get('id'): c for c in audio.iter('CardAudio')}
-    decks = json.loads((HERE.parents[1] / 'candidates.json').read_bytes())['decks']
+    source = json.loads((HERE.parents[1] / 'candidates.json').read_bytes())
+    decks = {k: source['decks'][k] for k in source['legacy']}
     starters = {card for d in decks.values() for card, count in d['cards'] if count > 0}
     seen, lines = set(), {}
     for t in templates.iter('Template'):

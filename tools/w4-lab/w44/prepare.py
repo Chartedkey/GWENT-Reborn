@@ -7,7 +7,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 LAB = HERE.parent
-VERSION = 'bab0bfb53769a5178fca56af4776c0e08937fb373ea6dd76d64ca0e754a24442'
+VERSION = '73d83e28d5abd957fb659cea0f09e015bd3358db5cd53dee373a763bf2e6cc56'
 
 
 def read(path):

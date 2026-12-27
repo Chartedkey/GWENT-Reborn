@@ -16,7 +16,8 @@ from zipfile import ZipFile
 
 def verify(definitions, archive):
     starter = Path(__file__).resolve().parents[1] / "candidates.json"
-    leaders = {str(d["leader"]) for d in json.loads(starter.read_bytes())["decks"].values()}
+    source = json.loads(starter.read_bytes())
+    leaders = {str(source["decks"][k]["leader"]) for k in source["legacy"]}
     templates = {t.get("Id"): t for t in ET.parse(definitions / "Templates.xml").iter("Template")}
     audio = {a.get("id"): a for a in ET.parse(definitions / "CardAudio.xml").iter("CardAudio")
              if "id" in a.attrib}

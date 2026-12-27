@@ -68,8 +68,10 @@ class Session(Client):
             args = dict(nickname=name)
         else:
             profile = None
-            args = dict(nickname=name, catalog=progression.VERSION,
-                        choice=starter(uid, digest), digest=digest)
+            choice = starter(uid, digest)
+            # Original starters can still bind against a pre-W4.11 server.
+            catalog = progression.LEGACY_VERSION if choice in progression.LEGACY else progression.VERSION
+            args = dict(nickname=name, catalog=catalog, choice=choice, digest=digest)
         selected = self._send(profile, 'bind', args)
         require(selected['account'] == str(uid) and selected['nickname'] == name and
                 selected['installation'] == config['installation'])

@@ -46,7 +46,7 @@ def trial(root):
             return send(route, body)
 
         options = p.command(root, 'list')['decks']
-        check(len(options) == 10)
+        check(len(options) == 78)
         for n, deck in enumerate(options):
             p.command(root, 'create', p.VERSION, deck['key'], 'Player-' + str(n))
             user = local['session_profile'](store, login, None)
@@ -68,5 +68,5 @@ def trial(root):
 if __name__ == '__main__':
     with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
         trial(Path(tmp).resolve())
-    print('PASS 10 starters and legacy restore via backend')
+    print('PASS 78 starters and legacy restore via backend')
 

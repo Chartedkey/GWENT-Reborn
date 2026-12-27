@@ -1,5 +1,11 @@
 
 extension Launcher {
+    private final class StarterButton: NSButton {
+        var selection: W44Deck?
+        var browse: (() -> Void)?
+        @objc func openGallery() { browse?() }
+    }
+
     private struct W44Row: Decodable {
         let id: Int64
         let name, token: String
@@ -46,7 +52,7 @@ extension Launcher {
             sheet.icon = NSApp.applicationIconImage
             sheet.window.appearance = NSAppearance(named: .darkAqua)
             sheet.window.backgroundColor = ink
-            let pane = NSView(frame: NSRect(x: 0, y: 0, width: 385, height: 222))
+            let pane = NSView(frame: NSRect(x: 0, y: 0, width: 385, height: 240))
             func picker(_ names: [String], _ y: Int) -> GoldPicker {
                 let field = GoldPicker(frame: NSRect(x: 0, y: y, width: 385, height: 28), pullsDown: false)
                 field.addItems(withTitles: names)
@@ -59,10 +65,19 @@ extension Launcher {
                 view.frame = NSRect(x: 0, y: y, width: 385, height: 21)
                 pane.addSubview(view)
             }
-            let name = InputField(frame: NSRect(x: 0, y: 192, width: 385, height: 24))
+            let name = InputField(frame: NSRect(x: 0, y: 210, width: 385, height: 24))
             name.placeholderString = "Игровое имя нового профиля"
             pane.addSubview(name)
-            let deck = picker(list.decks.map { $0.name }, 155)
+            let deck = StarterButton(frame: NSRect(x: 0, y: 170, width: 385, height: 32))
+            deck.title = "Выбрать стартовую колоду…"
+            deck.bezelStyle = .rounded
+            deck.target = deck
+            deck.action = #selector(StarterButton.openGallery)
+            pane.addSubview(deck)
+            let summary = NSTextField(labelWithString: "")
+            summary.frame = NSRect(x: 0, y: 146, width: 385, height: 21)
+            summary.lineBreakMode = .byTruncatingTail
+            pane.addSubview(summary)
             let old = list.profiles.filter { $0.id != list.active }
             label("Удаление с Mac · только неактивные профили", 116)
             let remove = picker(old.map { $0.title }, 84)
@@ -70,17 +85,56 @@ extension Launcher {
             let saved = picker(list.archives.map { $0.title }, 10)
             sheet.accessoryView = pane
             sheet.window.initialFirstResponder = name
-            sheet.addButton(withTitle: "Создать и выбрать")
+            let create = sheet.addButton(withTitle: "Создать и выбрать")
+            create.isEnabled = false
+            deck.browse = { [weak self, weak deck, weak create, weak summary] in
+                guard let self, let deck, let create, let summary else { return }
+                deck.isEnabled = false
+                create.isEnabled = false
+                self.invoke("tavern.py", [self.root.path], showProgress: false) { code, json in
+                    guard deck.window?.isVisible == true else { return }
+                    defer {
+                        deck.isEnabled = true
+                        create.isEnabled = deck.selection != nil
+                    }
+                    guard code == 0,
+                          let data = try? JSONDecoder().decode(TavernCatalog.self, from: Data(json.utf8)) else {
+                        summary.stringValue = "Не удалось открыть каталог. Попробуйте ещё раз."
+                        return
+                    }
+                    let browser = DeckBrowser(data, choosing: true) { [weak self] index, done in
+                        self?.portraits(index, done)
+                    }
+                    let screen = self.window.screen?.visibleFrame.size ?? self.window.frame.size
+                    let width = min(1152, screen.width*0.94, (screen.height-58)*1.56)
+                    let gallery = DeckGalleryWindow(browser, size: NSSize(width: width, height: width/1.56))
+                    gallery.title = "Стартовые колоды · Новый профиль"
+                    gallery.styleMask.remove(.miniaturizable)
+                    gallery.center()
+                    defer { gallery.close() }
+                    guard NSApp.runModal(for: gallery) == .OK, let pick = browser.starter else { return }
+                    guard let row = list.decks.first(where: { $0.key + ".json" == pick.file && $0.name == pick.name }) else {
+                        summary.stringValue = "Каталог изменился. Проверьте обновления."
+                        deck.selection = nil
+                        deck.title = "Выбрать стартовую колоду…"
+                        return
+                    }
+                    deck.selection = row
+                    deck.title = row.name + "  ·  Изменить…"
+                    summary.stringValue = browser.starterDetail
+                    summary.toolTip = summary.stringValue
+                }
+            }
             sheet.addButton(withTitle: "Удалить с Mac…").isEnabled = !old.isEmpty
             sheet.addButton(withTitle: "Восстановить").isEnabled = !list.archives.isEmpty
             sheet.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
             sheet.beginSheetModal(for: self.window) { response in
-                if response == .alertFirstButtonReturn && deck.indexOfSelectedItem >= 0 {
+                if response == .alertFirstButtonReturn && deck.selection != nil {
                     let nick = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !nick.isEmpty && nick.count <= 40 else {
+                    guard let chosen = deck.selection, !nick.isEmpty && nick.count <= 40 else {
                         self.finish("Введите имя от 1 до 40 символов."); return
                     }
-                    self.w44Apply(["create", list.catalog, list.decks[deck.indexOfSelectedItem].key, nick],
+                    self.w44Apply(["create", list.catalog, chosen.key, nick],
                                   "Создан локальный профиль с нулевым прогрессом.")
                 } else if response == .alertSecondButtonReturn && remove.indexOfSelectedItem >= 0 {
                     let row = old[remove.indexOfSelectedItem]

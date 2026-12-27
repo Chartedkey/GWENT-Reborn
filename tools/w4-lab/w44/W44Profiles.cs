@@ -60,10 +60,49 @@ internal sealed partial class LauncherForm
                    "New local profile · level 1, zero resources, one deck and 3 kegs. W4 server progression is still offline."));
             var name = new TextBox { Width = 475, MaxLength = 40, PlaceholderText = T("Игровое имя", "Player name") };
             box.Controls.Add(name);
-            var deck = Picker(state.Decks);
+            W44Deck? selected = null;
+            var browse = ActionButton(T("Выбрать стартовую колоду…", "Choose a starter deck…"), DialogResult.None);
+            browse.Width = 475;
+            browse.AutoSize = false;
+            browse.Height = 36;
+            browse.UseMnemonic = false;
+            var summary = new Label { AutoSize = true, MaximumSize = new(477,0) };
+            box.Controls.Add(summary);
             var create = ActionButton(T("Создать и выбрать", "Create and select"), DialogResult.Yes);
-            create.Enabled = false;
-            name.TextChanged += (_,_) => create.Enabled = name.Text.Trim().Length > 0;
+            void RefreshCreate() => create.Enabled = selected != null && browse.Enabled && name.Text.Trim().Length > 0;
+            RefreshCreate();
+            name.TextChanged += (_,_) => RefreshCreate();
+            browse.Click += async (_,_) =>
+            {
+                browse.Enabled = false;
+                RefreshCreate();
+                using var stop = new CancellationTokenSource();
+                void Cancel(object? sender, FormClosedEventArgs e) => stop.Cancel();
+                dialog.FormClosed += Cancel;
+                try
+                {
+                    var library = await ReadLibrary<Library>(null, stop.Token);
+                    if (stop.IsCancellationRequested || dialog.IsDisposed) return;
+                    DisplayDecks(library, parent: dialog, choose: (deck, detail) =>
+                    {
+                        selected = state.Decks.Single(row => row.Key + ".json" == deck.File && row.Name == deck.Name);
+                        browse.Text = selected.Name + T("  ·  Изменить…", "  ·  Change…");
+                        summary.Text = detail;
+                    });
+                }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                catch (Exception ex)
+                {
+                    Log(ex);
+                    if (!dialog.IsDisposed && dialog.Visible)
+                        MessageBox.Show(dialog, T("Не удалось открыть каталог колод.", "Cannot open the deck catalogue."));
+                }
+                finally
+                {
+                    dialog.FormClosed -= Cancel;
+                    if (!dialog.IsDisposed) { browse.Enabled = true; RefreshCreate(); }
+                }
+            };
             Hint(T("Удалить с этого компьютера можно неактивный профиль. Сначала выберите другой профиль в предыдущем окне.",
                    "Only inactive profiles can be removed here. Switch profiles in the previous window first."));
             var old = Picker(state.Profiles.Where(p => p.Id != state.Active).ToArray());
@@ -76,7 +115,7 @@ internal sealed partial class LauncherForm
             string[] args;
             switch (ShowTavernDialog(dialog))
             {
-                case DialogResult.Yes when deck.SelectedItem is W44Deck selected:
+                case DialogResult.Yes when selected != null:
                     args = ["create", state.Catalog, selected.Key, name.Text.Trim()];
                     break;
                 case DialogResult.No when old.SelectedItem is W44Row target:

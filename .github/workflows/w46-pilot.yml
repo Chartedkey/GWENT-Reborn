@@ -1,7 +1,7 @@
-name: W5.3.1 + W5.3.2 · Windows test.55 and macOS test.45
+name: W4.11 · Windows test.56 and macOS test.46
 on:
   push:
-    branches: [dev/w531]
+    branches: [dev/w411]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -54,6 +54,8 @@ jobs:
           cp adapter/tools/{profile_sync,profile_contract}.py candidate/tools/
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
+      - name: Verify 78 local starter profiles and archive integrity
+        run: python -X utf8 -B tools/w4-lab/w44/check_accounts.py candidate
       - name: Verify multi-session diagnostics, privacy and adaptive limits
         run: python -I -B tools/w5-lab/session/test.py candidate/tools
       - name: Check full Russian pack import, recovery and legacy modes
@@ -109,9 +111,9 @@ jobs:
         with:
           persist-credentials: false
           path: paired-server
-          ref: ddcd9d650617ea0930f02f85f41d96c6ccb869f8
+          ref: 5c1114e63ecf4207c2ef1e3e5b8f8d073dfb2ec8
           sparse-checkout: tools
-      - name: Exercise collection through staged launcher and 0.2.15 worker
+      - name: Exercise collection through staged launcher and 0.2.18 worker
         run: python -I -X utf8 -B tools/w4-lab/checks/collection48.py candidate paired-server schema
       - name: Verify W4.9 durable Friend reports and profile switch
         run: python -X utf8 -B tools/w4-lab/w46/check_friend.py candidate

@@ -87,7 +87,7 @@ class Progression(unittest.TestCase):
         self.assertEqual(read["data"], data)
         self.assertEqual(read["profile"], profile["id"])
 
-    def test_all_ten_catalog_choices(self):
+    def test_all_catalog_choices(self):
         sizes = Counter()
         for index, key in enumerate(w4.CANDIDATES):
             with self.subTest(deck=key):
@@ -96,7 +96,7 @@ class Progression(unittest.TestCase):
                 sizes[receipt["instances"] - 1] += 1
                 self.verify(lab, user, key)
                 self.assertEqual(inspect(lab, other), (None, []))
-        self.assertEqual(sizes, {25: 9, 26: 1})
+        self.assertEqual(sizes, {25: 61, 26: 15, 27: 1, 40: 1})
         self.assertEqual(len({d["faction"] for d in FIXTURE["decks"].values()}), 5)
 
     def test_reject_unknown_stale_or_unbound_then_retry(self):

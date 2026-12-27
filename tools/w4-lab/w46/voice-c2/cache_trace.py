@@ -6,7 +6,8 @@ import random
 import runpy
 
 here = Path(__file__).resolve().parent
-decks = list(json.loads((here.parents[1] / 'candidates.json').read_text('utf8'))['decks'].values())
+source = json.loads((here.parents[1] / 'candidates.json').read_text('utf8'))
+decks = [source['decks'][k] for k in source['legacy']]
 lines = defaultdict(list)
 for (card, _), (size, pin) in runpy.run_path(str(here.parents[2] / 'voice_pilot.py'))['C6_LINES'].items():
     lines[card].append((pin, size))

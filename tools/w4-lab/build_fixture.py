@@ -18,11 +18,11 @@ def extract(tavern, definitions):
     with zipfile.ZipFile(definitions) as source:
         cards = {int(e.attrib["Id"]): e for e in ET.fromstring(source.read("Templates.xml"))
                  if e.findtext("Rarity")}
-    decks, rarity = {}, {}
+    decks, rarity, legacy = {}, {}, []
     for d in json.loads(tavern.read_text("utf-8"))["decks"]:
-        if 2 not in d["tags"]:
-            continue
         key = d["file"].removesuffix(".json")
+        if 2 in d["tags"]:
+            legacy.append(key)
         faction_id, faction = FACTIONS[d["f"]]
         leader = d["leader"]
         if key in decks or int(cards[leader].findtext("FactionId")) != faction_id:
@@ -42,9 +42,9 @@ def extract(tavern, definitions):
         if not (25 <= sum(tiers.values()) == d["count"] <= 40 and tiers[4] <= 6 and tiers[8] <= 4):
             raise ValueError(key)
         decks[key] = dict(name=d["name"], faction=faction, leader=leader, cards=d["cards"])
-    if len(decks) != 10 or len({d["faction"] for d in decks.values()}) != 5:
+    if len(legacy) != 10 or len(decks) != 78 or len({d["faction"] for d in decks.values()}) != 5:
         raise ValueError("Unexpected W3.4 candidate set")
-    return dict(decks=decks, rarity=rarity)
+    return dict(decks=decks, rarity=rarity, legacy=sorted(legacy))
 
 
 if __name__ == "__main__":
