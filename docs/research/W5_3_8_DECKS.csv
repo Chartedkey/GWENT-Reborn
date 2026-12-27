@@ -1,0 +1,79 @@
+title,faction,leader,cards,reference,strategist,experimenter,roster_kind,file
+Поглощение с накерами,Monsters,Королева главоглазов,25,Snapshot · High Tier 2,0,0,meta,snapshot3-monsters-nekker-consume.json
+Завещания,Monsters,Дагон,25,Snapshot · High Tier 2,0,0,meta,snapshot3-monsters-deathwish.json
+Лунный свет,Monsters,Дагон,25,Snapshot · Low Tier 2,0,0,meta,snapshot3-monsters-moonlight.json
+Имлерих: Шабаш и Лунный свет,Monsters,Шепчущий холм,25,Snapshot · Tier 3,0,1,meme,snapshot3-monsters-sabbath.json
+Дуэли Эредина,Monsters,Эредин Бреакк Глас,25,Snapshot · Tier 3,0,1,meta,snapshot3-monsters-eredin-duels.json
+Мороз и Цири,Monsters,Эредин Бреакк Глас,26,Snapshot · Tier 3,0,1,meta,snapshot3-monsters-frost-nova.json
+Рой главоглазов,Monsters,Королева главоглазов,25,Snapshot · Tier 3,0,0,meta,snapshot3-monsters-consume-swarm.json
+Дагон и Лавк,Monsters,Дагон,25,Snapshot · Tier 3,0,1,meta,snapshot3-monsters-mo-shupe.json
+Реликты,Monsters,Дагон,25,Snapshot · Tier 3,0,0,meta,snapshot3-monsters-relicts.json
+Лавк и ведьмы,Monsters,Дагон,25,GwentDB 50663,0,0,netdeck,gwentdb-50663-haiku-s-4-4k-monster-shupe-full-guide.json
+Враны и завещания,Monsters,Королева главоглазов,26,GwentDB 53806,0,0,netdeck,gwentdb-53806-all-you-can-eat.json
+Имлерих и драккары,Monsters,Эредин Бреакк Глас,25,GwentDB 53809,0,1,netdeck,gwentdb-53809-dampfschiff.json
+Мечники,Skellige,Крах ан Крайт,25,Snapshot · Tier 1,1,0,meta,snapshot3-skellige-greatswords.json
+Ветераны,Skellige,Крах ан Крайт,25,Snapshot · High Tier 2,0,0,meta,snapshot3-skellige-veterans.json
+Контроль Скеллиге,Skellige,Крах ан Крайт,25,Snapshot · High Tier 2,0,0,meta,snapshot3-skellige-control-skellige.json
+Топорники,Skellige,Харальд Хромой,25,Snapshot · Low Tier 2,0,0,meta,snapshot3-skellige-axemen.json
+Драккары,Skellige,Бран Тиршах,25,Snapshot · Low Tier 2,0,0,meta,snapshot3-skellige-boats.json
+Проклятые и Керис,Skellige,Бран Тиршах,25,Snapshot · Tier 3,0,1,meme,snapshot3-skellige-cursed-cerys.json
+Камби и Лавк,Skellige,Бран Тиршах,25,GwentDB 51041,0,1,meme,gwentdb-51041-kambi-shupeeeee.json
+Звери и Олаф,Skellige,Крах ан Крайт,26,GwentDB 51786,0,1,netdeck,gwentdb-51786-b-e-a-r-s-and-wolves-and-a-boar-and-a-co.json
+Лавк и сброс,Skellige,Бран Тиршах,25,GwentDB 53558,0,0,netdeck,gwentdb-53558-top-50-at-season-end-bran-shupe.json
+Лавк и мечник,Skellige,Бран Тиршах,25,GwentDB 53664,0,0,netdeck,gwentdb-53664-shupe.json
+Керис и Камби,Skellige,Бран Тиршах,25,GwentDB 53812,0,1,meme,gwentdb-53812-is-that-a-meme.json
+Ловчие и дуэль,Skellige,Крах ан Крайт,25,GwentDB 53821,0,0,netdeck,gwentdb-53821-something-contrololol.json
+Медведи и Цири,Skellige,Крах ан Крайт,26,GwentDB 53822,0,1,meme,gwentdb-53822-maiden-and-bears-fair.json
+Темерцы Фольтеста,NorthernRealms,Король Фольтест,25,Snapshot · High Tier 2,0,0,meta,snapshot3-northernrealms-temerian-foltest.json
+Броня,NorthernRealms,Король Фольтест,26,Snapshot · Low Tier 2,0,0,meta,snapshot3-northernrealms-armor.json
+Проклятые и броня,NorthernRealms,Король Фольтест,25,Snapshot · Tier 3,0,0,meta,snapshot3-northernrealms-cursed-armor.json
+Фольтест на 40 карт,NorthernRealms,Король Фольтест,40,Snapshot · Tier 3,0,1,meme,snapshot3-northernrealms-foltest-40.json
+Машины,NorthernRealms,Король Хенсельт,25,Snapshot · Tier 3,0,0,meta,snapshot3-northernrealms-machines.json
+Радовид и Лавк,NorthernRealms,Король Радовид V,25,Snapshot · Tier 3,0,1,meta,snapshot3-northernrealms-nr-shupe.json
+Темповый Хенсельт,NorthernRealms,Король Хенсельт,25,Snapshot · Tier 3,0,0,meta,snapshot3-northernrealms-tempo-henselt.json
+Баллисты и Барон,NorthernRealms,Король Хенсельт,26,GwentDB 52589,0,0,netdeck,gwentdb-52589-pearpain-s-baron.json
+Пехота Радовида,NorthernRealms,Король Радовид V,25,GwentDB 53798,0,0,netdeck,gwentdb-53798-soldier-swarm.json
+Проклятые и Сигилль,NorthernRealms,Король Радовид V,25,GwentDB 53803,0,1,netdeck,gwentdb-53803-cursed-war.json
+Рыцари и оруженосцы,NorthernRealms,Король Фольтест,25,GwentDB 53824,0,0,netdeck,gwentdb-53824-northern-mulligan-knights.json
+Брувер и Лавк,Scoiatael,Брувер Гоог,25,Snapshot · Tier 1,1,1,meta,snapshot3-scoiatael-brouver-shupe.json
+Эитнэ и Лавк,Scoiatael,Эитнэ,25,Snapshot · High Tier 2,0,1,meta,snapshot3-scoiatael-eithn-shupe.json
+Краснолюды,Scoiatael,Эитнэ,25,Snapshot · Low Tier 2,0,0,meta,snapshot3-scoiatael-dwarfs.json
+Эльфийский рой,Scoiatael,Эитнэ,25,Snapshot · Low Tier 2,0,0,meta,snapshot3-scoiatael-elf-swarm.json
+Контроль Эитнэ,Scoiatael,Эитнэ,25,Snapshot · Tier 3,0,0,meta,snapshot3-scoiatael-control.json
+Скоя’таэли на заклинаниях,Scoiatael,Эитнэ,26,Snapshot · Tier 3,0,0,meta,snapshot3-scoiatael-spella-tael.json
+Мастера меча,Scoiatael,Брувер Гоог,25,Snapshot · Tier 3,0,0,meta,snapshot3-scoiatael-swordmasters-handbuff.json
+Темповый Брувер · kacper322,Scoiatael,Брувер Гоог,25,Open №7 · 53726,1,0,meta,gwentdb-53726-kacper322-s-scoia-tael-gwent-open-7.json
+Эитнэ и Казнь,Scoiatael,Эитнэ,25,GwentDB 52103,0,1,meme,gwentdb-52103-full-out-scorch.json
+Лавк и засады,Scoiatael,Брувер Гоог,25,GwentDB 52762,0,0,netdeck,gwentdb-52762-92-winrate-shupe-rank18-20.json
+Стойкость Махакама,Scoiatael,Брувер Гоог,25,GwentDB 53801,0,0,netdeck,gwentdb-53801-power-ranger.json
+Магия и часовые,Scoiatael,Эитнэ,25,GwentDB 53808,0,0,netdeck,gwentdb-53808-magic.json
+Мастера меча Францески,Scoiatael,Францеска Финдабаир,25,GwentDB 53811,0,0,netdeck,gwentdb-53811-elf-handbuff.json
+Мастера меча и Белый Хлад,Scoiatael,Эитнэ,25,GwentDB 53813,0,0,netdeck,gwentdb-53813-eithne-ac-mandrake-whitefrost-sm-deck.json
+Солдаты,Nilfgaard,Ян Кальвейт,25,Snapshot · Tier 1,1,0,meta,snapshot3-nilfgaard-soldiers.json
+Алхимия,Nilfgaard,Ян Кальвейт,26,Snapshot · High Tier 2,0,0,meta,snapshot3-nilfgaard-alchemy.json
+Усиление в руке,Nilfgaard,Эмгыр вар Эмрейс,25,Snapshot · High Tier 2,0,1,meta,snapshot3-nilfgaard-handbuff.json
+Темповый Кальвейт,Nilfgaard,Ян Кальвейт,25,Snapshot · Low Tier 2,0,0,meta,snapshot3-nilfgaard-tempo-calveit.json
+Шпионы,Nilfgaard,Эмгыр вар Эмрейс,25,Snapshot · Tier 3,0,0,meta,snapshot3-nilfgaard-spies.json
+Вскрытие,Nilfgaard,Морвран Воорхис,26,Snapshot · Tier 3,0,0,meta,snapshot3-nilfgaard-reveal.json
+Алхимия · Adzikov,Nilfgaard,Ян Кальвейт,26,Open №7 · 53714,1,0,meta,gwentdb-53714-adzikov-s-nilfgaard-gwent-open-7.json
+Солдаты · Freddybabes,Nilfgaard,Ян Кальвейт,25,Open №7 · 53718,1,0,meta,gwentdb-53718-freddybabes-nilfgaard-gwent-open-7.json
+Солдаты · GameKingAT,Nilfgaard,Ян Кальвейт,25,Open №7 · 53723,1,0,meta,gwentdb-53723-gameking-s-nilfgaard-gwent-open-7.json
+Алхимия · kacper322,Nilfgaard,Ян Кальвейт,27,Open №7 · 53725,1,0,meta,gwentdb-53725-kacper322-s-nilfgaard-gwent-open-7.json
+Алхимия · kams134,Nilfgaard,Ян Кальвейт,26,Open №7 · 53732,1,0,meta,gwentdb-53732-kams134-s-nilfgaard-gwent-open-7.json
+Алхимия · Nujwk,Nilfgaard,Ян Кальвейт,26,Open №7 · 53733,1,0,meta,gwentdb-53733-nujwk-s-nilfgaard-gwent-open-7.json
+Солдаты · radu.andrada,Nilfgaard,Ян Кальвейт,25,Open №7 · 53737,1,0,meta,gwentdb-53737-radu-andrada-s-nilfgaard-gwent-open-7.json
+Солдаты · TailBot,Nilfgaard,Ян Кальвейт,25,Open №7 · 53743,1,0,meta,gwentdb-53743-tailbot-s-nilfgaard-gwent-open-7.json
+Алхимия с Лютиком,Nilfgaard,Ян Кальвейт,26,GwentDB 49493,0,0,netdeck,gwentdb-49493-ccg-lewt-s-alchemy-guide-gm-76-4150-4313.json
+Ведьмаки и Оператор,Nilfgaard,Ян Кальвейт,26,GwentDB 50551,0,0,meme,gwentdb-50551-big-witchers.json
+Шпионы и Ирис,Nilfgaard,Эмгыр вар Эмрейс,25,GwentDB 53597,0,0,netdeck,gwentdb-53597-rank1-ultimate-ng-spy-guide-video-gamepl.json
+Големы Морврана,Nilfgaard,Морвран Воорхис,25,GwentDB 53690,0,0,netdeck,gwentdb-53690-easy-r20-the-last-reveal-tempo-morvran.json
+Вскрытие и Цири,Nilfgaard,Ян Кальвейт,26,GwentDB 53693,0,1,netdeck,gwentdb-53693-nova-mix-3500.json
+Солдаты с Чучелом,Nilfgaard,Ян Кальвейт,25,GwentDB 53771,0,0,netdeck,gwentdb-53771-tier-1-soldiers.json
+Алхимия с Раинфарном,Nilfgaard,Ян Кальвейт,25,GwentDB 53774,0,0,netdeck,gwentdb-53774-high-tier-2-alchemy.json
+Лето и Регис,Nilfgaard,Ян Кальвейт,25,GwentDB 53775,0,1,netdeck,gwentdb-53775-letho-regis-buff.json
+Рыцари и щиты,Nilfgaard,Эмгыр вар Эмрейс,25,GwentDB 53776,0,0,netdeck,gwentdb-53776-high-tier-2-handbuff.json
+Темп на вскрытии,Nilfgaard,Ян Кальвейт,25,GwentDB 53783,0,0,netdeck,gwentdb-53783-low-tier-2-tempo-calveit.json
+Рыцари и Рагнарек,Nilfgaard,Эмгыр вар Эмрейс,25,GwentDB 53800,0,0,netdeck,gwentdb-53800-point-knight.json
+Разведчики Морврана,Nilfgaard,Морвран Воорхис,25,GwentDB 53814,0,0,netdeck,gwentdb-53814-on-the-spott.json
+Скорпионы Кальвейта,Nilfgaard,Ян Кальвейт,25,GwentDB 53815,0,0,netdeck,gwentdb-53815-jan-scorpion.json
+Вскрытие и Тибор,Nilfgaard,Ян Кальвейт,25,GwentDB 53819,0,0,netdeck,gwentdb-53819-mighty-mighty-tyborg.json
