@@ -18,6 +18,7 @@ public sealed class Opponents : MelonPlugin
     static Action<string> log = _ => {};
     static FieldInfo cosmetics;
     static Club club;
+    static Difficulty difficulty;
     static object match;
     static Bot opponent;
     static Build selected;
@@ -48,6 +49,9 @@ public sealed class Opponents : MelonPlugin
             if (string.IsNullOrEmpty(dir) || !Path.IsPathRooted(dir) ||
                 !long.TryParse(Path.GetFileName(dir.TrimEnd('\\','/')), out uid) || uid < 1) return;
             club = new Club(Path.Combine(dir, "Opponents"));
+            string mode = Environment.GetEnvironmentVariable("REBORN_CASUAL_LEVEL");
+            difficulty = mode == "individual" || mode == "individual-auto"
+                ? new Difficulty(ai, mode == "individual-auto") : null;
             Func<string, Type> type = n => ai.GetType("GwentAI.Practice." + n, true);
             cosmetics = type("PracticeProfiles").GetField("s_Catalog", Flags);
             if (cosmetics == null) throw new MissingFieldException();
@@ -80,6 +84,9 @@ public sealed class Opponents : MelonPlugin
     }
     static void Begin(object __result)
     {
+        // TakeNext runs for every main setup, including Practice (null).
+        try { if (difficulty != null) difficulty.Restore(); }
+        catch (Exception e) { log("restore " + e.GetType().Name); __result = null; }
         match = __result; opponent = null; selected = null; worn = false; written = null;
     }
 
@@ -116,6 +123,7 @@ public sealed class Opponents : MelonPlugin
                     options = options.Where(x => x != pick).ToArray();
                     continue;
                 }
+                if (difficulty != null) difficulty.Enter(bot.Tier);
                 __instance.GetType().GetField("m_Last", Flags).SetValue(__instance, Read(choice,"Name"));
                 __result = choice;
                 selected = pick; opponent = bot;
@@ -125,7 +133,7 @@ public sealed class Opponents : MelonPlugin
             log("stock roster fallback");
             return true;
         }
-        catch (Exception e) { log("stock deal " + e.GetType().Name); return true; }
+        catch (Exception e) { Begin(null); log("stock deal " + e.GetType().Name); return true; }
     }
 
     static void Wear(object look)
@@ -181,6 +189,6 @@ public sealed class Opponents : MelonPlugin
             if (stored) log("recorded " + opponent.Id);
         }
         catch (Exception e) { log("history " + e.GetType().Name); }
-        finally { Begin(null); }
+        finally { match = null; written = null; opponent = null; selected = null; worn = false; }
     }
 }

@@ -17,43 +17,51 @@ internal sealed partial class LauncherForm
             var club = new Club(storage.PathFor(relative));
             var history = club.History().ToArray();
             using var form = new Form { Text = T("Соперники в Casual","Casual opponents") + " · " + profileName,
-                ClientSize = new Size(704,540), StartPosition = FormStartPosition.CenterParent,
+                ClientSize = new Size(776,540), StartPosition = FormStartPosition.CenterParent,
                 FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
                 ForeColor = ForeColor, BackColor = BackColor, Font = new Font("Segoe UI", 10) };
-            void LabelAt(string text,int x,int y,int w) =>
-                form.Controls.Add(new Label { Text=text, Bounds=new(x,y,w,26), AutoEllipsis=true });
-            ComboBox Picker(int x,int y,int w,string[] options,int index)
+            void LabelAt(string text,int x,int y,int w,Control? parent=null) =>
+                (parent ?? form).Controls.Add(new Label { Text=text, Bounds=new(x,y,w,26), AutoEllipsis=true });
+            ComboBox Picker(int x,int y,int w,string[] options,int index,Control? parent=null)
             {
                 var box = new ComboBox { Bounds=new(x,y,w,30), DropDownStyle=ComboBoxStyle.DropDownList };
                 box.Items.AddRange(options);
                 box.SelectedIndex=index;
-                form.Controls.Add(box);
+                (parent ?? form).Controls.Add(box);
                 return box;
             }
             LabelAt(T("Следующая встреча","Next opponent"),18,19,183);
-            string[] roles = [T("Север","North"),T("Скеллиге","Skellige"),T("Скоя’таэли","Scoia’tael"),
-                T("Нильфгаард","Nilfgaard"),T("Чудовища","Monsters"),T("Стратег","Strategist"),T("Экспериментатор","Experimenter")];
-            var pick = Picker(210,16,470,[T("Автоматически","Automatic"), ..roles.Select((s,i)=>s+" · "+club.Bots[i].Name)],
+            string Role(Bot b) => b.Faction switch
+            {
+                "NorthernKingdom" => T("Север","North"), "Skellige" => T("Скеллиге","Skellige"),
+                "Scoiatael" => T("Скоя’таэли","Scoia’tael"), "Nilfgaard" => T("Нильфгаард","Nilfgaard"),
+                "Monster" => T("Чудовища","Monsters"), _ => b.Id=="strategist" ? T("Стратег","Strategist") : T("Экспериментатор","Experimenter")
+            };
+            var pick = Picker(200,16,553,[T("Автоматически","Automatic"), ..club.Bots.Select(b=>b.Name+" · "+Role(b)+" · "+b.Tier)],
                 1+Array.FindIndex(club.Bots,b=>b.Id==club.Pick));
-            LabelAt(T("Предпочтение","Preference"),18,61,180);
-            LabelAt(T("Имя","Name"),210,61,185);
-            LabelAt(T("Оформление","Appearance"),418,61,118);
-            LabelAt(T("Ваши В / Н / П","Your W / D / L"),553,61,135);
+            LabelAt(T("Предпочтение","Preference"),18,61,170);
+            LabelAt(T("Имя","Name"),200,61,150);
+            LabelAt(T("Свой уровень","Own tier"),365,61,115);
+            LabelAt(T("Оформление","Appearance"),484,61,118);
+            LabelAt(T("Ваши В / Н / П","Your W / D / L"),612,61,132);
+            var rows = new Panel { Bounds=new(18,89,740,251), AutoScroll=true };
+            form.Controls.Add(rows);
             var names = new List<TextBox>();
             var styles = new List<ComboBox>();
             for(int i=0;i<club.Bots.Length;i++)
             {
-                int y = 90+i*36;
+                int y = i*36;
                 var bot = club.Bots[i];
-                LabelAt(roles[i],18,y+3,187);
-                var name = new TextBox { Text=bot.Name, MaxLength=16, Bounds=new(210,y,190,28) };
+                LabelAt(Role(bot),0,y+3,178,rows);
+                LabelAt(bot.Tier,347,y+3,113,rows);
+                var name = new TextBox { Text=bot.Name, MaxLength=16, Bounds=new(182,y,155,28) };
                 names.Add(name);
-                form.Controls.Add(name);
-                styles.Add(Picker(418,y,115,Enumerable.Range(1,8).Select(n=>T("Вариант ","Style ")+n).ToArray(),bot.Style));
-                LabelAt(string.Join(" / ",new[]{"W","D","L"}.Select(r=>history.Count(h=>h[1]==bot.Id && h[2]==r))),553,y+3,135);
+                rows.Controls.Add(name);
+                styles.Add(Picker(466,y,115,Enumerable.Range(1,8).Select(n=>T("Вариант ","Style ")+n).ToArray(),bot.Style,rows));
+                LabelAt(string.Join(" / ",new[]{"W","D","L"}.Select(r=>history.Count(h=>h[1]==bot.Id && h[2]==r))),594,y+3,122,rows);
             }
             LabelAt(T("История встреч · время UTC","Encounters · UTC"),18,350,460);
-            var list = new ListBox { Bounds=new(18,378,665,98), HorizontalScrollbar=true };
+            var list = new ListBox { Bounds=new(18,378,739,98), HorizontalScrollbar=true };
             void RefreshHistory()
             {
                 list.Items.Clear();
@@ -67,6 +75,8 @@ internal sealed partial class LauncherForm
             pick.SelectedIndexChanged += (_,_)=>RefreshHistory();
             RefreshHistory();
             form.Controls.Add(list);
+            LabelAt(T("Свой уровень действует в режиме «Индивидуальная сложность».","Own tier applies in Individual mode."),18,482,325);
+            form.Controls[form.Controls.Count-1].Height = 52;
             var save = new Button { Text=T("Сохранить","Save"), Bounds=new(357,490,156,34), FlatStyle=FlatStyle.Flat };
             var cancel = new Button { Text=T("Отмена","Cancel"), Bounds=new(526,490,156,34), FlatStyle=FlatStyle.Flat, DialogResult=DialogResult.Cancel };
             form.Controls.AddRange([save,cancel]);

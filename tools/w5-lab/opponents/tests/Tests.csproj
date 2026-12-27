@@ -6,6 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Club.cs;../Plugin.cs;../obj/Catalog.cs" />
+    <Compile Include="../Club.cs;../Difficulty.cs;../Plugin.cs;../obj/Catalog.cs" />
   </ItemGroup>
 </Project>

@@ -150,7 +150,7 @@ def add_event(content, source):
     if "[w5.4.1] " in line:
         # Never pass names, report paths, card lists or the raw exception to exports.
         detail = line.partition("[w5.4.1] ")[2].strip()
-        match = re.fullmatch(r"(selected|recorded) (north|isles|forest|empire|wild|strategist|experimenter)(?: pool=([0-9]{1,2}))?", detail)
+        match = re.fullmatch(r"(selected|recorded) ((?:north|isles|forest|empire)(?:-[2-5])?|wild(?:-[2-4])?|strategist|experimenter)(?: pool=([0-9]{1,2}))?", detail)
         if match:
             return ("event=opponent_" + match[1] + " role=" + match[2] +
                     (" pool=" + match[3] if match[3] else ""))
@@ -294,7 +294,8 @@ def expand_export(archive,root,platform,manifest):
                 sanitized = clean_match(match)
                 if sanitized:
                     count += 1
-                    name = f"Matches/{count:02d}-{tier}.json"
+                    actual = sanitized.get("tier")
+                    name = f"Matches/{count:02d}-{actual if actual in TIERS else tier}.json"
                     meta["matches"].append(name)
                     write(name,sanitized)
             summary.append(meta)
@@ -314,7 +315,12 @@ def adaptive_workers(root, tier, cap, choice, platform="macOS"):
     try:
         folder = store_folder(root,platform)
         for p in recent(folder)[:10]:
-            meta = document(folder,p.name).get("meta")
+            session = document(folder,p.name)
+            meta = session.get("meta")
+            # Mixed Casual levels do not measure the launcher tier alone.
+            if any(isinstance(m,dict) and m.get("tier") in TIERS and m["tier"] != tier
+                   for m in sequence(session.get("matches"), MAX_MATCHES)):
+                continue
             if not isinstance(meta,dict) or meta.get("tier") != tier:
                 continue
             r = numbers(meta,METRICS)

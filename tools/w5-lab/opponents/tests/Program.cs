@@ -15,6 +15,8 @@ if (args.Length != 0)
     var meta = pe.GetMetadataReader();
     var types = meta.TypeDefinitions.Select(t=>meta.GetTypeDefinition(t)).ToArray();
     foreach (var (type,fields,methods) in new (string,string,string)[] {
+        ("PracticeAI","s_Settings s_Tier s_ThinkMs","Iterations ThinkMs"),
+        ("SearchSettings","TimeBudgetMs Iterations Extend RootSample Prior",""),
         ("Roster","m_Last","get_Decks Draw"),("DeckSpec","Faction Owner Versus Leader Cards Name","ToBattleDeck"),
         ("CardRef","Count Id",""),("PracticeProfiles","s_Catalog","Wear"),("CasualMatch","","TakeNext"),
         ("GameRecord","m_Casual","Game Index"),("Look","Name AvatarId BorderId TitleId",""),
@@ -26,7 +28,23 @@ if (args.Length != 0)
             methods.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(m=>t.GetMethods().Count(x=>meta.GetString(meta.GetMethodDefinition(x).Name)==m)==1));
         Require(found, "Unexpected AI contract for " + type);
     }
-    Console.WriteLine("Pinned AI metadata verified");
+    var real = System.Reflection.Assembly.Load(File.ReadAllBytes(args[0]));
+    var levels = real.GetType("GwentAI.Practice.Tiers", true);
+    var budget = real.GetType("GwentAI.Practice.TierBudget", true);
+    foreach(var (tier,count,ms,temperature) in new[] {
+        ("Easy",200,2000,1d), ("Normal",500,2000,0d), ("Hard",50000,3333,0d), ("Impossible",100000,6666,0d) })
+    {
+        foreach(bool automatic in new[]{true,false})
+        {
+            Environment.SetEnvironmentVariable("GWENT_REBORN_CLOCK_MS","4000");
+            object b=Difficulty.Budget(levels,budget,tier,20000,50000,automatic);
+            Require((int)budget.GetField("Iterations").GetValue(b)==count &&
+                (int)budget.GetField("ThinkMs").GetValue(b)==(automatic ? ms : 4000) &&
+                (double)budget.GetField("Extend").GetValue(b)==1.5 &&
+                (double)budget.GetField("RootSample").GetValue(b)==temperature,"real clock and budget "+tier);
+        }
+    }
+    Console.WriteLine("Pinned AI metadata and all 8 individual/clock combinations verified");
     return;
 }
 
@@ -37,7 +55,7 @@ Environment.SetEnvironmentVariable("GWENT_GAMES_DIR",root);
 string home = Path.Combine(root,"Opponents");
 var club = new Club(home);
 var rng = new Random(24601);
-Require(Catalog.All.Length==78 && club.Bots.Length==7,"catalog");
+Require(Catalog.All.Length==78 && club.Bots.Length==26,"catalog");
 Require(!Club.ValidName("<tag>") && !Club.ValidName("a\tb") && Club.ValidName("Сова-1"),"names");
 foreach (var bot in club.Bots)
 {
@@ -61,7 +79,14 @@ var pair=(from x in Catalog.All from y in Catalog.All where x!=y && x.Close(y) s
 Require(Club.Select(pair,[pair[0]],rng)==pair[1],"loosen proximity first");
 Directory.CreateDirectory(home);
 club.Pick="strategist";
+var legacy=club.Serialize().Split('\n').Take(8).ToArray();
+legacy[1]="north\t3\tЛира";
+File.WriteAllLines(club.Settings,legacy);
+var migrated=new Club(home);
+Require(migrated.Bots[0].Name=="Лира" && migrated.Bots[0].Style==3 && migrated.Bots[7].Name=="Лира-2" &&
+    migrated.Bots.Length==26 && migrated.Pick=="strategist","legacy seven and naming collision");
 File.WriteAllText(club.Settings,club.Serialize());
+Environment.SetEnvironmentVariable("REBORN_CASUAL_LEVEL","manual");
 new Opponents().OnApplicationStarted();
 Require(Harmony.Hooks.Count==5,"hook registration");
 object Call(string name,params object[] values) => Harmony.Hooks[name].Invoke(null,values);
@@ -72,6 +97,7 @@ Call("TakeNext",new object[]{null});
 Require((bool)Call("Draw",draw) && !club.History().Any(),"practice or cancelled search");
 Call("TakeNext",token);
 Require(!(bool)Call("Draw",draw),"Casual draw");
+Require(PracticeAI.s_Tier==Tiers.Normal && PracticeAI.s_Settings.Iterations==500,"manual override");
 var picked=(Spec)draw[3];
 var selected=Catalog.All.Single(d=>d.Title==picked.Name && d.Leader==picked.Leader.Id &&
     d.Cards.SequenceEqual(picked.Cards.SelectMany(c=>Enumerable.Repeat(c.Id,c.Count)).Order()));
@@ -119,5 +145,24 @@ for(int i=0;i<100;i++)
     Require(auto.Id!="strategist","repeat opponent");
 }
 Require(!new Club(Path.Combine(temporary.FullName,"43","Opponents")).History().Any(),"isolated profiles");
-Console.WriteLine("7 identities, 78 builds, 3500 selections, 5 hooks, cancellation, retry, history, rename and isolation OK");
+var live=PracticeAI.s_Settings;
+Environment.SetEnvironmentVariable("REBORN_CASUAL_LEVEL","individual-auto");
+Harmony.Hooks.Clear();
+new Opponents().OnApplicationStarted();
+var active=(Club)typeof(Opponents).GetField("club",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).GetValue(null);
+foreach(var bot in new[]{active.Bots[2],active.Bots[5],active.Bots[6]}.Concat(active.Bots))
+{
+    active.Pick=bot.Id;
+    Call("TakeNext",new object());
+    Require(!(bool)Call("Draw",new object[]{roster,rng,null,null}),"individual draw");
+    var expected=(Tier)typeof(Tiers).GetField(bot.Tier).GetValue(null);
+    int ms=bot.Tier=="Impossible"?6666:bot.Tier=="Hard"?3333:2000;
+    Require(PracticeAI.s_Tier==expected && live==PracticeAI.s_Settings && live.RootSample==expected.Sample &&
+        live.Iterations==(expected.Count==0?50000:expected.Count) && live.TimeBudgetMs==ms && PracticeAI.s_ThinkMs==ms,"tier "+bot.Id);
+}
+Call("TakeNext",new object[]{null});
+Require(PracticeAI.s_Tier==Tiers.Normal && live.Iterations==500 && live.TimeBudgetMs==2000 &&
+    PracticeAI.s_ThinkMs==2000 && live.RootSample==0,"restore training after Casual");
+Require((bool)Call("Draw",draw),"do not intercept practice");
+Console.WriteLine("26 identities, 78 builds, 13000 selections, legacy migration, manual, tier transitions, Practice and history OK");
 temporary.Delete(true);

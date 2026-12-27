@@ -27,8 +27,13 @@ def catalog():
     q = lambda x: json.dumps(x, ensure_ascii=False)
     yield "namespace Reborn.Casual { internal static class Catalog {"
     yield "internal static Bot[] Bots() { return new Bot[] {"
-    for bot, name, faction in ROLES["bots"]:
-        yield f"new Bot({q(bot)}, {q(name)}, {q(faction)}, 0),"
+    bots = ROLES["bots"]
+    assert len(bots) == len({b[0] for b in bots}) == len({b[1].casefold() for b in bots}) == 26
+    assert {b[0]:b[3] for b in bots if b[2]=="*"} == {"strategist":"Impossible","experimenter":"Hard"}
+    assert [sum(b[2]!="*" and b[3]==t for b in bots) for t in ("Easy","Normal","Hard","Impossible")] == [4,8,8,4]
+    for bot, name, faction, tier in bots:
+        assert faction == "*" or faction in factions
+        yield f"new Bot({q(bot)}, {q(name)}, {q(faction)}, {q(tier)}, 0),"
     yield "}; } internal static readonly Build[] All = new Build[] {"
     seen = set()
     for key, d in sorted(decks.items()):

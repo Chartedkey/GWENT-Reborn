@@ -3,37 +3,158 @@
     [
       "north",
       "Ренар",
-      "NorthernKingdom"
+      "NorthernKingdom",
+      "Normal"
     ],
     [
       "isles",
       "Ингрид",
-      "Skellige"
+      "Skellige",
+      "Hard"
     ],
     [
       "forest",
       "Тис",
-      "Scoiatael"
+      "Scoiatael",
+      "Easy"
     ],
     [
       "empire",
       "Северин",
-      "Nilfgaard"
+      "Nilfgaard",
+      "Impossible"
     ],
     [
       "wild",
       "Морок",
-      "Monster"
+      "Monster",
+      "Hard"
     ],
     [
       "strategist",
       "Стратег",
-      "*"
+      "*",
+      "Impossible"
     ],
     [
       "experimenter",
       "Экспериментатор",
-      "*"
+      "*",
+      "Hard"
+    ],
+    [
+      "north-2",
+      "Лира",
+      "NorthernKingdom",
+      "Easy"
+    ],
+    [
+      "north-3",
+      "Яромир",
+      "NorthernKingdom",
+      "Normal"
+    ],
+    [
+      "north-4",
+      "Ольгер",
+      "NorthernKingdom",
+      "Hard"
+    ],
+    [
+      "north-5",
+      "Веда",
+      "NorthernKingdom",
+      "Impossible"
+    ],
+    [
+      "isles-2",
+      "Бранна",
+      "Skellige",
+      "Easy"
+    ],
+    [
+      "isles-3",
+      "Торлейф",
+      "Skellige",
+      "Normal"
+    ],
+    [
+      "isles-4",
+      "Эйра",
+      "Skellige",
+      "Normal"
+    ],
+    [
+      "isles-5",
+      "Сигне",
+      "Skellige",
+      "Hard"
+    ],
+    [
+      "forest-2",
+      "Вереск",
+      "Scoiatael",
+      "Normal"
+    ],
+    [
+      "forest-3",
+      "Ясень",
+      "Scoiatael",
+      "Hard"
+    ],
+    [
+      "forest-4",
+      "Рябина",
+      "Scoiatael",
+      "Hard"
+    ],
+    [
+      "forest-5",
+      "Ольха",
+      "Scoiatael",
+      "Impossible"
+    ],
+    [
+      "empire-2",
+      "Адриан",
+      "Nilfgaard",
+      "Easy"
+    ],
+    [
+      "empire-3",
+      "Луций",
+      "Nilfgaard",
+      "Normal"
+    ],
+    [
+      "empire-4",
+      "Кассия",
+      "Nilfgaard",
+      "Normal"
+    ],
+    [
+      "empire-5",
+      "Феликс",
+      "Nilfgaard",
+      "Hard"
+    ],
+    [
+      "wild-2",
+      "Туман",
+      "Monster",
+      "Normal"
+    ],
+    [
+      "wild-3",
+      "Иней",
+      "Monster",
+      "Hard"
+    ],
+    [
+      "wild-4",
+      "Сумрак",
+      "Monster",
+      "Impossible"
     ]
   ],
   "strategist": [

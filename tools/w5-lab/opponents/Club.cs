@@ -10,11 +10,11 @@ namespace Reborn.Casual
 {
     internal sealed class Bot
     {
-        internal readonly string Id, Faction;
+        internal readonly string Id, Faction, Tier;
         internal string Name;
         internal int Style;
-        internal Bot(string id, string name, string faction, int style)
-        { Id = id; Name = name; Faction = faction; Style = style; }
+        internal Bot(string id, string name, string faction, string tier, int style)
+        { Id = id; Name = name; Faction = faction; Tier = tier; Style = style; }
     }
 
     internal sealed class Build
@@ -69,14 +69,27 @@ namespace Reborn.Casual
             if ((File.GetAttributes(Settings) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
             if (new FileInfo(Settings).Length > 4096) throw new InvalidDataException();
             var lines = File.ReadAllLines(Settings, Encoding.UTF8);
-            if (lines.Length != Bots.Length + 1 || !(lines[0] == "auto" || Bots.Any(x => x.Id == lines[0])))
+            bool legacy = lines.Length == 8;
+            var saved = legacy ? Bots.Take(7).ToArray() : Bots;
+            if (lines.Length != saved.Length + 1 || !(lines[0] == "auto" || saved.Any(x => x.Id == lines[0])))
                 throw new InvalidDataException();
             Pick = lines[0];
-            foreach (var b in Bots)
+            foreach (var b in saved)
             {
                 string[] p = lines.Single(x => x.StartsWith(b.Id + "\t", StringComparison.Ordinal)).Split('\t');
                 if (p.Length != 3 || !ValidName(p[2]) || !Regex.IsMatch(p[1], "^[0-7]$")) throw new InvalidDataException();
                 b.Style = int.Parse(p[1]); b.Name = p[2];
+            }
+            // The first seven ids belong to the original pilot. Keep edited names
+            // even when one happens to match a newly introduced default.
+            if (legacy)
+            {
+                var used = new HashSet<string>(saved.Select(x => x.Name),StringComparer.OrdinalIgnoreCase);
+                foreach (var b in Bots.Skip(7))
+                {
+                    string original = b.Name;
+                    for (int n=2; !used.Add(b.Name); n++) b.Name = original + "-" + n;
+                }
             }
             if (Bots.Select(x => x.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Bots.Length)
                 throw new InvalidDataException();

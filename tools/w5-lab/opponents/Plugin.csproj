@@ -11,6 +11,6 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="MelonLoader"><HintPath>obj/refs/MelonLoader.dll</HintPath></Reference>
     <Reference Include="0Harmony"><HintPath>obj/refs/0Harmony.dll</HintPath></Reference>
-    <Compile Include="Club.cs;Plugin.cs;obj/Catalog.cs" />
+    <Compile Include="Club.cs;Difficulty.cs;Plugin.cs;obj/Catalog.cs" />
   </ItemGroup>
 </Project>

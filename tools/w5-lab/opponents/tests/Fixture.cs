@@ -45,8 +45,37 @@ namespace GwentAI.Practice
         public ulong AvatarId = 0, BorderId = 0, TitleId = 0;
         public string Name = "stock";
     }
+    class SearchSettings
+    {
+        public int Iterations=500,TimeBudgetMs=2000;
+        public double Extend=1.5,RootSample=0;
+        public object Prior=new();
+    }
+    record Tier(int Count,double Sample);
+    class Tiers
+    {
+        public static Tier Easy=new(200,1),Normal=new(500,0),Hard=new(0,0),Impossible=new(100000,0);
+        public static TierBudget Apply(Tier t,TierBudget b)
+        {
+            if (t.Count>0) b.Iterations=t.Count;
+            if (t.Sample>0) b.RootSample=t.Sample;
+            b.ThinkMs=2000;
+            return b;
+        }
+    }
+    struct TierBudget
+    {
+        public int ThinkMs,Iterations;
+        public double Extend,RootSample;
+        public TierBudget() { Extend=1.5; }
+    }
     class PracticeAI
     {
+        public static SearchSettings s_Settings=new();
+        public static Tier s_Tier=Tiers.Normal;
+        public static int s_ThinkMs=2000;
+        public static int ThinkMs()=>20000;
+        public static int Iterations()=>50000;
         public class GameRecord(object token)
         {
             public object m_Casual = token;
