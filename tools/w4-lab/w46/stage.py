@@ -142,6 +142,7 @@ changes["tools/local_profiles.py"] = local.encode("utf8")"""),
     runpy.run_path(str(LAB.parent / 'w5-lab/auto/stage.py'))['install'](platform, root, change)
     runpy.run_path(str(LAB.parent / 'w5-lab/session/stage.py'))['install'](platform, root, change)
     runpy.run_path(str(LAB / "w411/stage.py"))["install"](platform, root, change)
+    runpy.run_path(str(LAB.parent / 'w5-lab/opponents/stage.py'))['install'](platform, root, change)
 
 
 if __name__ == '__main__':

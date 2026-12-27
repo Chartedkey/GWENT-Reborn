@@ -68,7 +68,7 @@ def tests(root):
             raise AssertionError("symlink accepted")
         except OSError:
             pass
-    with zipfile.ZipFile(e.export(root,"macOS","0.1.8-test.46")) as z:
+    with zipfile.ZipFile(e.export(root,"macOS","0.1.8-test.47")) as z:
         assert z.testzip() is None
         assert not any(secret.encode() in z.read(n) for n in z.namelist())
         summary=json.loads(z.read("Summary.json"))
@@ -81,9 +81,9 @@ def tests(root):
     assert e.adaptive_workers(root,"hard",4,4,"Windows")== (1,0)
     assert e.adaptive_workers(root,"hard",2,4,"Windows")== (2,0)
     cli = [sys.executable,"-I","-B",e.__file__,"--root",str(root),"--platform","Windows",
-           "--version","0.3.3-test.56","--recommend","hard","4"]
+           "--version","0.3.3-test.57","--recommend","hard","4"]
     assert subprocess.check_output(cli).strip()==b"1 0"
-    with zipfile.ZipFile(e.export(root,"Windows","0.3.3-test.56")) as z:
+    with zipfile.ZipFile(e.export(root,"Windows","0.3.3-test.57")) as z:
         assert json.loads(z.read("Summary.json"))["matches"]==2
         assert not any(secret.encode() in z.read(n) for n in z.namelist())
 

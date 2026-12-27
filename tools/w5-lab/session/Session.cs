@@ -9,7 +9,7 @@
                 UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=package, RedirectStandardOutput=true
             };
             foreach (var arg in new[] {"-I","-B",Path.Combine(package,"tools","diagnostic_export.py"),
-                "--root",storage.Root,"--platform","Windows","--version","0.3.3-test.56",
+                "--root",storage.Root,"--platform","Windows","--version","0.3.3-test.57",
                 "--recommend", Tiers[difficulty], choice.ToString(System.Globalization.CultureInfo.InvariantCulture)})
                 info.ArgumentList.Add(arg);
             using var proc = Process.Start(info);
@@ -63,7 +63,7 @@
                 ru_text = text ? 1 : 0, ru_voice = voice ? 1 : 0
             };
             foreach (var arg in new[] {"-I","-B",Path.Combine(package,"tools","diagnostic_export.py"),
-                "--root",storage.Root,"--platform","Windows","--version","0.3.3-test.56",
+                "--root",storage.Root,"--platform","Windows","--version","0.3.3-test.57",
                 "--capture", JsonSerializer.Serialize(data)}) info.ArgumentList.Add(arg);
             using var proc = Process.Start(info);
             if (proc == null) return;

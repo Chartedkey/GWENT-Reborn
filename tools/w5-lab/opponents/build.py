@@ -60,6 +60,11 @@ def build(root):
     subprocess.run(["dotnet", "build", str(HERE / "Plugin.csproj"), "-c", "Release"], check=True)
     plugin = HERE / "bin/Release/net35/RebornOpponents.dll"
     shutil.copyfile(plugin, root / "tools" / plugin.name)
+    win = root / "windows/Core/OpponentSession.cs"
+    if win.exists():
+        text = win.read_text("utf8")
+        assert text.count("__OPPONENT_HASH__") == 1
+        win.write_text(text.replace("__OPPONENT_HASH__",hashlib.sha256(plugin.read_bytes()).hexdigest()),encoding="utf8")
     print("Compiled Casual module", hashlib.sha256(plugin.read_bytes()).hexdigest())
 
 
