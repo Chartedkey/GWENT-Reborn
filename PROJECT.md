@@ -1,22 +1,22 @@
 # GWENT: Reborn — состояние проекта и договорённости
 
-**Обновлено 27 декабря 2026 года (UTC).** В тестовом канале доступны Windows test.55 и macOS test.45. [W5.3.1 и W5.3.2 · Порядок проверки и состав архива](docs/research/W5_3_1_BOTS.md). [W5.3.3 · Hard, Impossible и очерёдность хода](docs/research/W5_3_3_BALANCE.md). [W5.3.4 · Пас, карты в руке и восемь партий с игровыми лимитами](docs/research/W5_3_4_BEHAVIOR.md). [W5.3.5 · Прогрев, альтернативы пасу и предупреждения симуляций](docs/research/W5_3_5_REVIEW.md). [W5.3.6 · Цена продолжения первого раунда](docs/research/W5_3_6_STRATEGY.md). [W5.3.7 · Запас к следующему раунду](docs/research/W5_3_7_POSITION.md). [W5.3.8 · Тактика](docs/research/W5_3_8_TACTICS.md). [W5.4 · Два особых соперника](docs/research/W5_4_SPECIAL_BOTS.md).
+**Обновлено 27 декабря 2026 года (UTC).** В тестовом канале доступны Windows test.56 и macOS test.46. Выпущен Reborn Server 0.2.18. [W5.3.1 и W5.3.2 · Порядок проверки и состав архива](docs/research/W5_3_1_BOTS.md). [W5.3.3 · Hard, Impossible и очерёдность хода](docs/research/W5_3_3_BALANCE.md). [W5.3.4 · Пас, карты в руке и восемь партий с игровыми лимитами](docs/research/W5_3_4_BEHAVIOR.md). [W5.3.5 · Прогрев, альтернативы пасу и предупреждения симуляций](docs/research/W5_3_5_REVIEW.md). [W5.3.6 · Цена продолжения первого раунда](docs/research/W5_3_6_STRATEGY.md). [W5.3.7 · Запас к следующему раунду](docs/research/W5_3_7_POSITION.md). [W5.3.8 · Тактика](docs/research/W5_3_8_TACTICS.md). [W5.4 · Два особых соперника](docs/research/W5_4_SPECIAL_BOTS.md).
 
 Цель проекта — сохранить опыт GWENT Open Beta 0.9.24.3.432 для автономной и совместной игры. Сохраняем оригинальные правила и по возможности используем штатные экраны и серверные контракты.
 
 [Что работает](#что-работает) · [Приёмка](#приёмка) · [Планы](#планы) · [Журнал решений](#журнал-решений) · [Архив](#архив)
 
-[W4.11 · Выбор из 78 стартовых колод](docs/research/W4_11_STARTERS.md) реализован в кандидатах для Windows и macOS. Для 68 дополнительных составов при первом подключении нужен Reborn Server 0.2.18. В канал эти версии пока не выпущены.
+[W4.11 · Выбор из 78 стартовых колод](docs/research/W4_11_STARTERS.md) выпущен для обеих платформ. Для первого подключения с любым из 78 составов сначала обновите Reborn Server до 0.2.18. Следующий этап — [W5.4.1 · Профили соперников и выбор колод](docs/research/W5_4_SPECIAL_BOTS.md).
 
 ## Текущие версии
 
-Лаунчеры можно обновлять независимо. Для W5.3.1 и W5.3.2 менять сервер или пакет русской озвучки 1.0.1 не требуется.
+В автономном режиме можно обновить лаунчеры независимо. Пакет русской озвучки 1.0.1 продолжает работать.
 
 | Выпуск | Канал | Проверки |
 | --- | --- | --- |
-| [Reborn Server 0.2.17](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/server-win-v0.2.17) | Обычный, Windows x64 | [Публикация](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/51957075829) |
-| [Windows 0.3.3-test.55](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/v0.3.3-test.55) | Тестовый | [Сборка и проверки](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/51990736288) · [Публикация](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/51992395713) |
-| [macOS 0.1.8-test.45](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/mac-v0.1.8-test.45) | Тестовый | [Сборка и проверки](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/51990736288) · [Публикация](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/51992396070) |
+| [Reborn Server 0.2.18](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/server-win-v0.2.18) | Обычный, Windows x64 | [Публикация](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52166824667) |
+| [Windows 0.3.3-test.56](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/v0.3.3-test.56) | Тестовый | [Сборка и проверки](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52143816090) · [Публикация](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52167027543) |
+| [macOS 0.1.8-test.46](https://github.com/Chartedkey/GWENT-Reborn/releases/tag/mac-v0.1.8-test.46) | Тестовый | [Сборка и проверки](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52143816090) · [Публикация](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52167042974) |
 
 ## Что работает
 
@@ -33,8 +33,14 @@
 ### W4.11 · Стартовая колода нового профиля
 
 - [x] Сверить 78 вариантов на обеих платформах и проверить первую привязку, повтор запроса, смену профилей и чтение состава для боя.
-- [ ] Повторить серверную проверку mac-adapter-proof на Apple Silicon после восстановления доступности машин GitHub.
-- [ ] После отдельного согласования обновить сначала Reborn Server до 0.2.18, затем лаунчеры до Windows test.56 и macOS test.46. Пройти [ручную проверку](docs/research/W4_11_STARTERS.md#проверка-после-выпуска).
+- [x] [Проверка сети на Apple Silicon](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52142348255) и [перенос профилей](https://github.com/Chartedkey/GWENT-Reborn/actions/runs/52166398162) на обеих платформах.
+- [x] Обновить сервер через панель с 0.2.17 до 0.2.18 на стенде. Проверить службу, данные и папку отката. Выпустить оба лаунчера в тестовый канал.
+- [ ] Пройти [ручную проверку](docs/research/W4_11_STARTERS.md#проверка-после-выпуска).
+
+### W5.4 · Соперники в Casual
+
+- [x] [W5.4.1 · Сверка составов](docs/research/W5_4_SPECIAL_BOTS.md). У Стратега пять близких пар и девять колод Нильфгаарда из двенадцати. У Экспериментатора представлены все пять фракций.
+- [ ] Проверить постоянный ID соперника, историю встреч после переименования и выбор отличающейся колоды в следующей партии.
 
 ### W5.3.8 · Завершение исследования тактики
 
@@ -506,6 +512,7 @@
 | 27.12.2026 | W5.3.7 | Основная серия и отдельная проверка второго хода завершены. 128 зачётных матчей и 14 диагностических повторов. В обеих сериях итог одинаков у двух версий. Поправка остаётся на стенде. |
 | 27.12.2026 | W5.3.8 | 108 прогонов на стенде. Сверены файлы 78 колод. К W5.4 зафиксированы роли двух особых соперников из V51. Изменения в исследовательской ветке и документации. |
 | 27.12.2026 | W4.11 | Владелец согласовал выбор любого варианта из галереи при создании нового профиля W4. Разница стоимости и размера допустима. После W4.11 возвращаемся к W5.4. |
+| 27.12.2026 | W4.11 · публикация | По согласованию с владельцем после проверок выпущен Reborn Server 0.2.18, затем Windows test.56 и macOS test.46. Начата сверка колод для W5.4. |
 
 ### Как вести этот файл
 
