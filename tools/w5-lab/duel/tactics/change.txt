@@ -1,0 +1,51 @@
+            if(side.Tier=="impossible" && !Trial.found && decision.Stat.Round>=1 &&
+               decision.Stat.Request.ToString()==(config.Test=="target"?"TargetCards":"PlayCard")){
+                var me=game.PlayerManager.GetPlayer(seat);
+                bool nested=result.Next!=null && result.Action.Kind==OptionKind.Card;
+                var chosen=nested?result.Next:result.Action;
+                var ranked=nested?result.NextRoot:result.Root;
+                bool target=config.Test=="target";
+                if(chosen!=null && ranked!=null && chosen.Move!=null && chosen.Card!=null && !chosen.Hidden &&
+                   chosen.Kind==(target?OptionKind.Target:OptionKind.Play) &&
+                   (!target || (decision.Request is RequestCardTargetsAction rq && rq.MaxTargets==1)) &&
+                   Tactical.OnBoard(chosen)){
+                    var legal=nested?Actions.Legal(decision.Request,me,new List<string>{result.Action.Key},
+                        settings.GroupPlays,neighbourSlots:settings.NeighbourSlots):decision.Legal;
+                    var current=ranked.FirstOrDefault(x=>x.Key==chosen.Key);
+                    int best=-1;
+                    GameAction? replacement=null;
+                    for(int i=0;i<ranked.Count;i++){
+                        var x=ranked[i];
+                        if(x.Key==chosen.Key || x.Visits<1 || (best>=0 && x.Visits<=ranked[best].Visits)) continue;
+                        var other=legal.FirstOrDefault(c=>c.Key==x.Key);
+                        if(other==null || other.Move==null || other.Card==null || other.Hidden ||
+                           other.Kind!=chosen.Kind || other.Side!=chosen.Side || !Tactical.OnBoard(other)) continue;
+                        if(target){
+                            if(other.Move.CardId==chosen.Move.CardId) continue;
+                        }else{
+                            if(other.Move.CardId!=chosen.Move.CardId) continue;
+                            if(config.Test=="row" ? other.Location==chosen.Location :
+                               (other.Location!=chosen.Location || other.Index==chosen.Index)) continue;
+                        }
+                        best=i;
+                        replacement=other;
+                    }
+                    if(current!=null && current.Visits>0 && best>=0 && replacement!=null){
+                        var alt=ranked[best];
+                        Trial.found=true;
+                        Emit("POINT",new {seat=seat.ToString(),state,index=decision.Stat.Index,seed=decision.Seed,
+                            nested,oldKey=chosen.Key,newKey=replacement.Key,
+                            before=chosen.Location.ToString(),after=replacement.Location.ToString(),
+                            pos1=chosen.Index,pos2=replacement.Index,side=chosen.Side.ToString(),
+                            id1=chosen.Move.CardId,id2=replacement.Move.CardId,
+                            card=chosen.Card.Template.Id,otherCard=replacement.Card.Template.Id,
+                            visits=current.Visits,mean=current.Mean,alternative=alt.Visits,estimate=alt.Mean});
+                        if(config.ContinuePlay) {
+                            if(nested) result.Next=replacement;
+                            else RootChoice.Promote(result,best,decision.Request,me,settings,decision.Legal);
+                            var applied=nested?result.Next:result.Action;
+                            if(applied==null || applied.Key!=replacement.Key) throw new InvalidDataException("alternative mismatch");
+                        }
+                    }
+                }
+            }
