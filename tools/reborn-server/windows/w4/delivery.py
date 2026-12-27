@@ -9,7 +9,7 @@ import matches
 import quests
 import rewards
 from economy import _inventory, _opening
-from kegs import CARDS
+from kegs import DECK_CARDS as CARDS
 from progression import _record, verified_owner
 from profile_contract import encode, number, parse, shape, text, require
 from store import Conflict, uuid_text

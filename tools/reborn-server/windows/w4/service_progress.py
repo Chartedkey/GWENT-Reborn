@@ -78,8 +78,7 @@ class Service:
             shape(args, ('nickname', 'catalog', 'choice', 'digest'))
             nickname = args['nickname']
             text(nickname, 40)
-            require(nickname.strip() == nickname and args['catalog'] == w4.VERSION and
-                    args['choice'] in w4.CANDIDATES)
+            require(nickname.strip() == nickname and w4.accepts_catalog(args['catalog'], args['choice']))
             seed = w4._initial(int(local), args['choice'])
             require(encode(seed, int(local))[1] == args['digest'])
             # Retry a lost reply using the same (approved installation, local ID).

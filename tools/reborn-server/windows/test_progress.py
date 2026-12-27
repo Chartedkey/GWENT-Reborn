@@ -65,6 +65,32 @@ class Integration(unittest.TestCase):
     def view(self, user):
         return self.send('profile-view', id=user['profile'])
 
+    def test_catalog_binding(self):
+        import delivery
+        self.assertEqual((len(w4.LEGACY), len(w4.CANDIDATES)), (10, 78))
+        for i, key in enumerate(w4.CANDIDATES):
+            with self.subTest(key=key):
+                local = str(500 + i)
+                body = bind("1", local, i, f"Starter {i}")
+                args = body["args"]
+                args["catalog"] = w4.LEGACY_VERSION
+                if key not in w4.LEGACY:
+                    with self.assertRaises(ValueError):
+                        self.link(self.home, body)
+                    args["catalog"] = w4.VERSION
+                result = self.link(self.home, body)
+                args["catalog"] = w4.VERSION
+                self.assertEqual(result, self.link(self.home, body))
+                user = dict(body, profile=result["profile"])
+                data = self.link(self.home, packet(user))["result"]["snapshot"]["data"]
+                self.assertEqual(data, w4._initial(int(local), key))
+                deck, = data["decks"]
+                delivery.edit(data, 1, deck["name"], [r["id"] for r in deck["user_cards"]])
+        bad = bind("1", "599", 11)
+        bad["args"]["digest"] = bind("1", "599", 12)["args"]["digest"]
+        with self.assertRaises(ValueError):
+            self.link(self.home, bad)
+
     def test_collection_commands(self):
         import delivery
         def sync(*events):

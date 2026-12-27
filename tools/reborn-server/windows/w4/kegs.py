@@ -39,6 +39,9 @@ def load_pool():
 
 
 CARDS, POOLS = load_pool()
+# Poor Infantry (200234) is in Radovid's roster, outside the 479 rollable
+# templates. Allow the original non-premium copies in inventory and decks only.
+DECK_CARDS = {**CARDS, 200234: Template(2, 2, 8)}
 
 
 def basic_rarity(rng):

@@ -8,13 +8,20 @@ from profile_contract import encode, parse
 from profile_recovery import now
 from store import connection, get_profile, uuid_text
 
-# A trusted, pinned *test* catalog. The caller only supplies a key and a version.
+# A trusted, pinned W4.11 catalog. The caller only supplies a key and a version.
 _fixture = Path(__file__).with_name("candidates.json").read_bytes().replace(b"\r\n", b"\n")
 VERSION = sha256(_fixture).hexdigest()
-if VERSION != "bab0bfb53769a5178fca56af4776c0e08937fb373ea6dd76d64ca0e754a24442":
+if VERSION != "73d83e28d5abd957fb659cea0f09e015bd3358db5cd53dee373a763bf2e6cc56":
     raise ValueError("Unexpected W3.4 fixture")
 _catalog = parse(_fixture)
-CANDIDATES = tuple(_catalog["decks"])
+LEGACY_VERSION = "bab0bfb53769a5178fca56af4776c0e08937fb373ea6dd76d64ca0e754a24442"
+LEGACY = tuple(_catalog["legacy"])
+CANDIDATES = LEGACY + tuple(key for key in _catalog["decks"] if key not in LEGACY)
+
+
+def accepts_catalog(version, choice):
+    return ((version == VERSION and choice in CANDIDATES)
+            or (version == LEGACY_VERSION and choice in LEGACY))
 RULES = "w4-lab-4"
 
 

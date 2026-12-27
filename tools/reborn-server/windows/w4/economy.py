@@ -5,7 +5,7 @@ import json
 from random import SystemRandom
 from typing import NamedTuple
 
-from kegs import CARDS, awarded, roll
+from kegs import CARDS, DECK_CARDS, awarded, roll
 from progression import Reconcile, _record, verified_owner
 from profile_contract import encode, parse, shape
 from store import Conflict, uuid_text
@@ -43,10 +43,10 @@ def _change(data, currency, delta):
 
 def _definition(full_id):
     template, premium = divmod(full_id, 100)
-    if template not in CARDS or premium not in (0, 1):
+    if template not in DECK_CARDS or premium not in (0, 1) or (premium and template not in CARDS):
         raise ValueError("Unknown definition")
     return dict(id=full_id, card_template_id=template, premium=bool(premium),
-                rarity=CARDS[template].rarity, is_deleted=False)
+                rarity=DECK_CARDS[template].rarity, is_deleted=False)
 
 
 def _add(data, full_id):
@@ -75,6 +75,8 @@ def _spares(data, copies, requested=None):
     used = {ref["id"] for d in data["decks"] for ref in d["user_cards"]}
     spare, keep = {}, {}
     for full_id, ids in copies.items():
+        if full_id // 100 not in CARDS:
+            continue
         limit = CARDS[full_id // 100].limit
         if len(ids) <= limit:
             continue
@@ -117,6 +119,8 @@ def _collection(data, action, args):
         if type(cid) is not int or cid not in owned:
             raise ValueError("Missing card instance")
         full_id = owned[cid]
+        if full_id // 100 not in CARDS:
+            raise ValueError("Starter-only instance")
         spec = CARDS[full_id // 100]
         if action == "upgrade":
             if full_id % 100 or len(copies[full_id + 1]) >= spec.limit:
