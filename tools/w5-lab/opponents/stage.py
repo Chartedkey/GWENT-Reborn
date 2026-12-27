@@ -50,4 +50,4 @@ def install(platform, root, change):
         ('"$root/tools/RebornVoice.C2.dll" "$resources/mac/session-assets/"',
          '"$root/tools/RebornVoice.C2.dll" "$root/tools/RebornOpponents.dll" "$resources/mac/session-assets/"'),
         ('    "ai_sha256": hashlib.sha256(','''    "opponents_sha256": hashlib.sha256((root / "RebornOpponents.dll").read_bytes()).hexdigest(),
-    "ai_sha256": hashlib.sha256(')])
+    "ai_sha256": hashlib.sha256(''')])
