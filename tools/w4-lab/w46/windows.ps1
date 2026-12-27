@@ -9,6 +9,8 @@ curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github
 if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '9eec088b0c2135ced1b7c9596b64166049bab71ef94ce54143ba11bc523d4434') { throw 'Baseline mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath $core
 if ((Get-FileHash "$core/runtime/ai/dist/GwentAI.dll").Hash -ne '06f537d507333787d09872bdcd894d435f7af5d3643020feb59e00d45c184988') { throw 'Unexpected AI' }
+dotnet run --project tools/w5-lab/opponents/tests/Tests.csproj -c Release --no-build -- "$core/runtime/ai/dist/GwentAI.dll"
+if ($LASTEXITCODE) { throw 'Unexpected Casual plugin contract' }
 dotnet run --project tools/w5-lab/auto/check.csproj -c Release "-p:Candidate=$PWD/candidate"
 if ($LASTEXITCODE) { throw 'W5.2 checks failed' }
 Push-Location candidate/windows
@@ -16,6 +18,7 @@ dotnet build Launcher/Launcher.csproj -c Release -p:Version=$version -p:DebugTyp
 if ($LASTEXITCODE) { throw 'Launcher build failed' }
 python -X utf8 -B tools/BuildUnifiedCandidate.py "$core" Launcher/bin/Release/net10.0-windows assets --presence
 if ($LASTEXITCODE) { throw 'Packaging failed' }
+if ((Get-FileHash "$core/tools/RebornOpponents.dll").Hash -ne (Get-FileHash "../tools/RebornOpponents.dll").Hash) { throw 'Casual module not packaged' }
 $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate',$version
 if ($verification.ExitCode) { throw 'Package integrity failed' }
 $bundle = $core

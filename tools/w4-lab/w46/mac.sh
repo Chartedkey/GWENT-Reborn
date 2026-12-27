@@ -15,11 +15,13 @@ cp candidate/tools/{profile_sync,profile_contract}.py "$assets/"
 cp candidate/tools/lan-core/{backend,bridge,linked,wire}.py "$assets/lan/"
 cp candidate/tools/lan-core/client/{RebornLan.dll,RebornLan.sha256} "$assets/"
 echo "1a19ca908a9488eabbd18c91ba42de040e9f7b4c4e86e1e86fa04c91b9bad61f  $assets/GwentAI.dll" | shasum -a 256 -c -
+dotnet run --project tools/w5-lab/opponents/tests/Tests.csproj -c Release --no-build -- "$assets/GwentAI.dll"
 bash candidate/mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/pilot" 0.1.8-test.47 "$assets"
 cp "$RUNNER_TEMP/pilot/GWENT-Reborn-macOS-Storage-arm64.zip" artifacts/W46-launcher-mac-arm64.zip
 /usr/bin/ditto -x -k artifacts/W46-launcher-mac-arm64.zip "$RUNNER_TEMP/check"
 checked="$RUNNER_TEMP/check/GWENT Reborn/GWENT Reborn.app"
 /usr/bin/codesign --verify --deep --strict "$checked"
+cmp candidate/tools/RebornOpponents.dll "$checked/Contents/Resources/mac/session-assets/RebornOpponents.dll"
 "$checked/Contents/MacOS/GWENT Reborn" --reborn-ci-profiles
 "$checked/Contents/MacOS/GWENT Reborn" --reborn-ci-lan voice
 "$checked/Contents/Resources/python/bin/python3" -B tools/w4-lab/w46/voice-c2/check_mac.py "$checked/Contents/Resources/mac"

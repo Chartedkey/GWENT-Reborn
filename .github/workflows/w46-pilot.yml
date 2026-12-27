@@ -92,6 +92,8 @@ jobs:
           global-json-file: windows/global.json
       - name: Build Casual plugin against pinned loader
         run: python -I -X utf8 -B tools/w5-lab/opponents/build.py candidate
+      - name: Check Casual roles, real callback code with fixtures, storage and selection
+        run: dotnet run --project tools/w5-lab/opponents/tests/Tests.csproj -c Release
       - name: Test Windows voice output with synthetic PCM or no device
         if: runner.os == 'Windows'
         run: dotnet run --file tools/w4-lab/w46/voice-c2/CheckWave.cs -- candidate/tools/RebornVoice.C2.dll
