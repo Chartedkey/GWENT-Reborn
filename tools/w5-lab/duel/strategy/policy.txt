@@ -1,0 +1,19 @@
+// Lab only, synchronous local search, one game at a time.
+static class Trial {
+    public static bool found;
+    static int salt;
+    public static void Begin(int variant) {
+        found=false;
+        salt=variant;
+    }
+    public static void Install() {
+        var h=new HarmonyLib.Harmony("reborn.lab.w536.continuations");
+        h.Patch(typeof(FairAgent).GetMethod("Respond",new[]{typeof(GameController),typeof(Player),typeof(ARequestAction),typeof(Func<int,int>)}),
+            prefix:new HarmonyLib.HarmonyMethod(typeof(Trial),nameof(Wrap)));
+    }
+    static void Wrap(ref Func<int,int> __3) {
+        if(salt==0) return;
+        var original=__3;
+        __3=index=>original(index) ^ (found?salt:0);
+    }
+}

@@ -1,0 +1,67 @@
+// Independent observer for the old games. Never change requests, cards or rewards.
+static class Watch {
+    static GwentAI.Sim.Playout? current;
+    static int plays, warnings, affected, ended, affectedEnded, after, targets, changed, changedAtWarning;
+    static Card? target;
+    static string? lastPlay, example;
+    static (int power,int armor,object location) atWarning;
+    static string State((int power,int armor,object location) t) =>
+        $"{t.power}/{t.armor}/{t.location}";
+    static (int power,int armor,object location) prior;
+    static bool marked,advanced,hasTarget;
+    static (int,int,object) Snapshot(Card card) =>
+        (card.Data.Power.CurrentPower,card.Data.Power.CurrentArmor,card.Position.Location);
+
+    public static void Install(){
+        var h=new HarmonyLib.Harmony("reborn.lab.w536.observe");
+        HarmonyLib.HarmonyMethod Method(string name)=>new(typeof(Watch),name);
+        h.Patch(typeof(GwentAI.Sim.Playout).GetMethod("Run"),prefix:Method(nameof(Start)),postfix:Method(nameof(End)));
+        h.Patch(typeof(GwentAI.Sim.Move).GetMethod("Apply"),prefix:Method(nameof(Action)));
+    }
+    static void Start(GwentAI.Sim.Playout __instance){
+        if(current!=null)throw new InvalidOperationException("nested simulation");
+        current=__instance; plays++; lastPlay=null; marked=advanced=hasTarget=false;target=null;
+    }
+    static void Action(GwentAI.Sim.Move __instance,Player __0,ARequestAction __1){
+        if(current==null || __0 is not SimPlayer)return;
+        if(!ReferenceEquals(current.Game,__0.CurrentGameController))throw new InvalidOperationException("mixed boards");
+        if(marked && !advanced){
+            advanced=true;after++;
+            if(hasTarget && target!=null && !prior.Equals(Snapshot(target))){
+                changed++;
+                if(example==null && lastPlay!=null)
+                    example=$"{plays} {lastPlay} -> {target.Template.Id} {State(prior)} {State(atWarning)} {State(Snapshot(target))}";
+            }
+        }
+        if(marked || __instance.Kind==GwentAI.Sim.EMoveKind.FinishTargets)return;
+        target=null;
+        if(__instance.Kind==GwentAI.Sim.EMoveKind.Play){
+            var card=current.Game.CardManager.GetCard(__instance.CardId);
+            lastPlay=card?.Template.Id.ToString();
+        }else if(__instance.Kind!=GwentAI.Sim.EMoveKind.Target) lastPlay=null;
+        if(__instance.Kind==GwentAI.Sim.EMoveKind.Target && __1 is RequestCardTargetsAction req && req.MaxTargets==1){
+            target=current.Game.CardManager.GetCard(__instance.CardId);
+            if(target!=null)prior=Snapshot(target);
+        }
+    }
+    public static void Signal(){
+        if(current==null)return;
+        warnings++;
+        if(marked)return;
+        affected++;marked=true;
+        hasTarget=target!=null;
+        if(target!=null){
+            targets++;atWarning=Snapshot(target);
+            if(!prior.Equals(Snapshot(target)))changedAtWarning++;
+        }
+    }
+    static void End(bool __result){
+        if(__result){ended++; if(marked)affectedEnded++;}
+        current=null;target=null;
+    }
+    public static void Stats(){
+        Console.WriteLine("OBS "+JsonSerializer.Serialize(new{plays,warnings,affected,ended,affectedEnded,after,targets,changedAtWarning,changed,example}));
+        example=null;
+        plays=warnings=affected=ended=affectedEnded=after=targets=changedAtWarning=changed=0;
+    }
+}

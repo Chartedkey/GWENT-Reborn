@@ -1,0 +1,26 @@
+            var original=FairAgent.Seed(config.Seed,seat,decision.Stat.Index);
+            int expected=original ^ (Trial.found?config.Salt:0);
+            if(expected!=decision.Seed) throw new InvalidDataException("continuation seed mismatch");
+            if(side.Tier=="impossible" && !Trial.found && decision.Stat.Round==1 &&
+               decision.Stat.Request.ToString()=="PlayCard" && decision.Prefix.Count==0 && result.Action.Key=="pass"){
+                var me=game.PlayerManager.GetPlayer(seat);
+                if(!me.OpponentPlayer.HasPassed && me.CurrentScore>me.OpponentPlayer.CurrentScore) {
+                    var best=-1;
+                    for(int i=0;i<result.Root.Count;i++){
+                        var x=result.Root[i];
+                        if(x.Key=="pass" || x.Visits<=0 || (best>=0 && x.Visits<=result.Root[best].Visits))continue;
+                        if(decision.Legal.Any(step=>step.Key==x.Key))best=i;
+                    }
+                    var pass=result.Root.FirstOrDefault(x=>x.Key=="pass");
+                    if(best>=0){
+                        var alt=result.Root[best];
+                        Trial.found=true;
+                        var stamp=Stopwatch.GetTimestamp();
+                        if(config.ContinuePlay)RootChoice.Promote(result,best,decision.Request,me,settings,decision.Legal);
+                        var us=Stopwatch.GetElapsedTime(stamp).TotalMicroseconds;
+                        Emit("POINT",new {seat=seat.ToString(),state,index=decision.Stat.Index,seed=decision.Seed,
+                            passVisits=pass?.Visits,passMean=pass?.Mean,alt=alt.Key,altVisits=alt.Visits,altMean=alt.Mean,
+                            tie=result.TieBreak,us});
+                    }
+                }
+            }
