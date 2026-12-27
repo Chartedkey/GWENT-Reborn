@@ -1,0 +1,5 @@
+game,no_request,in_stack,unfinished,plays,warnings,affected,ended,affectedEnded,after,targets,changedAtWarning,changed,example
+9301-P1-hard,106,0,0,2140,106,104,591,35,104,104,98,104,51 201618 -> 122317 8/4/Siege 7/0/Siege 7/0/Siege
+9302-P1-hard,0,20,0,2520,20,20,897,0,20,20,20,20,
+9303-P1-hard,15,40,0,2120,55,55,830,12,52,55,52,52,68 122318 -> 200038 7/0/Melee 7/0/Melee 4/0/Siege
+9304-P1-hard,19,0,0,2420,19,17,1083,0,17,17,17,17,71 152202 -> 152214 13/0/Siege 5/0/Siege 5/0/Siege
