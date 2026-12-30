@@ -1,7 +1,7 @@
-name: W5.4.1 · Casual opponents
+name: W5.5.3 · Progression and defaults
 on:
   push:
-    branches: [dev/w541]
+    branches: [dev/w553]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
