@@ -24,6 +24,8 @@ with tempfile.TemporaryDirectory() as home:
     game.sync()
     pack=game.execute('open')
     game.execute('choose',opening=pack['opening'],index=1)
+    game.device.manage(dict(kind="equip",value=40001),at=m.now())
+    game.sync()
     expected=game.device.view(m.now())['data']
     subprocess.run(['dotnet','build',str(server/'proof-link/Test.csproj'),'-c','Release',
                     '-o',str(root/'out'),'--disable-build-servers','-p:NuGetAudit=false'],
@@ -38,4 +40,10 @@ with tempfile.TemporaryDirectory() as home:
         check(again.owner[2]==play['w4'],'stable account')
         check(not again.sync()['conflicts'],'conflict')
         check(again.device.view(m.now())['data']==expected,'changed data')
+        check(again.device.view(m.now())['collection48']['appearance']=={'Avatar':40001}, 'lost avatar')
+        again.device.manage(dict(kind='equip',value=30000), at=m.now())
+        check(not again.sync()['conflicts'], 'border rejected')
+        final=m.Session(root,cfg,uid)
+        final.sync()
+        check(final.device.view(m.now())['collection48']['appearance']=={'Avatar':40001,'Border':30000}, 'lost border')
         print('PASS first collection over authenticated DeviceLink and second login')

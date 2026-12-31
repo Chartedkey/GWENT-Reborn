@@ -109,7 +109,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(game.device.view(m.now())['data']['experience'],125)
         return game
 
-    def test_offline_http(self):
+    def backend_fixture(self):
         from unittest.mock import patch
         from hashlib import sha256
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'checks'))
@@ -142,6 +142,10 @@ class Journey(unittest.TestCase):
                     cache.conn.close()
                     cache.conn=None
             return scope
+        return serve,boot
+
+    def test_offline_http(self):
+        serve,boot=self.backend_fixture()
         account=f'/users/{self.uid}'
         login=dict(id=self.uid,username='Новичок')
         scope=boot()
@@ -217,4 +221,5 @@ class Journey(unittest.TestCase):
         self.assertEqual(game.account.read()['data']['experience'],125)
 
 
-unittest.main(argv=[sys.argv[0]],verbosity=2)
+if __name__ == '__main__':
+    unittest.main(argv=[sys.argv[0]],verbosity=2)
