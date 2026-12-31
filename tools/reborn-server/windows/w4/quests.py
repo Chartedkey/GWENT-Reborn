@@ -1,7 +1,7 @@
 """One server calendar per profile. All changes run in the caller's transaction."""
 from datetime import date, datetime, timedelta, timezone
-from random import SystemRandom
-from uuid import uuid4
+from solo_draws import drawing
+from solo_draws import quest_id
 
 import rewards
 from economy import _change
@@ -22,9 +22,9 @@ def stamp(instant):
 
 def create(day, issued, start, end):
     active, spare = [], []
-    rng = SystemRandom()
+    rng = drawing()
     for difficulty, ore, matches, wins in SLOTS:
-        pair = [dict(id=str(uuid4()), difficulty=difficulty, ore=ore, kind=kind,
+        pair = [dict(id=str(quest_id()), difficulty=difficulty, ore=ore, kind=kind,
                      target=target, progress=0) for kind, target in (("play", matches), ("win", wins))]
         rng.shuffle(pair)
         active.append(pair[0])

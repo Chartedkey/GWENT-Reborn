@@ -100,6 +100,9 @@ class Service:
         require(type(local) is str and local.isascii() and local.isdecimal() and
                 len(local) <= 19 and str(int(local)) == local and 0 < int(local) < 2**63)
         if body['action'] == 'bind':
+            if 'transfer' in body['args']:
+                from first_import import handle
+                return handle(self,installation,player,local,body['profile'],body['args'])
             return self.bind(installation, local, body['profile'], body['args'])
         session, _ = self.owner(installation, local)
         require(session[2] == uuid_text(body['profile']) and body['action'] != 'start')

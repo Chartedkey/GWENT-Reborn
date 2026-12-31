@@ -2,7 +2,7 @@
 from collections import defaultdict
 from copy import deepcopy
 import json
-from random import SystemRandom
+from solo_draws import drawing
 from typing import NamedTuple
 
 from kegs import CARDS, DECK_CARDS, awarded, roll
@@ -212,7 +212,7 @@ def _apply(data, action, args, request, opening, player):
         if count < 1:
             raise ValueError("No unopened keg")
         inventory[item] = count - 1
-        offers = roll(SystemRandom())
+        offers = roll(drawing())
         if item == PREMIUM:
             offers = [fid // 100 * 100 + 1 for fid in offers]
         # Do not consume a keg if even one branch cannot fit the portable format.

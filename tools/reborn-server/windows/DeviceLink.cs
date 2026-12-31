@@ -413,7 +413,8 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 }
                 var reply=await sync(new {owner.installation,owner.player,body});
                 if(!reply.GetProperty("ok").GetBoolean()){res.StatusCode=422;return;}
-                if(binding)
+                if(binding && !(body.TryGetProperty("args",out var transferArgs) &&
+                    transferArgs.ValueKind == JsonValueKind.Object && transferArgs.TryGetProperty("transfer",out _)))
                 {
                     lock(gate)
                     {

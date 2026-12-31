@@ -2,7 +2,7 @@
 from copy import deepcopy
 from datetime import timezone
 import json
-from random import SystemRandom
+from solo_draws import drawing
 
 import rewards
 import quests
@@ -69,7 +69,7 @@ def _credit(db, match, seat, uid, head, result, eligible):
     for period, marks in (("lifetime", plan["levels"]), (match["day"], plan["thresholds"])):
         db.executemany("INSERT INTO w4_grant VALUES (?,?,?,?)",
                        [(uid, period, mark, match["id"]) for mark in marks])
-    grants = rewards.apply(data, plan, SystemRandom())
+    grants = rewards.apply(data, plan, drawing())
     grants.extend(quests.credit(db, uid, match, result["winner"] == seat, data, eligible))
     # Rewards can arrive during an open keg. Preserve capacity for every possible pick.
     opening = _opening(db, uid, head)
