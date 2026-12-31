@@ -29,7 +29,9 @@ class FirstDay(unittest.TestCase):
     def setUp(self):
         folder=tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root=Path(folder.name).absolute()
+        # On macOS TMPDIR may start with /var, an alias for /private/var.
+        # Canonicalize only the private temporary root created by this fixture.
+        self.root=Path(folder.name).resolve(strict=True)
         self.uid=12345
         self.local=solo.Local(self.root/'solo.sqlite3')
         self.at=datetime(2026,1,1,12,tzinfo=timezone.utc)
