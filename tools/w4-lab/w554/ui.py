@@ -1,5 +1,5 @@
 """First Play and profile menu share the existing verified gallery."""
-def install(root,edit):
+def install(root,edit,platform):
     profile=root/'tools/w44_profiles.py'
     edit(profile,"        profiles.append(dict(id=uid, name=name, token=digest(payload), linked=bool(payload['sync'])))",
          """        waiting=False
@@ -9,10 +9,12 @@ def install(root,edit):
             with connect(solo_path,read_only=True) as account:
                 waiting=account.execute('SELECT seal FROM solo').fetchone()[0] is not None
         profiles.append(dict(id=uid, name=name, token=digest(payload), linked=bool(payload['sync']),waiting=waiting))""")
-    if (root/'windows/Launcher').is_dir():
+    if platform=='windows':
         windows(root/'windows/Launcher',edit)
-    else:
+    elif platform=='mac':
         mac(root/'mac/app/main.swift',edit)
+    else:
+        raise ValueError(platform)
 
 
 def windows(folder,edit):

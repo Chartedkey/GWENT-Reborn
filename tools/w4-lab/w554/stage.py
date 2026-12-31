@@ -143,6 +143,6 @@ if __name__=='__main__':
         server(Path(root))
     elif mode=='client':
         client(Path(root),Path(extra[0]))
-        runpy.run_path(str(HERE/'ui.py'))['install'](Path(root),edit)
+        runpy.run_path(str(HERE/'ui.py'))['install'](Path(root),edit,extra[1])
     else:
         raise ValueError(mode)

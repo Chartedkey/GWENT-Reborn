@@ -61,7 +61,7 @@ jobs:
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
       - name: Stage offline progression and first-run gallery
-        run: python -I -X utf8 -B tools/w4-lab/w554/stage.py client candidate paired-server
+        run: python -I -X utf8 -B tools/w4-lab/w554/stage.py client candidate paired-server ${{ matrix.platform }}
       - name: Verify 78 local starter profiles and archive integrity
         run: python -X utf8 -B tools/w4-lab/w44/check_accounts.py candidate
       - name: Verify multi-session diagnostics, privacy and adaptive limits
@@ -129,7 +129,7 @@ jobs:
       - name: Prepare server with first-sync support
         run: python -I -X utf8 -B tools/w4-lab/w554/stage.py server paired-server
       - name: Verify first launch and two-phase handoff with independent server process
-        run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate paired-server
+        run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate paired-server schema
       - name: Verify the original server integration suite
         run: python -I -X utf8 -B paired-server/tools/reborn-server/windows/test_progress.py
       - name: Build updated DeviceLink and server

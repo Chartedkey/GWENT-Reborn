@@ -109,6 +109,54 @@ class Journey(unittest.TestCase):
         self.assertEqual(game.device.view(m.now())['data']['experience'],125)
         return game
 
+    def test_offline_http(self):
+        from unittest.mock import patch
+        from hashlib import sha256
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'checks'))
+        from collection48 import serve
+        import backend, linked
+        deploy=Path(sys.argv[3]).resolve()
+        source=deploy/'server.py'
+        sys.path.insert(0,str(deploy))
+        raw=source.read_bytes().replace(b'\r\n',b'\n')
+        self.assertEqual(sha256(raw).hexdigest(),'354931967f957d44d3e52484dd2931cf09600fcff8db80c8e5e303864a54a258')
+        code,marker,_=raw.decode().partition('server = ThreadedHTTPServer((BIND_HOST, 8443), GwentHandler)')
+        self.assertTrue(marker)
+        data=self.root/'Profiles/ServerData'
+        spec=data/'Data_definitions'
+        spec.mkdir()
+        (spec/'Templates.xml').write_text('<Template Type="CardTemplate" Id="900001" Availability="1">'
+                                         '<Rarity>1</Rarity><Kind>1</Kind></Template>')
+        def boot():
+            scope=dict(__file__=str(source),__name__='w554')
+            with patch.dict(os.environ,GWENT_USE_SQLITE='1',GWENT_DATA_DIR=str(data),GWENT_BIND_HOST='127.0.0.1'), \
+                    patch.object(runtime,'vault',side_effect=AssertionError('unexpected credential read')), \
+                    patch.object(linked,'vault',side_effect=AssertionError('unexpected credential read')):
+                exec(compile(code,str(source),'exec'),scope)
+                backend.install(scope)
+            return scope
+        account=f'/users/{self.uid}'
+        login=dict(id=self.uid,username='Новичок')
+        scope=boot()
+        with serve(scope['GwentHandler']) as req:
+            req('POST','/login',login)
+            self.assertEqual(req('GET',account+'/decks')['total_count'],1)
+            self.assertEqual(req('GET',account)['progress_bar']['level'],1)
+            cards=req('GET',account+'/cards')['total_count']
+            opened=req('POST',account+'/items/1001/consumption',{})
+            pack=account+'/card_packs/'+str(opened['user_card_pack_id'])
+            original=req('GET',pack)
+        scope=boot()
+        with serve(scope['GwentHandler']) as req:
+            req('POST','/login',login)
+            req('GET',account+'/items')
+            self.assertEqual(req('GET',pack)['choosable_card_definitions'],original['choosable_card_definitions'])
+            req('POST',pack+'/choice',dict(chosen_card_index=1))
+            self.assertEqual(req('GET',account+'/cards')['total_count'],cards+5)
+            req('POST',pack+'/choice',dict(chosen_card_index=1),409)
+        session=self.connect()
+        self.assertEqual(len(session.device.view(m.now())['data']['cards']),cards+5)
+
     def test_primary_enrollment(self):
         player=self.uid
         self.config['player']=str(player)
