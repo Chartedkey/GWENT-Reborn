@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
-$version = '0.3.3-test.57'
+$version = '0.3.3-test.58'
 $outer = Join-Path $env:RUNNER_TEMP 'pilot'
 $portable = Join-Path $outer 'Reborn-W46'
 $core = Join-Path $portable "Core/Windows/$version"
 $cache = $env:RUNNER_TEMP
 $archive = Join-Path $cache 'w36.zip'
-curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.56/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '9eec088b0c2135ced1b7c9596b64166049bab71ef94ce54143ba11bc523d4434') { throw 'Baseline mismatch' }
+curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.57/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '7fb5eb2c4210ec2c408d18f042a32a009ef96ce82a1489da220348b117aaaa5f') { throw 'Baseline mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath $core
 if ((Get-FileHash "$core/runtime/ai/dist/GwentAI.dll").Hash -ne '06f537d507333787d09872bdcd894d435f7af5d3643020feb59e00d45c184988') { throw 'Unexpected AI' }
 dotnet run --project tools/w5-lab/opponents/tests/Tests.csproj -c Release --no-build -- "$core/runtime/ai/dist/GwentAI.dll"
@@ -47,11 +47,11 @@ exit /b %errorlevel%
     & cmd.exe /d /c $compile
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
 $old = Join-Path $cache 'W46 prior'
-$prior = Join-Path $old 'Core/Windows/0.3.3-test.56'
+$prior = Join-Path $old 'Core/Windows/0.3.3-test.57'
 Expand-Archive -LiteralPath $archive -DestinationPath $prior
 Copy-Item -LiteralPath $entry -Destination "$old/GWENT Reborn.exe"
 $prevDigest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.56`n$prevDigest`n")
+[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.57`n$prevDigest`n")
 dotnet run --project Tests/Tests.csproj -c Release -- --m42-casual-update "$old" assets
 if ($LASTEXITCODE) { throw 'Upgrade or rollback failed' }
 Pop-Location
