@@ -13,6 +13,12 @@ dotnet run --project tools/w5-lab/opponents/tests/Tests.csproj -c Release --no-b
 if ($LASTEXITCODE) { throw 'Unexpected Casual plugin contract' }
 dotnet run --project tools/w5-lab/auto/check.csproj -c Release "-p:Candidate=$PWD/candidate"
 if ($LASTEXITCODE) { throw 'W5.2 checks failed' }
+$priorVersion = '0.3.3-test.57'
+$pair = '"' + $priorVersion + '", "' + $version + '"'
+if (!(Get-Content -Raw 'candidate/windows/Tests/Program.cs').Contains($pair) -or
+    !(Get-Content -Raw 'candidate/windows/tools/BuildUnifiedCandidate.py').Contains($version)) {
+    throw 'Staged update test or manifest version is out of sync with release pair'
+}
 Push-Location candidate/windows
 dotnet build Launcher/Launcher.csproj -c Release -p:Version=$version -p:DebugType=None
 if ($LASTEXITCODE) { throw 'Launcher build failed' }
@@ -47,11 +53,11 @@ exit /b %errorlevel%
     & cmd.exe /d /c $compile
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $entry)) { throw 'Portable entry point failed to build.' }
 $old = Join-Path $cache 'W46 prior'
-$prior = Join-Path $old 'Core/Windows/0.3.3-test.57'
+$prior = Join-Path $old "Core/Windows/$priorVersion"
 Expand-Archive -LiteralPath $archive -DestinationPath $prior
 Copy-Item -LiteralPath $entry -Destination "$old/GWENT Reborn.exe"
 $prevDigest = (Get-FileHash "$prior/SHA256SUMS").Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$old/Core/active-version", "0.3.3-test.57`n$prevDigest`n")
+[IO.File]::WriteAllText("$old/Core/active-version", "$priorVersion`n$prevDigest`n")
 dotnet run --project Tests/Tests.csproj -c Release -- --m42-casual-update "$old" assets
 if ($LASTEXITCODE) { throw 'Upgrade or rollback failed' }
 Pop-Location
