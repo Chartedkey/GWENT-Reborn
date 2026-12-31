@@ -1,7 +1,7 @@
-name: W5.5.3 · Progression and defaults
+name: W5.5.4 · First Play and server handoff
 on:
   push:
-    branches: [dev/w553]
+    branches: [dev/w554]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -52,8 +52,16 @@ jobs:
         run: |
           cp -R adapter/tools/lan-core candidate/tools/
           cp adapter/tools/{profile_sync,profile_contract}.py candidate/tools/
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: paired-server
+          ref: 5c1114e63ecf4207c2ef1e3e5b8f8d073dfb2ec8
+          sparse-checkout: tools
       - name: Prepare candidate launcher sources
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
+      - name: Stage offline progression and first-run gallery
+        run: python -I -X utf8 -B tools/w4-lab/w554/stage.py client candidate paired-server
       - name: Verify 78 local starter profiles and archive integrity
         run: python -X utf8 -B tools/w4-lab/w44/check_accounts.py candidate
       - name: Verify multi-session diagnostics, privacy and adaptive limits
@@ -114,16 +122,19 @@ jobs:
               for name in ("db.py","server.py","arena.py"):
                   member, = [m for m in archive.namelist() if m.endswith("server/deploy/"+name)]
                   pathlib.Path("schema",name).write_bytes(archive.read(member))
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          path: paired-server
-          ref: 5c1114e63ecf4207c2ef1e3e5b8f8d073dfb2ec8
-          sparse-checkout: tools
       - name: Test offline progression and first import on disposable W4 storage
         run: python -I -X utf8 -B tools/w4-lab/w553/test_solo.py paired-server
       - name: Exercise collection through staged launcher and 0.2.18 worker
         run: python -I -X utf8 -B tools/w4-lab/checks/collection48.py candidate paired-server schema
+      - name: Prepare server with first-sync support
+        run: python -I -X utf8 -B tools/w4-lab/w554/stage.py server paired-server
+      - name: Verify first launch and two-phase handoff with independent server process
+        run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate paired-server
+      - name: Verify the original server integration suite
+        run: python -I -X utf8 -B paired-server/tools/reborn-server/windows/test_progress.py
+      - name: Build updated DeviceLink and server
+        if: runner.os == 'Windows'
+        run: dotnet build paired-server/tools/reborn-server/windows/RebornServer.csproj -c Release
       - name: Verify W4.9 durable Friend reports and profile switch
         run: python -X utf8 -B tools/w4-lab/w46/check_friend.py candidate
       - name: Verify multi-profile sync through DeviceLink
