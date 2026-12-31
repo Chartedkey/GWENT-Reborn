@@ -36,12 +36,12 @@ def install(platform, root, change):
         ("Suggested · Auto ({recommended})", "Auto · up to {recommended} workers"),
         ("copies[i].SelectedIndex = i==0 ? 1 : 0;", "copies[i].SelectedIndex = new[] { 1, 4, 6, 0 }[i];")])
     change(win / "Tests/Program.cs", [
-        ('"0.3.3-test.51", "0.3.3-test.52"', '"0.3.3-test.57", "0.3.3-test.58"')])
+        ('"0.3.3-test.51", "0.3.3-test.52"', '"0.3.3-test.58", "0.3.3-test.59"')])
     change(win / "tools/BuildUnifiedCandidate.py", [
-        ('0.3.3-test.52', '0.3.3-test.58'),
+        ('0.3.3-test.52', '0.3.3-test.59'),
         ('3c63e050e498bc922cc8e235aaff896ca076caf399feb7220d969a6fa138e768',
          '06f537d507333787d09872bdcd894d435f7af5d3643020feb59e00d45c184988'),
-        ('unchanged test.29', 'unchanged test.57')])
+        ('unchanged test.29', 'unchanged test.58')])
 
 
 def mac(path, change):

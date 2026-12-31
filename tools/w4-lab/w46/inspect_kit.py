@@ -59,7 +59,13 @@ if not (profile_contract.MAX_SIZE == 20_000_000 and callable(delivery.manage)
 print("Packaged W4.8 collection and profile limits OK")
 
 # The updater must replace the W4.8 adapter even on an already prepared client.
-expected = Path(__file__).with_name('runtime.py').read_text(encoding='utf8')
+tested = Path('candidate/tools/w45').resolve(strict=True)
+import first_local, solo, solo_draws
+for path in tested.iterdir():
+    if path.suffix in ('.py', '.json'):
+        if (base/'w45'/path.name).read_text(encoding='utf8') != path.read_text(encoding='utf8'):
+            raise ValueError(f'Packaged progression module differs from tested file: {path.name}')
+expected = (tested/'w46_runtime.py').read_text(encoding='utf8')
 if Path(w46_runtime.__file__).read_text(encoding='utf8') != expected:
     raise ValueError('Packaged W4 deck adapter differs from the tested module')
 import game_bridge

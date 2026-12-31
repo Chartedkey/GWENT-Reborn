@@ -114,6 +114,8 @@ class Journey(unittest.TestCase):
         from hashlib import sha256
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'checks'))
         from collection48 import serve
+        import gc
+        self.addCleanup(gc.collect)
         import backend, linked
         deploy=Path(sys.argv[3]).resolve()
         source=deploy/'server.py'
@@ -134,6 +136,11 @@ class Journey(unittest.TestCase):
                     patch.object(linked,'vault',side_effect=AssertionError('unexpected credential read')):
                 exec(compile(code,str(source),'exec'),scope)
                 backend.install(scope)
+                # The embedded backend caches a per-thread SQLite connection until process exit.
+                cache=scope['_db']._local
+                if getattr(cache,'conn',None) is not None:
+                    cache.conn.close()
+                    cache.conn=None
             return scope
         account=f'/users/{self.uid}'
         login=dict(id=self.uid,username='Новичок')
