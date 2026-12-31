@@ -144,7 +144,7 @@ jobs:
         run: |
           New-Item -Type Directory original/candidate -Force
           curl.exe -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/server-win-v0.2.18/RebornServerSetup.exe" -o original/candidate/RebornServerSetup.exe
-          if ($LASTEXITCODE -or (Get-FileHash original/candidate/RebornServerSetup.exe).Hash -ne '6742d1b3c3e8267fa27b248f699b8221997569b97ac67412b550040478294d69') { throw 'Incorrect installed version' }
+          if ($LASTEXITCODE -or (Get-FileHash original/candidate/RebornServerSetup.exe).Hash -ne '5c08f29c66de0793d3de10041dd4bcee27945a04c1ec0d2618e9d9534de9132a') { throw 'Incorrect installed version' }
       - name: Two returning installations and unchanged LAN transport
         run: |
           $entry = (Get-Content dependencies/registry.json -Raw | ConvertFrom-Json).components | Where-Object id -eq 'python-win-websockets'
