@@ -1,7 +1,7 @@
-name: W5.5.6 · Shared Casual roster and starter cosmetics
+name: W5.6.2 · Windows offline premium keg test.61
 on:
   push:
-    branches: [dev/w556-clients]
+    branches: [dev/w562-windows]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -21,11 +21,6 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
-          - os: macos-15
-            platform: mac
-            wheel: websockets-mac
-            ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
-            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -66,6 +61,8 @@ jobs:
         run: |
           python -I -X utf8 -B tools/w4-lab/w555/stage.py client candidate
           python -I -X utf8 -B tools/w5-lab/shared/stage.py candidate ${{ matrix.platform }}
+      - name: Stage Windows offline keg test
+        run: python -I -X utf8 -B tools/w4-lab/w562/stage.py candidate
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
@@ -140,6 +137,8 @@ jobs:
         run: python -I -X utf8 -B tools/w4-lab/w555/test_appearance.py candidate server schema
       - name: Verify first launch and two-phase handoff with independent server process
         run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate server schema
+      - name: Test Windows isolated keg, restart, archive, selection and sync denial
+        run: python -I -X utf8 -B tools/w4-lab/w562/test_keg.py candidate server schema
       - name: Verify initial handoff over the authenticated loopback DeviceLink
         run: python -I -X utf8 -B tools/w4-lab/w554/test_link.py candidate server
       - name: Verify the original server integration suite
