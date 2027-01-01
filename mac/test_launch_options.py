@@ -106,3 +106,40 @@ class LaunchOptionsTests(unittest.TestCase):
             with self.assertRaises(ValueError), options.patched_ai(root):
                 self.fail("An unknown component was allowed")
             self.assertFalse((root / ".reborn-ai-session").exists())
+
+
+class LoaderPathTests(unittest.TestCase):
+    def test_alias_points_to_same_client_and_is_removed_on_failure(self):
+        with tempfile.TemporaryDirectory(prefix="Игрок 日本 ") as root:
+            client = Path(root) / "client"
+            client.mkdir()
+            exe = client / "Gwent.exe"
+            exe.write_bytes(b"fixture")
+            with self.assertRaises(InterruptedError):
+                with options.loader_path(client, True) as win:
+                    self.assertTrue(win.isascii())
+                    self.assertTrue(exe.samefile(win))
+                    self.assertEqual(Path(win).parent.parent.stat().st_mode & 0o777, 0o700)
+                    raise InterruptedError()
+            self.assertFalse(Path(win).parent.parent.exists())
+            self.assertEqual(exe.read_bytes(), b"fixture")
+
+    def test_native_stages_and_current_session_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            client = Path(root)
+            latest = client / "MelonLoader/Latest.log"
+            latest.parent.mkdir()
+            latest.write_text("[Casual] ui_hooks_ok")
+            os.utime(latest, (1, 1))
+            log = client / "game.log"
+            log.write_text('01:trace:loaddll:build_module Loaded L"C:\\VERSION.dll" at 01: builtin\n'
+                           '01:trace:loaddll:build_module Loaded L"Z:\\mono.dll" at 02: native\n')
+            events, warning = options.loader_report(client, client, 2, True)
+            self.assertEqual(events, ["wine_mono_native", "wine_no_bootstrap", "wine_no_loader_log"])
+            self.assertEqual(warning, "REBORN_CASUAL_LOADER_MISSING")
+            latest.write_text("[Casual] ui_hooks_failed")
+            self.assertEqual(options.loader_report(client, client, 2, True)[1], "REBORN_CASUAL_HOOKS_FAILED")
+            latest.write_text("[Casual] ui_hooks_ok")
+            self.assertEqual(options.loader_report(client, client, 2, True)[1], "REBORN_CASUAL_LAN_MISSING")
+            (client / "lan-client.log").write_text("[Casual] lan_hooks_ok\n[Casual] presence_ack\n")
+            self.assertIsNone(options.loader_report(client, client, 2, True)[1])

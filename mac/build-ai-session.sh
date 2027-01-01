@@ -2,24 +2,22 @@
 # Reuse the published Windows patcher at its exact revision. Preserve the
 # full card-definition guard, because macOS provides a localized manifest.
 set -euo pipefail
-windows_sha=2267398f38ad6db85c6bb4a5fa82958bf2a2572e
+windows_sha=845cc276d50d2f1e1be50178a82b5868daebb981
 output="$1"
 work="${REBORN_ADAPTER_WORK:-$(mktemp -d)}"
 if [[ -z "${REBORN_ADAPTER_WORK:-}" ]]; then trap 'rm -rf "$work"' EXIT; else mkdir "$work"; fi
 mkdir -p "$output"
 git fetch --depth=1 "https://github.com/Chartedkey/GWENT-Reborn.git" "$windows_sha"
 git archive "$windows_sha" windows/tools/PatchAI windows/tools/TestCasual windows/Core/SearchSpeed.cs tools/lan-core tools/lan-b0 tools/test_diagnostic_export.py tools/diagnostic_export.py | tar -xf - -C "$work"
+mkdir -p "$work/dist"
+if [[ -n "${2:-}" ]]; then
+  # test.23 already contains the shared UI. Never patch it twice.
+  cp "$2/GwentAI.dll" "$work/dist/"
+  printf '%s  %s\n' ccd32f792d0f22fa4c5a2c98a404c2e44f73bf78e79e5e2457fe4b9210d7a011 "$work/dist/GwentAI.dll" | shasum -a 256 -c
+else
 curl -fsSL --proto '=https' --proto-redir '=https' https://api.nuget.org/v3-flatcontainer/mono.cecil/0.11.6/mono.cecil.0.11.6.nupkg -o "$work/cecil.zip"
 printf '%s  %s\n' d2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5 "$work/cecil.zip" | shasum -a 256 -c
 unzip -q "$work/cecil.zip" lib/netstandard2.0/Mono.Cecil.dll -d "$work"
-mkdir -p "$work/dist"
-if [[ -n "${2:-}" ]]; then
-  # Refresh just the UI in test.22, retaining the Mac definition guard.
-  cp "$2/GwentAI.dll" "$work/dist/"
-  dotnet run --project "$work/windows/tools/PatchAI/PatchAI.csproj" -c Release \
-    "-p:CecilPath=$work/lib/netstandard2.0/Mono.Cecil.dll" -- --casual-ui \
-    1a135601c1ad66847a99790a613d6e4a329e788ca15afdff40efd5746a473aa3 "$work/dist/GwentAI.dll"
-else
 python3 -B - "$work/windows/tools/PatchAI/Program.cs" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
