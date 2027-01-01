@@ -2,8 +2,8 @@
 set -euo pipefail
 base="$RUNNER_TEMP/w30"
 mkdir -p "$base" artifacts
-curl --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.48/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
-printf '%s  %s\n' 47adbef83bc42391a697c05429126de2224183e8dee610c2824b231078a49d77 "$base.zip" | shasum -a 256 -c
+curl --retry 3 -fsSL --proto '=https' --proto-redir '=https' https://github.com/Chartedkey/GWENT-Reborn/releases/download/mac-v0.1.8-test.49/GWENT-Reborn-macOS-Storage-arm64.zip -o "$base.zip"
+printf '%s  %s\n' c559ff6f81ced1feb51c9a2fcb6e6a9148167cfb394d5db557fded2e169786d3 "$base.zip" | shasum -a 256 -c
 /usr/bin/ditto -x -k "$base.zip" "$base/install"
 app="$base/install/GWENT Reborn/GWENT Reborn.app"
 /usr/bin/codesign --verify --deep --strict "$app"
@@ -16,7 +16,7 @@ cp candidate/tools/lan-core/{backend,bridge,linked,wire}.py "$assets/lan/"
 cp candidate/tools/lan-core/client/{RebornLan.dll,RebornLan.sha256} "$assets/"
 echo "1a19ca908a9488eabbd18c91ba42de040e9f7b4c4e86e1e86fa04c91b9bad61f  $assets/GwentAI.dll" | shasum -a 256 -c -
 dotnet run --project tools/w5-lab/opponents/tests/Tests.csproj -c Release --no-build -- "$assets/GwentAI.dll"
-bash candidate/mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/pilot" 0.1.8-test.49 "$assets"
+bash candidate/mac/app/build.sh "$resources/mac/support" "$resources/python" "$RUNNER_TEMP/pilot" 0.1.8-test.50 "$assets"
 cp "$RUNNER_TEMP/pilot/GWENT-Reborn-macOS-Storage-arm64.zip" artifacts/W46-launcher-mac-arm64.zip
 /usr/bin/ditto -x -k artifacts/W46-launcher-mac-arm64.zip "$RUNNER_TEMP/check"
 checked="$RUNNER_TEMP/check/GWENT Reborn/GWENT Reborn.app"
@@ -28,7 +28,7 @@ cmp candidate/tools/RebornOpponents.dll "$checked/Contents/Resources/mac/session
 "$checked/Contents/Resources/python/bin/python3" -B tools/w4-lab/w46/inspect_kit.py "$checked/Contents/Resources/mac"
 "$checked/Contents/Resources/python/bin/python3" -I -B tools/w4-lab/w46/check_identity.py "$checked/Contents/Resources/mac"
 
-"$resources/python/bin/python3" -B candidate/mac/ci_storage_update.py "$base" "$RUNNER_TEMP/pilot" mac-v0.1.8-test.48 mac-v0.1.8-test.49
+"$resources/python/bin/python3" -B candidate/mac/ci_storage_update.py "$base" "$RUNNER_TEMP/pilot" mac-v0.1.8-test.49 mac-v0.1.8-test.50
 mkdir channel
 cp "$RUNNER_TEMP/pilot"/{GWENT-Reborn-macOS-Storage-*.zip,GWENT-Reborn-macOS-Storage-update.json,SHA256SUMS} channel/
 (cd channel && shasum -a 256 -c SHA256SUMS)

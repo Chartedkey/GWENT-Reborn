@@ -1,7 +1,7 @@
-name: W5.5.4 · First Play and server handoff
+name: W5.5.6 · Shared Casual roster and starter cosmetics
 on:
   push:
-    branches: [dev/w554]
+    branches: [dev/w556-clients]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -62,6 +62,16 @@ jobs:
         run: python -X utf8 -B tools/w4-lab/w46/stage.py ${{ matrix.platform }} candidate
       - name: Stage offline progression and first-run gallery
         run: python -I -X utf8 -B tools/w4-lab/w554/stage.py client candidate paired-server ${{ matrix.platform }}
+      - name: Stage starter cosmetics and synced roster
+        run: |
+          python -I -X utf8 -B tools/w4-lab/w555/stage.py client candidate
+          python -I -X utf8 -B tools/w5-lab/shared/stage.py candidate ${{ matrix.platform }}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: server
+          ref: 2d59baf6ed780acf70d6757d0036fd32e49c0961
+          sparse-checkout: tools
       - name: Verify 78 local starter profiles and archive integrity
         run: python -X utf8 -B tools/w4-lab/w44/check_accounts.py candidate
       - name: Verify multi-session diagnostics, privacy and adaptive limits
@@ -124,19 +134,19 @@ jobs:
                   pathlib.Path("schema",name).write_bytes(archive.read(member))
       - name: Test offline progression and first import on disposable W4 storage
         run: python -I -X utf8 -B tools/w4-lab/w553/test_solo.py paired-server
-      - name: Exercise collection through staged launcher and 0.2.18 worker
-        run: python -I -X utf8 -B tools/w4-lab/checks/collection48.py candidate paired-server schema
-      - name: Prepare server with first-sync support
-        run: python -I -X utf8 -B tools/w4-lab/w554/stage.py server paired-server
+      - name: Exercise collection through staged launcher and 0.2.21 worker
+        run: python -I -X utf8 -B tools/w4-lab/checks/collection48.py candidate server schema
+      - name: Validate W5.5.5 starter cosmetics
+        run: python -I -X utf8 -B tools/w4-lab/w555/test_appearance.py candidate server schema
       - name: Verify first launch and two-phase handoff with independent server process
-        run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate paired-server schema
+        run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate server schema
       - name: Verify initial handoff over the authenticated loopback DeviceLink
-        run: python -I -X utf8 -B tools/w4-lab/w554/test_link.py candidate paired-server
+        run: python -I -X utf8 -B tools/w4-lab/w554/test_link.py candidate server
       - name: Verify the original server integration suite
-        run: python -I -X utf8 -B paired-server/tools/reborn-server/windows/test_progress.py
+        run: python -I -X utf8 -B server/tools/reborn-server/windows/test_progress.py
       - name: Build updated DeviceLink and server
         if: runner.os == 'Windows'
-        run: dotnet build paired-server/tools/reborn-server/windows/RebornServer.csproj -c Release
+        run: dotnet build server/tools/reborn-server/windows/RebornServer.csproj -c Release
       - name: Verify W4.9 durable Friend reports and profile switch
         run: python -X utf8 -B tools/w4-lab/w46/check_friend.py candidate
       - name: Verify multi-profile sync through DeviceLink
@@ -163,6 +173,10 @@ jobs:
               for path in sorted(root.glob('*.zip')):
                   with zipfile.ZipFile(path) as z:
                       assert z.testzip() is None
+                      for name in z.namelist():
+                          if name.endswith(('/RebornOpponents.dll','/first_local.py','/first_import.py','/delivery.py','/appearance.py','/linked.py','/casual_roster.py','/w46_runtime.py','/service_progress.py','/solo.py','/multi_client.py','/GwentAI.dll')):
+                              data=z.read(name)
+                              print("W556-PIN",name, hashlib.sha256(data.replace(b'\r\n',b'\n') if name.endswith('.py') else data).hexdigest())
                       assert not any(n.lower().endswith(('.wav','.wem','.pfx','.sqlite3','gwent.db','device.v1','devices-v1.json')) for n in z.namelist())
                   print(hashlib.sha256(path.read_bytes()).hexdigest(), path.name, sep='  ',file=f)
           print((root / "SHA256SUMS").read_text())

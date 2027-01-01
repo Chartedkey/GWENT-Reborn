@@ -1,19 +1,19 @@
 $ErrorActionPreference = 'Stop'
-$version = '0.3.3-test.59'
+$version = '0.3.3-test.60'
 $outer = Join-Path $env:RUNNER_TEMP 'pilot'
 $portable = Join-Path $outer 'Reborn-W46'
 $core = Join-Path $portable "Core/Windows/$version"
 $cache = $env:RUNNER_TEMP
 $archive = Join-Path $cache 'w36.zip'
-curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.58/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '7e2dcc809e21e94b315bcbc6a10086ff8fe6050dd3ea0aba68d085362e726628') { throw 'Baseline mismatch' }
+curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.59/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'eed39da4f5eae0ff28128960b974c18f5cfe2e5f2816138873f3d531f1224590') { throw 'Baseline mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath $core
 if ((Get-FileHash "$core/runtime/ai/dist/GwentAI.dll").Hash -ne '06f537d507333787d09872bdcd894d435f7af5d3643020feb59e00d45c184988') { throw 'Unexpected AI' }
 dotnet run --project tools/w5-lab/opponents/tests/Tests.csproj -c Release --no-build -- "$core/runtime/ai/dist/GwentAI.dll"
 if ($LASTEXITCODE) { throw 'Unexpected Casual plugin contract' }
 dotnet run --project tools/w5-lab/auto/check.csproj -c Release "-p:Candidate=$PWD/candidate"
 if ($LASTEXITCODE) { throw 'W5.2 checks failed' }
-$priorVersion = '0.3.3-test.58'
+$priorVersion = '0.3.3-test.59'
 $pair = '"' + $priorVersion + '", "' + $version + '"'
 if (!(Get-Content -Raw 'candidate/windows/Tests/Program.cs').Contains($pair) -or
     !(Get-Content -Raw 'candidate/windows/tools/BuildUnifiedCandidate.py').Contains($version)) {

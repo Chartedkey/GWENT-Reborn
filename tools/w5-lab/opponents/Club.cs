@@ -10,7 +10,10 @@ namespace Reborn.Casual
 {
     internal sealed class Bot
     {
-        internal readonly string Id, Faction, Tier;
+        internal readonly string Id, Faction;
+        internal string Tier;
+        internal bool Enabled=true;
+        internal string[] Allowed;
         internal string Name;
         internal int Style;
         internal Bot(string id, string name, string faction, string tier, int style)
@@ -30,6 +33,7 @@ namespace Reborn.Casual
         }
         internal bool Fits(Bot bot)
         {
+            if(!bot.Enabled || (bot.Allowed!=null && !bot.Allowed.Contains(Key)))return false;
             return bot.Id == "strategist" ? Strong : bot.Id == "experimenter" ? Odd : Faction == bot.Faction;
         }
         internal bool Close(Build other)
@@ -52,7 +56,7 @@ namespace Reborn.Casual
 
     internal sealed class Club
     {
-        internal readonly Bot[] Bots = Catalog.Bots();
+        internal Bot[] Bots = Catalog.Bots();
         internal string Pick = "auto";
         internal readonly string Home;
         internal string Settings { get { return Path.Combine(Home, "settings.tsv"); } }
@@ -63,6 +67,12 @@ namespace Reborn.Casual
         internal Club(string home)
         {
             Home = home;
+            ReadLocal();
+            ReadShared();
+        }
+
+        void ReadLocal()
+        {
             if (Directory.Exists(Home) && (File.GetAttributes(Home) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException();
             if (!File.Exists(Settings)) return;
@@ -94,9 +104,72 @@ namespace Reborn.Casual
             if (Bots.Select(x => x.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Bots.Length)
                 throw new InvalidDataException();
         }
+        internal bool Shared { get { return Revision != null; } }
+        internal string Revision;
+        Bot[] localBots;
+
+        static string Digest(byte[] bytes)
+        {
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+        }
+
+        static byte[] ReadBounded(string path,int bound)
+        {
+            var info=new FileInfo(path);
+            if(!info.Exists || info.Length<1 || info.Length>bound ||
+               (info.Attributes & FileAttributes.ReparsePoint)!=0) throw new InvalidDataException();
+            return File.ReadAllBytes(path);
+        }
+
+        void ReadShared()
+        {
+            try
+            {
+                var parent=new DirectoryInfo(Home);
+                foreach(var label in new[]{"Opponents",null,"ByProfile","History","Profiles"})
+                {
+                    if(parent==null || (label!=null && parent.Name!=label)) return;
+                    parent=parent.Parent;
+                }
+                if(parent==null)return;
+                var settings=Path.Combine(parent.FullName,"Settings");
+                var lan=Path.Combine(settings,"LAN");
+                var path=Path.Combine(lan,"Casual.v1");
+                if(!File.Exists(path) || ((File.GetAttributes(settings)|File.GetAttributes(lan)) & FileAttributes.ReparsePoint)!=0)return;
+                string file=new UTF8Encoding(false,true).GetString(ReadBounded(path,65536));
+                int cut=file.IndexOf('\n');
+                if(cut!=132)return;
+                string body=file.Substring(cut+1);
+                string expected="C1\t"+Digest(ReadBounded(Path.Combine(lan,"Device.v1"),16384))+"\t"+Digest(Encoding.UTF8.GetBytes(body));
+                if(file.Substring(0,cut)!=expected)return;
+                var lines=body.Split('\n');
+                long revision;
+                if(lines.Length!=Bots.Length+2 || lines[lines.Length-1]!="" ||
+                   !long.TryParse(lines[0],out revision) || revision<0)return;
+                var shared=Catalog.Bots();
+                for(int i=0;i<shared.Length;i++)
+                {
+                    var p=lines[i+1].Split('\t');
+                    var b=shared[i];
+                    if(p.Length!=6||p[0]!=b.Id||!Regex.IsMatch(p[1],@"\A[0-7]\z")||!ValidName(p[2])||
+                       !new[]{"Easy","Normal","Hard","Impossible"}.Contains(p[3])||(p[4]!="0"&&p[4]!="1"))return;
+                    string[] keys=p[5].Split(',');
+                    if(keys.Length>Catalog.All.Length||keys.Distinct().Count()!=keys.Length||
+                       keys.Any(k=>!Catalog.All.Any(d=>d.Key==k&&d.Fits(b))))return;
+                    b.Style=int.Parse(p[1]); b.Name=p[2]; b.Tier=p[3]; b.Enabled=p[4]=="1"; b.Allowed=keys;
+                }
+                if(!shared.Any(b=>b.Enabled)||shared.Select(b=>b.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=shared.Length)return;
+                localBots=Bots;
+                Bots=shared;
+                Revision=lines[0];
+            }
+            catch(Exception) { /* Cache absent or unusable. Keep the local roster. */ }
+        }
+
         internal string Serialize()
         {
-            return Pick + "\n" + string.Join("\n", Bots.Select(b => b.Id + "\t" + b.Style + "\t" + b.Name).ToArray()) + "\n";
+            return Pick + "\n" + string.Join("\n", (localBots??Bots).Select(b => b.Id + "\t" + b.Style + "\t" + b.Name).ToArray()) + "\n";
         }
 
         // Snapshot columns: record key (UTC), identity, result from the player's side,
@@ -163,7 +236,7 @@ namespace Reborn.Casual
             var candidate = choices.FirstOrDefault(b => b.Id == Pick);
             if (candidate == null)
             {
-                if (Pick != "auto") return null;
+                if (Pick != "auto" && !Shared) return null;
                 if (latest != null && choices.Length > 1)
                     choices = choices.Where(b => b.Id != latest[1]).ToArray();
                 candidate = choices[random.Next(choices.Length)];

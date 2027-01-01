@@ -37,8 +37,12 @@ internal sealed partial class LauncherForm
                 "Scoiatael" => T("Скоя’таэли","Scoia’tael"), "Nilfgaard" => T("Нильфгаард","Nilfgaard"),
                 "Monster" => T("Чудовища","Monsters"), _ => b.Id=="strategist" ? T("Стратег","Strategist") : T("Экспериментатор","Experimenter")
             };
-            var pick = Picker(200,16,553,[T("Автоматически","Automatic"), ..club.Bots.Select(b=>b.Name+" · "+Role(b)+" · "+b.Tier)],
-                1+Array.FindIndex(club.Bots,b=>b.Id==club.Pick));
+            var eligible = club.Bots.Where(b=>b.Enabled).ToArray();
+            var pick = Picker(200,16,553,[T("Автоматически","Automatic"), ..eligible.Select(b=>b.Name+" · "+Role(b)+" · "+b.Tier)],
+                1+Array.FindIndex(eligible,b=>b.Id==club.Pick));
+            int initialPick=pick.SelectedIndex;
+            bool touched=false;
+            pick.SelectionChangeCommitted+=(_,_)=>touched=true;
             LabelAt(T("Предпочтение","Preference"),18,61,170);
             LabelAt(T("Имя","Name"),200,61,150);
             LabelAt(T("Свой уровень","Own tier"),365,61,115);
@@ -53,11 +57,12 @@ internal sealed partial class LauncherForm
                 int y = i*36;
                 var bot = club.Bots[i];
                 LabelAt(Role(bot),0,y+3,178,rows);
-                LabelAt(bot.Tier,347,y+3,113,rows);
-                var name = new TextBox { Text=bot.Name, MaxLength=16, Bounds=new(182,y,155,28) };
+                LabelAt(bot.Enabled ? bot.Tier : T("Вне подбора","Disabled"),347,y+3,113,rows);
+                var name = new TextBox { ReadOnly=club.Shared, Text=bot.Name, MaxLength=16, Bounds=new(182,y,155,28) };
                 names.Add(name);
                 rows.Controls.Add(name);
                 styles.Add(Picker(466,y,115,Enumerable.Range(1,8).Select(n=>T("Вариант ","Style ")+n).ToArray(),bot.Style,rows));
+                styles.Last().Enabled=!club.Shared;
                 LabelAt(string.Join(" / ",new[]{"W","D","L"}.Select(r=>history.Count(h=>h[1]==bot.Id && h[2]==r))),594,y+3,122,rows);
             }
             LabelAt(T("История встреч · время UTC","Encounters · UTC"),18,350,460);
@@ -65,7 +70,7 @@ internal sealed partial class LauncherForm
             void RefreshHistory()
             {
                 list.Items.Clear();
-                foreach(var h in history.Where(h=>pick.SelectedIndex==0 || h[1]==club.Bots[pick.SelectedIndex-1].Id))
+                foreach(var h in history.Where(h=>pick.SelectedIndex==0 || h[1]==eligible[pick.SelectedIndex-1].Id))
                 {
                     string outcome = h[2]=="W" ? T("Победа","Win") : h[2]=="D" ? T("Ничья","Draw") : T("Поражение","Loss");
                     list.Items.Add($"{h[0][6..8]}.{h[0][4..6]}.{h[0][..4]} {h[0][9..11]}:{h[0][11..13]}   {h[6]}   {outcome}   {h[5]}   {h[4]}");
@@ -75,7 +80,7 @@ internal sealed partial class LauncherForm
             pick.SelectedIndexChanged += (_,_)=>RefreshHistory();
             RefreshHistory();
             form.Controls.Add(list);
-            LabelAt(T("Свой уровень действует в режиме «Индивидуальная сложность».","Own tier applies in Individual mode."),18,482,325);
+            LabelAt(club.Shared ? "Reborn Server · "+T("список №","roster #")+club.Revision+"\n"+T("Изменения в панели сервера","Edit in server panel") : T("Свой уровень действует в режиме «Индивидуальная сложность».","Own tier applies in Individual mode."),18,482,325);
             form.Controls[form.Controls.Count-1].Height = 52;
             var save = new Button { Text=T("Сохранить","Save"), Bounds=new(357,490,156,34), FlatStyle=FlatStyle.Flat };
             var cancel = new Button { Text=T("Отмена","Cancel"), Bounds=new(526,490,156,34), FlatStyle=FlatStyle.Flat, DialogResult=DialogResult.Cancel };
@@ -95,7 +100,8 @@ internal sealed partial class LauncherForm
                     club.Bots[i].Name=values[i];
                     club.Bots[i].Style=styles[i].SelectedIndex;
                 }
-                club.Pick=pick.SelectedIndex==0 ? "auto" : club.Bots[pick.SelectedIndex-1].Id;
+                if(touched || pick.SelectedIndex!=initialPick)
+                    club.Pick=pick.SelectedIndex==0 ? "auto" : eligible[pick.SelectedIndex-1].Id;
                 form.DialogResult=DialogResult.OK;
             };
             if(form.ShowDialog(owner)!=DialogResult.OK) return;

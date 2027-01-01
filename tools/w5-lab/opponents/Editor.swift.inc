@@ -17,7 +17,7 @@
         let home = root.appendingPathComponent("Profiles/History/ByProfile/\(id)/Opponents")
         let config = home.appendingPathComponent("settings.tsv")
         let roles = __ROLES__
-        let levels = __LEVELS__
+        var levels = __LEVELS__
         let ids = __IDS__
         var names = __NAMES__
         var styles = Array(repeating: 0, count: ids.count)
@@ -57,6 +57,59 @@
                 }
                 guard valid(names) else { throw invalid }
             }
+            let localNames = names
+            let localStyles = styles
+            let originalChoice = choice
+            var enabled = Array(repeating:true, count:ids.count)
+            func readShared() -> String? {
+                let lan = root.appendingPathComponent("Settings/LAN")
+                func read(_ file: String, _ limit: Int) -> Data? {
+                    let url = lan.appendingPathComponent(file)
+                    guard url.resolvingSymlinksInPath().standardizedFileURL.path == base + "Settings/LAN/" + file,
+                          let attrs = try? url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey]),
+                          attrs.isRegularFile == true, let size = attrs.fileSize, size > 0, size <= limit else {return nil}
+                    return try? Data(contentsOf:url)
+                }
+                func hash(_ data:Data) -> String {
+                    SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
+                }
+                guard let data=read("Casual.v1",65536), let device=read("Device.v1",16384),
+                      let text=String(data:data,encoding:.utf8), let line=text.firstIndex(of:"\n") else { return nil }
+                let body=String(text[text.index(after:line)...])
+                let expected="C1\t"+hash(device)+"\t"+hash(Data(body.utf8))
+                let lines=body.components(separatedBy:"\n")
+                guard String(text[..<line])==expected, lines.count==ids.count+2,
+                      lines.last=="", let revision=Int64(lines[0]), revision>=0 else {return nil}
+                let allowed:[[Int]] = __ALLOWED__
+                let deckKeys:[String] = __DECKKEYS__
+                var nn=names, ss=styles, ll=levels, ee=enabled
+                for i in ids.indices {
+                    let fields=lines[i+1].components(separatedBy:"\t")
+                    guard fields.count==6, fields[0]==ids[i], let index=Int(fields[1]), (0...7).contains(index),
+                          ["Easy","Normal","Hard","Impossible"].contains(fields[3]),
+                          ["1","0"].contains(fields[4]) else {return nil}
+                    let keys=fields[5].components(separatedBy:",")
+                    let validKeys=Set(allowed[i].map { deckKeys[$0] })
+                    guard keys.count<=validKeys.count, Set(keys).count==keys.count,
+                          Set(keys).isSubset(of:validKeys) else {return nil}
+                    nn[i]=fields[2]
+                    ss[i]=index
+                    ll[i]=fields[3]
+                    ee[i]=fields[4]=="1"
+                }
+                guard valid(nn), ee.contains(true) else {return nil}
+                names=nn
+                styles=ss
+                levels=ll
+                enabled=ee
+                return String(revision)
+            }
+            let revision = readShared()
+            let shared = revision != nil
+            let available = ids.indices.filter{enabled[$0]}
+            let choices = ["auto"] + available.map{ids[$0]}
+            let initialPick = choices.firstIndex(of:choice) ?? 0
+
             var history = [[String]]()
             if fm.fileExists(atPath: home.path) {
                 let files = try fm.contentsOfDirectory(at: home, includingPropertiesForKeys: [.fileSizeKey,.isSymbolicLinkKey])
@@ -72,7 +125,7 @@
             }
             let alert = NSAlert()
             alert.messageText = "Соперники в Casual · " + profileName
-            alert.informativeText = "Свой уровень действует в режиме «Индивидуальная сложность». Выбор соперника сохраняется до смены."
+            alert.informativeText = revision.map { "Reborn Server · список №\($0). Изменить соперников можно в панели сервера." } ?? "Свой уровень действует в режиме «Индивидуальная сложность». Выбор соперника сохраняется до смены."
             let box = NSView(frame: NSRect(x:0,y:0,width:694,height:420))
             var container = box
             func label(_ text: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) {
@@ -88,9 +141,9 @@
                 return view
             }
             label("Следующая встреча",0,389,162)
-            let titles = ids.indices.map { i in [names[i], roles[i], levels[i]].joined(separator:" · ") }
+            let titles = available.map { i in [names[i], roles[i], levels[i]].joined(separator:" · ") }
             let pick = picker(["Автоматически"] + titles,
-                              (ids.firstIndex(of:choice) ?? -1)+1,168,389,516)
+                              initialPick,168,389,516)
             label("Предпочтение",0,355,160)
             label("Имя",168,355,153)
             label("Свой уровень",334,355,108)
@@ -107,13 +160,15 @@
             var presets = [NSPopUpButton]()
             for i in ids.indices {
                 let y = height - CGFloat((i+1)*31) + 2
-                label(levels[i],334,y,108)
+                label(enabled[i] ? levels[i] : "Вне подбора",334,y,108)
                 label(roles[i],0,y,165)
                 let field = NSTextField(string:names[i])
                 field.frame = NSRect(x:168,y:y,width:156,height:24)
                 container.addSubview(field)
+                field.isEditable = !shared
                 fields.append(field)
                 presets.append(picker((1...8).map { "Вариант \($0)" },styles[i],445,y,115))
+                presets.last?.isEnabled = !shared
                 let stats = ["W","D","L"].map { r in String(history.filter { $0[1] == ids[i] && $0[2] == r }.count) }
                 label(stats.joined(separator:" / "),570,y,102)
             }
@@ -144,7 +199,11 @@
                     error("Нужны разные имена до 16 символов. Начните с буквы или цифры. Допустимы пробел, дефис и подчёркивание.")
                     continue
                 }
-                choice = (["auto"] + ids)[pick.indexOfSelectedItem]
+                choice = pick.indexOfSelectedItem == initialPick ? originalChoice : choices[pick.indexOfSelectedItem]
+                if shared {
+                    names = localNames
+                    for i in ids.indices { presets[i].selectItem(at: localStyles[i]) }
+                }
                 let rows = ids.indices.map { i in "\(ids[i])\t\(presets[i].indexOfSelectedItem)\t\(names[i])" }
                 try fm.createDirectory(at:home, withIntermediateDirectories:true)
                 try (choice + "\n" + rows.joined(separator:"\n") + "\n").write(to:config,atomically:true,encoding:.utf8)

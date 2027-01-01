@@ -8,6 +8,34 @@ static void Require(bool ok, string why)
 {
     if (!ok) throw new Exception(why);
 }
+if (args.Length==2 && args[0]=="--roster")
+{
+    string dir=Path.Combine(args[1],"Profiles","History","ByProfile","42","Opponents");
+    Directory.CreateDirectory(dir);
+    var local=Catalog.Bots();
+    var settings="north\n"+string.Join("\n",local.Select(b=>b.Id+"\t0\t"+b.Name))+"\n";
+    File.WriteAllText(Path.Combine(dir,"settings.tsv"),settings);
+    var shared=new Club(dir);
+    Require(shared.Shared && shared.Revision=="74","accepted external roster");
+    Require(shared.Serialize()==settings,"server list never replaces player overrides");
+    Require(shared.Bots[5].Name=="Ёжик-7"&&shared.Bots[5].Tier=="Normal"&&shared.Bots[5].Style==6,"UTF-8 server edits");
+    for(int trial=0; trial<30; trial++)
+    {
+        var deck=shared.Choose(Catalog.All,new Random(trial),out var chosenRole);
+        Require(chosenRole.Id=="strategist"&&deck.Strong&&deck.Key==chosenRole.Allowed.Single(),"disabled pick fallback");
+    }
+    Require(shared.Pick=="north","local pick retained");
+    var cache=Path.Combine(args[1],"Settings","LAN","Casual.v1");
+    var copy=File.ReadAllBytes(cache);
+    File.AppendAllText(cache,"X");
+    Require(!new Club(dir).Shared,"bad checksum fallback");
+    File.WriteAllBytes(cache,copy);
+    File.AppendAllText(Path.Combine(args[1],"Settings","LAN","Device.v1"),"x");
+    Require(!new Club(dir).Shared,"new device fallback");
+    Console.WriteLine("PASS roster cache, stable IDs, disabled fallback, Cyrillic and restricted decks");
+    return;
+}
+
 if (args.Length != 0)
 {
     using var file = File.OpenRead(args.Single());
