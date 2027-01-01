@@ -19,7 +19,9 @@ internal sealed class ServerService : ServiceBase
 
     public ServerService()
     {
-        devices=new(Log,SaveResult,SyncProfile);
+        devices=new(Log,SaveResult,SyncProfile,async ()=>
+            JsonSerializer.Deserialize<JsonElement>(await Core(JsonSerializer.Serialize(
+                new {version=1,action="bots-list",args=new {}}))));
         ServiceName = Program.Name;
         CanShutdown = true;
         AutoLog = false;

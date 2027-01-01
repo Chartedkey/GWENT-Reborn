@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 // Remote commands are typed and bound to the approved device. Profile transfer
 // additionally requires a local administrator to opt in this particular device.
 internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? save=null,
-    Func<object,Task<JsonElement>>? sync=null)
+    Func<object,Task<JsonElement>>? sync=null, Func<Task<JsonElement>>? roster=null)
 {
     const int Port=18766;
     record Device(string id,string name,string player,string nickname,string installation,bool profiles=false);
@@ -449,6 +449,20 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
                 result=Dispatch(req.Path.Value,auth[7..],peer.ToString(),doc.RootElement);
             }
             if(result==null)return;
+            if(req.Path.Value=="/v1/bots")
+            {
+                if(roster==null || result is not Device approved)return;
+                try
+                {
+                    var reply=await roster().WaitAsync(timeout.Token);
+                    if(!reply.GetProperty("ok").GetBoolean()){res.StatusCode=503;return;}
+                    lock(gate)if(!state.enabled||app==null||!state.devices.Contains(approved))return;
+                    var snapshot=reply.GetProperty("result");
+                    result=new {schema=1,revision=snapshot.GetProperty("revision"),
+                        token=snapshot.GetProperty("token"),bots=snapshot.GetProperty("bots")};
+                }
+                catch(Exception){ctx.Abort();return;}
+            }
             if(req.Path.Value=="/v1/result")
             {
                 if(save==null||!await save(result)){res.StatusCode=503;return;}
@@ -529,6 +543,13 @@ internal sealed class DeviceLink(Action<string> log, Func<object,Task<bool>>? sa
         if(path=="/v1/check"&&pending?.id==id)return new {status="pending"};
         var device=state.devices.SingleOrDefault(d=>d.id==id);
         if(device==null)return null;
+        if(path=="/v1/bots")
+        {
+            // Read only. No presence, profile selection or transfer side effects.
+            var requester=Field(body,"player");
+            return body.EnumerateObject().Count()==2 && Field(body,"schema")=="1" &&
+                (requester==Active(device)||requester==device.player) ? device : null;
+        }
         if(path=="/v1/result")return Report(device,body);
         // A launcher returning to its original non-W4 profile sends presence without a bind.
         if(path=="/v1/presence" && Field(body,"player")==device.player &&

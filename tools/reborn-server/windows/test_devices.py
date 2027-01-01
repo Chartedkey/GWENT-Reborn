@@ -220,7 +220,7 @@ def check():
         assert state['active'] and not state['card'] and state['address'] == addr
         assert json.loads(run('profile-list'))['result'] == before
         assert one.request()['status'] == 'waiting'
-        print('PASS 0.2.17 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
+        print('PASS 0.2.20 upgrade preserved approved identity, certificate and network, expired old ticket',flush=True)
     two.enroll('Mac')
     if sys.argv[1:] == ['--upgrade-025']:
         assert two.request()['peer'] == one.player
@@ -228,6 +228,14 @@ def check():
         # before the existing guest-first startup and access checks.
         assert one.request('leave')['status'] == 'offline'
     run('devices','invite',fail=True)
+    snapshot = one.request("bots",player=one.player,schema="1")
+    assert set(snapshot)=={"schema","revision","token","bots"} and snapshot["schema"]==1
+    assert len(snapshot["bots"])==26 and snapshot["bots"][5]["name"]=="Стратег"
+    assert two.request("bots",player=two.player,schema="1")==snapshot
+    one.request("bots",player=two.player,schema="1",denied=True)
+    one.request("bots",player=one.player,schema="1",action="bots-save",denied=True)
+    one.request("bots",player=one.player,schema="2",denied=True)
+    print("PASS read-only shared Casual roster for two approved devices",flush=True)
     pin,one.pin=one.pin,'0'*64
     try:
         one.request()

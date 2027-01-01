@@ -32,7 +32,8 @@ internal static class Program
         var devices=new DeviceLink(Console.Error.WriteLine,report=>{
             reports.Enqueue(report);
             return Task.FromResult(true);
-        },child==null?null:body=>Command("profile-sync",body));
+        },child==null?null:body=>Command("profile-sync",body),
+            child==null?null:()=>Command("bots-list",new {}));
         await devices.Start();
         while(Console.ReadLine() is string line)
         {
