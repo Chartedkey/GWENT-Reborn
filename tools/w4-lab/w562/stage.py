@@ -61,6 +61,18 @@ def stage(root):
             if not exists(account,'w562_reward'):
                 raise ValueError('Сначала синхронизируйте автономный профиль. Его журнал нужен для восстановления.')""")
 
+    # Reject even a new device card before sending enrollment or touching Device.v1.
+    replace(tools / 'lan-core/linked.py', 'async def enroll(state, data, emit):', """async def enroll(state, data, emit):
+    root = state.parent.parent
+    if (root / 'Profiles/W4').is_dir():
+        tools = Path(__file__).resolve().parents[1]
+        sys.path[:0] = [str(tools), str(tools / 'w45')]
+        from first_local import is_keg_test
+        if await asyncio.to_thread(is_keg_test, root, int(data['player'])):
+            raise ValueError('KegTest · только автономная игра.')""")
+    replace(profiles, "        if operation=='cancel-transfer':", """        from first_local import is_keg_test
+        require(not is_keg_test(root,int(args[0])), 'KegTest · только автономная игра.')
+        if operation=='cancel-transfer':""")
     replace(first, 'def pending(root,uid):', '''def initialize_keg_test(root,uid):
     # Only called for a newly allocated UID inside the launcher's profile creation.
     account=solo.Local(path_for(root,uid))

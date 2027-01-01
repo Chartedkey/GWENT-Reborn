@@ -1,4 +1,5 @@
 """W5.6.2: disposable Windows staging, real loopback handler and no trusted device required."""
+import asyncio
 import sys
 import unittest
 from pathlib import Path
@@ -41,6 +42,16 @@ class KegTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             test.account.transfer(str(uuid4()))
         network.assert_not_called()
+        import linked
+        with patch.object(linked,'request',network), patch.object(linked,'vault',network):
+            for invitation in ('', 'RS1 127.0.0.1 ' + 'a'*64 + ' ' + 'b'*64):
+                data=dict(player=str(uid),invitation=invitation,nickname=name)
+                with self.assertRaisesRegex(ValueError,'KegTest'):
+                    asyncio.run(linked.enroll(self.root/'Settings/LAN',data,network))
+            with self.assertRaisesRegex(ValueError,'KegTest'):
+                j.menu.command(self.root,'sync',str(uid))
+        network.assert_not_called()
+        self.assertFalse((self.root/'Settings/LAN/Device.v1').exists())
         for other in (existing,main):
             self.assertFalse(j.local.is_keg_test(self.root,other))
             regular = j.local.solo.Local(j.local.path_for(self.root,other))
