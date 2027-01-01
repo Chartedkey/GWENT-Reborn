@@ -21,7 +21,7 @@ def handle(service, installation, player, local, profile, args):
             require(args['format']==solo.FORMAT)
             available = row is None or (anchor is not None and row[1]==args['nickname'] and
                         w4.verified_owner(db,installation,uid,anchor)==0)
-            return dict(account=local, installation=installation, ready=available, format=solo.FORMAT)
+            return dict(account=local, installation=installation, ready=available, format=solo.FORMAT, appearance_v1=True)
     raw = args['payload']
     require(type(raw) is str and raw.isascii() and len(raw)<=solo.MAX_BYTES)
     try:

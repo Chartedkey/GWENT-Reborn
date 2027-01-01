@@ -38,6 +38,7 @@ class Service:
             result = delivery.exchange(self.lab, *session, args['events'],
                                        at=datetime.now(timezone.utc), zone=ZONE,
                                        reset=rewards.DEFAULT_RESET, reserve=7, with_head=True)
+            result['appearance_v1'] = True
             data = result.pop('data')
             result['snapshot'] = dict(status='read', profile=uid, player=player, nickname=nickname,
                                       head=[result.pop('revision'), encode(data, session[1])[1]],
@@ -89,7 +90,7 @@ class Service:
             owner = installation, int(local), profile
             receipt = self.lab.choose(*owner, catalog=w4.VERSION, choice=args['choice'])
             require(receipt['choice'] == args['choice'])
-        return dict(profile=profile, account=local, nickname=nickname, installation=installation)
+        return dict(profile=profile, account=local, nickname=nickname, installation=installation, appearance_v1=True)
 
     def profile(self, installation, player, body):
         require(body.get('op') == 'w4.4' and isinstance(body.get('args'), dict))

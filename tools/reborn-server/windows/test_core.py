@@ -14,6 +14,57 @@ from store import connection, create_profile, initialize, record_receipt
 
 
 class WindowsCore(unittest.TestCase):
+    def test_roster_upgrade_and_copy(self):
+        self.versions()
+        with connection(self.db) as db:
+            db.execute("DROP TABLE casual_roster_v1")
+        before = self.send("profile-list")
+        prepare(self.config)
+        roster = self.send("bots-list")
+        self.assertEqual(len(roster["decks"]), 78)
+        self.assertEqual(len(roster["bots"]), 26)
+        self.assertEqual(sum(len(b["decks"]) for b in roster["bots"]), 411)
+        self.assertEqual([sum(b["tier"] == level for b in roster["bots"])
+                          for level in ("Easy", "Normal", "Hard", "Impossible")], [4, 8, 9, 5])
+        strong, odd = roster["bots"][5:7]
+        self.assertEqual((strong["id"], odd["id"]), ("strategist", "experimenter"))
+        self.assertEqual(len(set(strong["decks"]) & set(odd["decks"])), 1)
+        change = dict(strong, name="Сова-1", style=7, tier="Hard", decks=strong["decks"][:3])
+        saved = self.send("bots-save", token=roster["token"], bot=change)
+        self.assertEqual(saved["bots"][5], change)
+        self.assertEqual(saved["defaults"], roster["bots"])
+        self.assertEqual(self.send("bots-save", token=saved["token"], bot=change), saved)
+        self.assertEqual(self.send("bots-save", token=roster["token"], bot=strong), {"conflict": True})
+        prepare(self.config)
+        self.assertEqual(Core(self.config).command(dict(version=1, action="bots-list")), saved)
+        snapshot = self.send("backup")["name"]
+        undone = self.send("bots-save", token=saved["token"], undo=True)
+        self.assertEqual(undone["bots"], roster["bots"])
+        self.assertEqual(undone["revision"], 2)
+        target = Path(self.send("restore", name=snapshot)["database"])
+        import casual_roster
+        with connection(target, read_only=True) as db:
+            self.assertEqual(casual_roster.command(db, "bots-list", {}), saved)
+        self.assertEqual(before, self.send("profile-list"))
+
+    def test_roster_validation(self):
+        prepare(self.config)
+        initial = self.send("bots-list")
+        bot, other = initial["bots"][:2]
+        for patch in (dict(name=""), dict(name="<red>"), dict(name="А"*17),
+                      dict(name=other["name"].upper()), dict(id="unknown"), dict(faction="*"),
+                      dict(style=True), dict(style=8), dict(enabled=0), dict(tier="????"),
+                      dict(decks=[]), dict(decks=[other["decks"][0]]), dict(decks=bot["decks"]*2),
+                      dict(decks=["../../"]), dict(extra=1)):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                self.send("bots-save", token=initial["token"], bot=dict(bot, **patch))
+        self.assertEqual(self.send("bots-list"), initial)
+        current = initial
+        for row in initial["bots"][:-1]:
+            current = self.send("bots-save", token=current["token"], bot=dict(row, enabled=False))
+        with self.assertRaises(ValueError):
+            self.send("bots-save", token=current["token"], bot=dict(initial["bots"][-1], enabled=False))
+        self.assertEqual(self.send("bots-list"), current)
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

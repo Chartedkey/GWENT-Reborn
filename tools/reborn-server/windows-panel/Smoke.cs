@@ -21,7 +21,7 @@ public partial class MainWindow
             void Capture(string name)
             {
                 UpdateLayout();
-                if(name!="compact")Check(visual.ActualWidth==1640&&Cards.Columns==4&&Banners.Visibility==Visibility.Visible,"wide layout");
+                if(name!="compact")Check(visual.ActualWidth==1640&&Cards.Columns==4&&BotsNav.IsEnabled&&BotShortcut.IsEnabled,"wide layout");
                 var image=new RenderTargetBitmap((int)visual.ActualWidth,(int)visual.ActualHeight,96,96,PixelFormats.Pbgra32);
                 image.Render(visual);
                 var png=new PngBitmapEncoder();
@@ -62,6 +62,38 @@ public partial class MainWindow
             await Refresh(true);
             await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Capture("overview");
+            Page(BotsNav);
+            await ReadBots();
+            Check(BotList.Items.Count==26&&BotPage.IsVisible,"Casual roster: "+BotNotice.Text);
+            BotSearch.Text="Стратег";
+            Check(BotList.Items.Count==1&&BotDecks.Children.Count==14,"strategist pool");
+            BotSearch.Text="";
+            BotLevel.SelectedItem="Impossible";
+            Check(BotList.Items.Count==5,"level filter");
+            BotLevel.SelectedIndex=0;
+            BotFaction.SelectedItem="Особые";
+            Check(BotList.Items.Count==2,"special roles");
+            BotFaction.SelectedIndex=0;
+            BotList.SelectedIndex=5;
+            await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Capture("bots");
+            BotName.Text="Сова-1";
+            BotLook.SelectedIndex=4;
+            BotTier.SelectedItem="Hard";
+            BotEnabled.IsChecked=false;
+            MarkDecks(this,new RoutedEventArgs());
+            await SaveRival();
+            Check(BotNotice.Text.Contains("хотя бы"),"empty deck pool");
+            ((System.Windows.Controls.CheckBox)BotDecks.Children[0]).IsChecked=true;
+            EditBot(this,new RoutedEventArgs());
+            await SaveRival();
+            await ReadBots();
+            Check(selectedBot is {name:"Сова-1",enabled:false,tier:"Hard",style:4,decks.Length:1},"save bot: "+BotNotice.Text);
+            await ReadBots(new {roster!.token,undo=true});
+            Check(selectedBot is {name:"Стратег",enabled:true,style:0,decks.Length:14},"undo bot");
+            BotSearch.Text="несуществующий";
+            Check(BotList.Items.Count==0&&!BotEditor.IsVisible,"empty roster filter");
+            BotSearch.Text="";
             Page(Profiles);
             await Refresh(true);
             Search.Text="тест";

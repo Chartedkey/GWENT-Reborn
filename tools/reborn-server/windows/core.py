@@ -18,6 +18,7 @@ from dependency_archive import ordinary
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "w4"))
 import service_progress as progress
+import casual_roster
 from match_history import history
 import recovery
 from vault import Vault
@@ -101,6 +102,7 @@ def prepare(config):
             f2 INTEGER NOT NULL, disputed INTEGER NOT NULL DEFAULT 0)""")
         prepare_profiles(db)
         progress.w4.prepare(db)
+        casual_roster.prepare(db)
         if db.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
             raise ValueError("WAL unavailable")
 
@@ -283,6 +285,9 @@ class Core:
             if self.outcome and self.outcome[0] == args.get("nonce"):
                 return self.outcome[1]
             raise ValueError("Restore not confirmed")
+        if action in ("bots-list", "bots-save"):
+            with connection(self.config.database, read_only=action == "bots-list") as db:
+                return casual_roster.command(db, action, args)
         if action == "history":
             with connection(self.config.database, read_only=True) as db:
                 return history(db, args["id"], args.get("mode", "all"), args.get("page"))
@@ -366,7 +371,7 @@ def run(config, single_root=False, request_restore=None):
                         if request == {"action": "shutdown", "version": 1}:
                             break
                         result = core.command(request)
-                        if request["action"] not in ("overview", "profile-list", "profile-view", "profile-events", "history", "backup-list", "backup-status"):
+                        if request["action"] not in ("bots-list", "overview", "profile-list", "profile-view", "profile-events", "history", "backup-list", "backup-status"):
                             logging.info("Completed %s", request["action"])
                         respond({"ok": True, "result": result})
                     except (KeyError, TypeError, ValueError, OSError, sqlite3.Error, AttributeError, IndexError, OverflowError) as error:

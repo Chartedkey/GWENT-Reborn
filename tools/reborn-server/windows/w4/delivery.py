@@ -74,6 +74,10 @@ def playable(data, selected):
 def manage(data, prefs, player, update):
     """Apply a non-spending edit on a queue copy or in the server transaction."""
     kind = update["kind"]
+    if kind == "equip":
+        from appearance import choose
+        choose(prefs, update)
+        return
     if kind == "seen":
         shape(update, ("kind", "ids"))
         ids = update["ids"]
@@ -189,7 +193,7 @@ def apply(db, owner, cmd, at, zone, reset):
         prefs = preferences(db, uid)
         require(type(cmd["update"]) is dict and "kind" in cmd["update"])
         if cmd["update"]["kind"] not in (
-                "seen", "favourite_card_id", "favourite_faction") and _opening(db, uid, head):
+                "seen", "equip", "favourite_card_id", "favourite_faction") and _opening(db, uid, head):
             return dict(status="conflict")
         try:
             manage(data, prefs, player, cmd["update"])

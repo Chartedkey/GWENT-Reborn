@@ -249,12 +249,14 @@ internal static class Program
                     return 0;
                 case ["restore-all",var snapshot,var hash,"--confirm"]:
                     return await RestoreAll(service,snapshot,hash);
+                case ["bots-list"]: return await Request("bots-list",new {});
+                case ["bots-save"]:
                 case ["backup-config"]:
                     if (!Console.IsInputRedirected || service.Status!=ServiceControllerStatus.Running)
                         throw new InvalidOperationException("Требуется запущенная служба и ввод JSON.");
                     Console.InputEncoding=Utf8;
                     using(var policy=JsonDocument.Parse(Console.ReadLine()??""))
-                        return await Request("backup-config",policy.RootElement);
+                        return await Request(args[0],policy.RootElement);
                 case ["backup-pin",var keyName,var digest,var flag]:
                     return await Request("backup-pin",new {name=keyName,sha256=digest,pinned=bool.Parse(flag)});
                 case ["backup-status"] or ["backup-list"] or ["backup"] or ["probe"] or ["overview"] or ["profile-list"]: return await Request(args[0], new {});

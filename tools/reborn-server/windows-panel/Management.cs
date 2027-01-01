@@ -24,8 +24,8 @@ public partial class MainWindow
 
     void Page(Button button)
     {
-        Button[] buttons=[Home,Profiles,ComputersNav,BackupNav,LogNav,SettingsNav];
-        FrameworkElement[] sections=[Overview,People,Computers,Storage,Journal,Preferences];
+        Button[] buttons=[Home,Profiles,ComputersNav,BotsNav,BackupNav,LogNav,SettingsNav];
+        FrameworkElement[] sections=[Overview,People,Computers,BotPage,Storage,Journal,Preferences];
         for(int i=0;i<buttons.Length;i++)
         {
             var selected=buttons[i]==button;
@@ -38,12 +38,15 @@ public partial class MainWindow
 
     async void Navigate(object sender,RoutedEventArgs e)
     {
-        Page(sender==Count?Profiles:sender==LogButton?LogNav:sender==Backup?BackupNav:(Button)sender);
+        Page(sender==BotShortcut?BotsNav:sender==Count?Profiles:sender==LogButton?LogNav:sender==Backup?BackupNav:(Button)sender);
+        bool reload=BotPage.IsVisible && roster!=null;
         await Refresh(true);
+        if(reload)await ReadBots();
     }
 
     void SyncControls()
     {
+        BotControls();
         bool stopped=current?.status=="Stopped", automatic=current?.startup=="Automatic";
         Toggle.Content=stopped?"Запустить":"Остановить";
         Toggle.IsEnabled=!busy&&(running||stopped);

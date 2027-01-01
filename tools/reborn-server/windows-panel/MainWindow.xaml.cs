@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SetupBots();
         Width=Math.Min(Width,SystemParameters.WorkArea.Width);
         Height=Math.Min(Height,SystemParameters.WorkArea.Height);
         SourceInitialized+=(_,_)=>{
@@ -41,7 +42,7 @@ public partial class MainWindow : Window
                 button.FontSize=compact?16:18;
             }
             Cards.Columns=Scroll.ActualWidth<987?2:4;
-            Banners.Visibility=Scroll.ActualWidth<927?Visibility.Collapsed:Visibility.Visible;
+
         };
         VersionLabel.Text="Reborn Server  "+Updates.Current;
         timer.Tick+=async (_,_)=>{if(!busy)await Refresh();};
@@ -134,6 +135,7 @@ public partial class MainWindow : Window
                 Warning.Text=localOnly?"Проверка /healthz недоступна. База проверена через локальный канал службы.":"";
                 Stats.Text=(localOnly?"Локальный канал   ·   ":"127.0.0.1:18765   ·   healthz 200    ")+Server.Metrics(data);
                 Count.Content=data.profiles.ToString();
+                if(BotPage.IsVisible && roster==null)await ReadBots();
                 Database.Content=$"{data.database_bytes/1048576.0:N2} МБ";
                 Backup.Content=data.backup_utc?.ToLocalTime().ToString("dd.MM  HH:mm")??"Нет данных";
                 if(Storage.IsVisible&&(force||Snapshots.ItemsSource==null||lastBackup!=data.backup_utc))
@@ -384,6 +386,4 @@ public partial class MainWindow : Window
         }
         catch(Exception ex){Warning.Text=path+" · "+ex.Message;}
     }
-    void Explain(object sender,RoutedEventArgs e)=>MessageBox.Show(this,
-        "Матчи AI vs AI ещё не подключены к службе. Очередь и сезоны не запущены.","Боты отключены");
 }

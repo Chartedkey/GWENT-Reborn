@@ -108,7 +108,7 @@ try:
     with zipfile.ZipFile(proof / 'synthetic.zip') as archive:
         assert archive.namelist()==["diagnostics.txt"] and archive.testzip() is None
         report = archive.read('diagnostics.txt').decode("utf-8-sig")
-        assert "18765" in report and "0.2.19" in report
+        assert "18765" in report and "0.2.20" in report
         forbidden = [fake_token, fake_password, str(root), "RS1 ", "RS2 ", "Bearer "]
         for player in before:
             forbidden.extend(str(player[field]) for field in ("nickname","id","local_id","installation_id"))
@@ -116,7 +116,7 @@ try:
     print("PASS diagnostic ZIP single file, credential canaries, profile identifiers, names and path excluded")
     print('PASS WPF mapped drive to UNC, local SMB delivery after SCM restart, DPAPI, digest', flush=True)
     assert json.loads(run(cli,'health'))['status']=='ok'
-    assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','profiles','history','recovery','backups','journal','settings'))
+    assert all((proof/(name+'.png')).stat().st_size>10000 for name in ('compact','overview','bots','profiles','history','recovery','backups','journal','settings'))
     print('PASS WPF, tray hide/reopen, backup/restore, log search, startup modes, screenshots, service after panel exit', flush=True)
     import time
     mirror = temp / "mirror-w210"
