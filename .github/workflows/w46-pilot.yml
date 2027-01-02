@@ -1,7 +1,7 @@
-name: W5.6.5 · Windows gold preview test.64
+name: W5.6.6 · Seasonal kegs · development
 on:
   push:
-    branches: [dev/w565-windows]
+    branches: [dev/w566-season-kegs]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -21,6 +21,11 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
+          - os: macos-15
+            platform: mac
+            wheel: websockets-mac
+            ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
+            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -73,6 +78,7 @@ jobs:
       - name: Stage W5.7 offline menu and reconnect
         run: python -I -X utf8 -B tools/w4-lab/w57/stage.py candidate ${{ matrix.platform }}
       - name: Stage W5.6.5 isolated preview and opening lifetime
+        if: runner.os == 'Windows'
         run: |
           if ((Get-FileHash "tools/w4-lab/w565/RebornKegGold.dll").Hash -ne "a296d9f5cc3c6d97a470a359c330208bf144912d07b01a649916df6a4000383a") { throw "Preview module mismatch" }
           python -I -X utf8 -B tools/w4-lab/w565/stage.py candidate
@@ -83,6 +89,13 @@ jobs:
           path: server
           ref: 2d59baf6ed780acf70d6757d0036fd32e49c0961
           sparse-checkout: tools
+      - name: Integrate W5.6.6 in temporary trees
+        run: |
+          python -I -X utf8 -B tools/w4-lab/w566/stage.py server server
+          python -I -X utf8 -B tools/w4-lab/w566/stage.py candidate ${{ matrix.platform }}
+      - name: Verify Mac caption lifetime on disposable storage
+        if: runner.os == 'macOS'
+        run: python -I -X utf8 -B tools/w4-lab/w566/test_caption.py candidate
       - name: Verify 78 local starter profiles and archive integrity
         run: python -X utf8 -B tools/w4-lab/w44/check_accounts.py candidate
       - name: Verify multi-session diagnostics, privacy and adaptive limits
@@ -143,6 +156,8 @@ jobs:
               for name in ("db.py","server.py","arena.py"):
                   member, = [m for m in archive.namelist() if m.endswith("server/deploy/"+name)]
                   pathlib.Path("schema",name).write_bytes(archive.read(member))
+      - name: Test trusted seasonal grants, linked opening and recovery
+        run: python -I -X utf8 -B tools/w4-lab/w566/test_season.py candidate server schema
       - name: Test offline progression and first import on disposable W4 storage
         run: python -I -X utf8 -B tools/w4-lab/w553/test_solo.py paired-server
       - name: Exercise collection through staged launcher and 0.2.21 worker
@@ -154,6 +169,7 @@ jobs:
       - name: Test offline daily progress, lost acknowledgement, duplicate delivery and consent
         run: python -I -X utf8 -B tools/w4-lab/w57/test_queue.py candidate server schema
       - name: Check preview account migration, launch eligibility and private diagnostics
+        if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w565/test_probe.py candidate server schema
       - name: Test Windows isolated keg, restart, archive, selection and sync denial
         if: runner.os == 'Windows'
@@ -161,9 +177,9 @@ jobs:
       - name: Verify isolated gold profile, offline inventory and diagnostics privacy
         if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w564/test_visual.py candidate server schema
-      - name: Verify optional DLL attach, cleanup, renderer fallback and ordinary restoration
+      - name: Verify optional DLL attach, cleanup, caption gates and ordinary restoration
         if: runner.os == 'Windows'
-        run: dotnet run --project tools/w4-lab/w565/checks -c Release "-p:StageRoot=$PWD/candidate" -- "$PWD/candidate"
+        run: dotnet run --project tools/w4-lab/w566/checks -c Release "-p:StageRoot=$PWD/candidate" -- "$PWD/candidate"
       - name: Verify initial handoff over the authenticated loopback DeviceLink
         run: python -I -X utf8 -B tools/w4-lab/w554/test_link.py candidate server
       - name: Verify the original server integration suite
@@ -182,39 +198,9 @@ jobs:
         run: python -I -B tools/w4-lab/w46/check_identity.py candidate
       - name: Verify local voice selection and network adapter coexistence
         run: python -I -X utf8 -B tools/w4-lab/w46/voice-c2/check_network.py candidate schema/local_session.py
-      - name: Build and verify Windows portable client
+      - name: Compile Windows launcher and server panel
         if: runner.os == 'Windows'
-        run: ./tools/w4-lab/w46/windows.ps1
-      - name: Build and verify signed Mac pilot
-        if: runner.os == 'macOS'
-        run: bash tools/w4-lab/w46/mac.sh
-      - name: Check archives and record hashes
-        shell: python
         run: |
-          import hashlib, pathlib, zipfile
-          root = pathlib.Path('artifacts')
-          with (root / "SHA256SUMS").open('w',encoding='ascii') as f:
-              for path in sorted(root.glob('*.zip')):
-                  with zipfile.ZipFile(path) as z:
-                      assert z.testzip() is None
-                      for name in z.namelist():
-                          if name.endswith(('/RebornOpponents.dll','/first_local.py','/first_import.py','/delivery.py','/appearance.py','/linked.py','/casual_roster.py','/w46_runtime.py','/service_progress.py','/solo.py','/multi_client.py','/GwentAI.dll')):
-                              data=z.read(name)
-                              print("W556-PIN",name, hashlib.sha256(data.replace(b'\r\n',b'\n') if name.endswith('.py') else data).hexdigest())
-                      assert not any(n.lower().endswith(('.wav','.wem','.pfx','.sqlite3','gwent.db','device.v1','devices-v1.json')) for n in z.namelist())
-                  print(hashlib.sha256(path.read_bytes()).hexdigest(), path.name, sep='  ',file=f)
-          print((root / "SHA256SUMS").read_text())
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: W46-pilot-${{ matrix.platform }}
-          path: artifacts/
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: W46-channel-${{ matrix.platform }}
-          path: channel/
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
+          dotnet build candidate/windows/Launcher/Launcher.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build server/tools/reborn-server/windows-panel/ControlCenter.csproj -c Release
