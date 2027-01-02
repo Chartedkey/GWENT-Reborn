@@ -1,19 +1,19 @@
 $ErrorActionPreference = 'Stop'
-$version = '0.3.3-test.61'
+$version = '0.3.3-test.62'
 $outer = Join-Path $env:RUNNER_TEMP 'pilot'
 $portable = Join-Path $outer 'Reborn-W46'
 $core = Join-Path $portable "Core/Windows/$version"
 $cache = $env:RUNNER_TEMP
 $archive = Join-Path $cache 'w36.zip'
-curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.60/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
-if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '993e13bd829172333e81b99b29436775ed2c71a5c9e5830fa98061783dd6c490') { throw 'Baseline mismatch' }
+curl.exe --retry 3 -fsSL --proto '=https' --proto-redir '=https' "https://github.com/Chartedkey/GWENT-Reborn/releases/download/v0.3.3-test.61/GWENT-Reborn-Storage-Windows-x64.zip" -o $archive
+if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '4a192a2c813184767e4a1e63a14113c7fbdd5757b665b83a32514f42ff3d2033') { throw 'Baseline mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath $core
 if ((Get-FileHash "$core/runtime/ai/dist/GwentAI.dll").Hash -ne '06f537d507333787d09872bdcd894d435f7af5d3643020feb59e00d45c184988') { throw 'Unexpected AI' }
 dotnet run --project tools/w5-lab/opponents/tests/Tests.csproj -c Release --no-build -- "$core/runtime/ai/dist/GwentAI.dll"
 if ($LASTEXITCODE) { throw 'Unexpected Casual plugin contract' }
 dotnet run --project tools/w5-lab/auto/check.csproj -c Release "-p:Candidate=$PWD/candidate"
 if ($LASTEXITCODE) { throw 'W5.2 checks failed' }
-$priorVersion = '0.3.3-test.60'
+$priorVersion = '0.3.3-test.61'
 $pair = '"' + $priorVersion + '", "' + $version + '"'
 if (!(Get-Content -Raw 'candidate/windows/Tests/Program.cs').Contains($pair) -or
     !(Get-Content -Raw 'candidate/windows/tools/BuildUnifiedCandidate.py').Contains($version)) {
@@ -25,6 +25,7 @@ if ($LASTEXITCODE) { throw 'Launcher build failed' }
 python -X utf8 -B tools/BuildUnifiedCandidate.py "$core" Launcher/bin/Release/net10.0-windows assets --presence
 if ($LASTEXITCODE) { throw 'Packaging failed' }
 if ((Get-FileHash "$core/tools/RebornOpponents.dll").Hash -ne (Get-FileHash "../tools/RebornOpponents.dll").Hash) { throw 'Casual module not packaged' }
+if ((Get-FileHash "$core/tools/RebornKegGold.dll").Hash -ne (Get-FileHash "../tools/RebornKegGold.dll").Hash) { throw 'KegTestGold module not packaged' }
 $verification = Start-Process -Wait -PassThru -FilePath "$core/GWENT-Reborn.exe" -ArgumentList '--verify-storage-candidate',$version
 if ($verification.ExitCode) { throw 'Package integrity failed' }
 $bundle = $core

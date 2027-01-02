@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
+  <ImplicitUsings>enable</ImplicitUsings><NuGetAudit>false</NuGetAudit>
+ </PropertyGroup>
+ <ItemGroup>
+  <Compile Include="../Gold.cs" Link="Gold.cs"/>
+  <ProjectReference Include="$(StageRoot)/windows/Core/Core.csproj"/>
+ </ItemGroup>
+</Project>

@@ -1,7 +1,7 @@
-name: W5.6.2 · Windows offline premium keg test.61
+name: W5.6.4 · Windows opt-in keg visuals test.62
 on:
   push:
-    branches: [dev/w562-windows]
+    branches: [dev/w564-windows]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -63,6 +63,11 @@ jobs:
           python -I -X utf8 -B tools/w5-lab/shared/stage.py candidate ${{ matrix.platform }}
       - name: Stage Windows offline keg test
         run: python -I -X utf8 -B tools/w4-lab/w562/stage.py candidate
+      - name: Stage verified Windows-only KegTestGold visual module
+        run: |
+          $plugin = "tools/w4-lab/w564/RebornKegGold.dll"
+          if ((Get-FileHash $plugin).Hash -ne "feacd37c53a320577990cb89b6133a7e48681300f5a6afd74ec1ed29bc03468e") { throw 'Unexpected KegTestGold module' }
+          python -I -X utf8 -B tools/w4-lab/w564/stage.py candidate $plugin
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
@@ -139,6 +144,10 @@ jobs:
         run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate server schema
       - name: Test Windows isolated keg, restart, archive, selection and sync denial
         run: python -I -X utf8 -B tools/w4-lab/w562/test_keg.py candidate server schema
+      - name: Verify isolated gold profile, offline inventory and diagnostics privacy
+        run: python -I -X utf8 -B tools/w4-lab/w564/test_visual.py candidate server schema
+      - name: Verify optional DLL attach, cleanup, renderer fallback and ordinary restoration
+        run: dotnet run --project tools/w4-lab/w564/checks -c Release "-p:StageRoot=$PWD/candidate" -- "$PWD/candidate"
       - name: Verify initial handoff over the authenticated loopback DeviceLink
         run: python -I -X utf8 -B tools/w4-lab/w554/test_link.py candidate server
       - name: Verify the original server integration suite
