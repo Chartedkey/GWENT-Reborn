@@ -1,7 +1,7 @@
-name: W5.7 · Offline progression, queue and reconnect
+name: W5.6.5 · Windows gold preview test.64
 on:
   push:
-    branches: [dev/w57-clients]
+    branches: [dev/w565-windows]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -21,11 +21,6 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
-          - os: macos-15
-            platform: mac
-            wheel: websockets-mac
-            ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
-            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -77,6 +72,11 @@ jobs:
           python -I -X utf8 -B tools/w4-lab/w564/stage.py candidate $plugin
       - name: Stage W5.7 offline menu and reconnect
         run: python -I -X utf8 -B tools/w4-lab/w57/stage.py candidate ${{ matrix.platform }}
+      - name: Stage W5.6.5 isolated preview and opening lifetime
+        run: |
+          if ((Get-FileHash "tools/w4-lab/w565/RebornKegGold.dll").Hash -ne "a296d9f5cc3c6d97a470a359c330208bf144912d07b01a649916df6a4000383a") { throw "Preview module mismatch" }
+          python -I -X utf8 -B tools/w4-lab/w565/stage.py candidate
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
@@ -153,6 +153,8 @@ jobs:
         run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate server schema
       - name: Test offline daily progress, lost acknowledgement, duplicate delivery and consent
         run: python -I -X utf8 -B tools/w4-lab/w57/test_queue.py candidate server schema
+      - name: Check preview account migration, launch eligibility and private diagnostics
+        run: python -I -X utf8 -B tools/w4-lab/w565/test_probe.py candidate server schema
       - name: Test Windows isolated keg, restart, archive, selection and sync denial
         if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w562/test_keg.py candidate server schema
@@ -161,7 +163,7 @@ jobs:
         run: python -I -X utf8 -B tools/w4-lab/w564/test_visual.py candidate server schema
       - name: Verify optional DLL attach, cleanup, renderer fallback and ordinary restoration
         if: runner.os == 'Windows'
-        run: dotnet run --project tools/w4-lab/w564/checks -c Release "-p:StageRoot=$PWD/candidate" -- "$PWD/candidate"
+        run: dotnet run --project tools/w4-lab/w565/checks -c Release "-p:StageRoot=$PWD/candidate" -- "$PWD/candidate"
       - name: Verify initial handoff over the authenticated loopback DeviceLink
         run: python -I -X utf8 -B tools/w4-lab/w554/test_link.py candidate server
       - name: Verify the original server integration suite
