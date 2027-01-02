@@ -1,7 +1,7 @@
-name: W5.6.4 · Windows opt-in keg visuals test.62
+name: W5.7 · Offline progression, queue and reconnect
 on:
   push:
-    branches: [dev/w564-windows]
+    branches: [dev/w57-clients]
     paths:
       - 'tools/w5-lab/**'
       - 'windows/tools/PatchAI/**'
@@ -21,6 +21,11 @@ jobs:
             wheel: python-win-websockets
             ref: 82737786faf31a392eae56feaf5542e58b206822
             python: '3.13'
+          - os: macos-15
+            platform: mac
+            wheel: websockets-mac
+            ref: 289c3f44a4d0e8797dd98bfcab932314d9fc47c0
+            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -62,12 +67,16 @@ jobs:
           python -I -X utf8 -B tools/w4-lab/w555/stage.py client candidate
           python -I -X utf8 -B tools/w5-lab/shared/stage.py candidate ${{ matrix.platform }}
       - name: Stage Windows offline keg test
+        if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w562/stage.py candidate
       - name: Stage verified Windows-only KegTestGold visual module
+        if: runner.os == 'Windows'
         run: |
           $plugin = "tools/w4-lab/w564/RebornKegGold.dll"
           if ((Get-FileHash $plugin).Hash -ne "feacd37c53a320577990cb89b6133a7e48681300f5a6afd74ec1ed29bc03468e") { throw 'Unexpected KegTestGold module' }
           python -I -X utf8 -B tools/w4-lab/w564/stage.py candidate $plugin
+      - name: Stage W5.7 offline menu and reconnect
+        run: python -I -X utf8 -B tools/w4-lab/w57/stage.py candidate ${{ matrix.platform }}
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
@@ -142,11 +151,16 @@ jobs:
         run: python -I -X utf8 -B tools/w4-lab/w555/test_appearance.py candidate server schema
       - name: Verify first launch and two-phase handoff with independent server process
         run: python -I -X utf8 -B tools/w4-lab/w554/test_journey.py candidate server schema
+      - name: Test offline daily progress, lost acknowledgement, duplicate delivery and consent
+        run: python -I -X utf8 -B tools/w4-lab/w57/test_queue.py candidate server schema
       - name: Test Windows isolated keg, restart, archive, selection and sync denial
+        if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w562/test_keg.py candidate server schema
       - name: Verify isolated gold profile, offline inventory and diagnostics privacy
+        if: runner.os == 'Windows'
         run: python -I -X utf8 -B tools/w4-lab/w564/test_visual.py candidate server schema
       - name: Verify optional DLL attach, cleanup, renderer fallback and ordinary restoration
+        if: runner.os == 'Windows'
         run: dotnet run --project tools/w4-lab/w564/checks -c Release "-p:StageRoot=$PWD/candidate" -- "$PWD/candidate"
       - name: Verify initial handoff over the authenticated loopback DeviceLink
         run: python -I -X utf8 -B tools/w4-lab/w554/test_link.py candidate server
