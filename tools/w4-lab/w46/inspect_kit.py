@@ -69,7 +69,12 @@ expected = (tested/'w46_runtime.py').read_text(encoding='utf8')
 if Path(w46_runtime.__file__).read_text(encoding='utf8') != expected:
     raise ValueError('Packaged W4 deck adapter differs from the tested module')
 import game_bridge
+# Windows W5.6.4 applies the diagnostic overlay before running the tests.
 source = Path(__file__).parent.parent / 'game_bridge.py'
+if base.name != 'mac' and (tested/'game_bridge.py').is_file():
+    source = tested/'game_bridge.py'
+    if sha256(source.read_text(encoding='utf8').encode('utf8')).hexdigest() != '4d88671e8c52507b4839c48e566612d817f5011390a4682f0c3112235a095bab':
+        raise ValueError('Unexpected W5.6.4 item handler')
 if Path(game_bridge.__file__).read_text(encoding='utf8') != source.read_text(encoding='utf8'):
     raise ValueError('Packaged W4 item handler differs from the tested module')
 print('W4.8.2 shop and deck adapters verified')
