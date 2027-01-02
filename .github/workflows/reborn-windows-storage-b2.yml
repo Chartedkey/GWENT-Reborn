@@ -1,29 +1,29 @@
-name: Publish W5.6.4 Windows test.62
+name: Publish W5.6.5 Windows test.64
 on:
   push:
-    branches: [publish/w564-windows-test62]
+    branches: [publish/w565-windows-test64]
     paths: [.github/workflows/reborn-windows-storage-b2.yml]
   workflow_dispatch:
 permissions:
   actions: read
   contents: write
 concurrency:
-  group: reborn-w564-windows-test62
+  group: reborn-w565-windows-test64
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/publish/w564-windows-test62'
+    if: github.repository == 'Chartedkey/GWENT-Reborn' && github.ref == 'refs/heads/publish/w565-windows-test64'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: v0.3.3-test.62
-      PRIOR: v0.3.3-test.61
-      BUILD: 'c61652c2da8434aeb896ac480e03598493e78d65'
-      RUN: '53225630613'
-      ARTIFACT: '18435624784'
-      DIGEST: 'a366d4439398cfd6a3bdbb45db02aaee93db3b10feec567ff2f4602fedcf27e8'
+      RELEASE_TAG: v0.3.3-test.64
+      PRIOR: v0.3.3-test.63
+      BUILD: '01946c091ff811c9a20b537b3dd4c2035d0a5952'
+      RUN: '53312788981'
+      ARTIFACT: '18471908018'
+      DIGEST: '5d893bb830d461c1da9b857607c3c96c077b0484005e6ee2815572215779ba0c'
     steps:
       - name: Verify build provenance and workflow-only tag commit
         shell: bash
@@ -32,7 +32,7 @@ jobs:
           gh api "repos/$GH_REPO/commits/$GITHUB_SHA" | jq -e --arg build "$BUILD" '
             [.parents[].sha] == [$build] and [.files[].filename] == [".github/workflows/reborn-windows-storage-b2.yml"]'
           gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg build "$BUILD" '
-            .head_sha == $build and .head_branch == "dev/w564-windows" and
+            .head_sha == $build and .head_branch == "dev/w565-windows" and
             .path == ".github/workflows/w46-pilot.yml" and .conclusion == "success"'
           gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" | jq -e --arg build "$BUILD" --argjson run "$RUN" --arg hash "$DIGEST" '
             .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $build and
@@ -54,7 +54,7 @@ jobs:
           unzip -q candidate.zip -d assets
           gh api "repos/$GH_REPO/releases/tags/$PRIOR" --jq '.assets[]|select(.name=="REBORN-STORAGE-UPDATE.json")|.id' > prior-id
           gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$(cat prior-id)" > prior.json
-          echo 'c87b321efe821610e8029048bcdd8e2546e737b43aaf99ace7e275409b34aa64  prior.json' | sha256sum -c -
+          echo '2bb328fd88bde4176b52f10e654194192a30b8c7e6449ad505b4792ecdced7a4  prior.json' | sha256sum -c -
           cd assets
           sha256sum -c UPDATE-SHA256SUMS
           python3 - <<'PY_VERIFY'
@@ -71,19 +71,27 @@ jobs:
               assert z.read('SHA256SUMS').decode('ascii') == m['sums']
               assert z.read('REBORN-VERSION').decode().strip() == m['version']
               assert hashlib.sha256(z.read('tools/lan/linked.py').replace(b'\r\n',b'\n')).hexdigest() == '62a46e13bd6a9f0e6fdca6516ebb4ab0bb358b7cf445842e383e8586833e1262'
-              assert hashlib.sha256(z.read('tools/w44_profiles.py').replace(b'\r\n',b'\n')).hexdigest() == '99d2f15600277f9fb23573fec16edec3342e5debdb6e07c62074d61d2a33b5ab'
+              assert hashlib.sha256(z.read('tools/w44_profiles.py').replace(b'\r\n',b'\n')).hexdigest() == '9ff93770609dacb7defc44fef668c4391d7e944efec3c33c2a81f8debb19e564'
               assert 'Проверить оформление бочки'.encode('utf-16-le') in z.read('GWENT-Reborn.dll')
-              assert hashlib.sha256(z.read('tools/RebornKegGold.dll')).hexdigest()=='feacd37c53a320577990cb89b6133a7e48681300f5a6afd74ec1ed29bc03468e'
+              assert hashlib.sha256(z.read('tools/RebornKegGold.dll')).hexdigest()=='a296d9f5cc3c6d97a470a359c330208bf144912d07b01a649916df6a4000383a'
               assert hashlib.sha256(z.read('tools/w45/game_bridge.py').replace(b'\r\n',b'\n')).hexdigest()=='4d88671e8c52507b4839c48e566612d817f5011390a4682f0c3112235a095bab'
-              assert hashlib.sha256(z.read('tools/diagnostic_export.py').replace(b'\r\n',b'\n')).hexdigest()=='442c981395c4da4d3697d3351e225c794bee23131bdc8702558bdbd68bfe8b13'
+              assert hashlib.sha256(z.read('tools/diagnostic_export.py').replace(b'\r\n',b'\n')).hexdigest()=='f039f1335d98d561c46e09ad220bfa00c6d7a63688263f57e44860831769d75c'
+
+              assert 'Дождитесь надписи'.encode('utf-16-le') in z.read('GWENT-Reborn.dll')
+              assert b'w565_preview' in z.read('tools/w45/catchup.py')
+              assert 'target_busy'.encode('utf-16-le') in z.read('Core.dll')
               assert 'REBORN_KEG_VISUAL'.encode('utf-16-le') in z.read('Core.dll')
+              assert 'REBORN_OFFLINE_PANEL'.encode('utf-16-le') in z.read('Core.dll')
+              assert hashlib.sha256(z.read('tools/RebornOffline.dll')).hexdigest()=='f987911542ffc7bbe256285185a58279988121cc4063d8099c340d11b876d0fa'
+              assert hashlib.sha256(z.read('tools/w45/catchup.py').replace(b'\r\n',b'\n')).hexdigest()=='03d196bc57c09b4ff7ce4e2f6d265f41c8f18f1b02a59bd3187837022062de2e'
               assert b'expand_export' in z.read('tools/diagnostic_export.py')
-              for module, expected in [('appearance','a8673e9325fb2fd8e20fada3b6733dcfe452aa9229a6674af0cbeb1d6e7cdc90'), ('multi_client','b53cc9578471702081135f4a71858670449180a5afb599ed2648cc9b4f8f8883'), ('first_local','138bea2d1658ba5180994f8d1696c289809dc8e7017432021bbb8a534d7b8461'), ('solo','817cef95e1fabdedeb46d8a58326aefacdc8d395e834b2396ee44ebbfd4e5d17'), ('w46_runtime','014ea52e952a2e03575257296f2b8ddbb17f3361b0924380cc7fda08c9586f4c')]:
+              for module, expected in [('appearance','a8673e9325fb2fd8e20fada3b6733dcfe452aa9229a6674af0cbeb1d6e7cdc90'), ('multi_client','b53cc9578471702081135f4a71858670449180a5afb599ed2648cc9b4f8f8883'), ('first_local','b336a797b9d97e8909303098c8798f8184b552246221323c7e84d9e5673d1953'), ('solo','817cef95e1fabdedeb46d8a58326aefacdc8d395e834b2396ee44ebbfd4e5d17'), ('w46_runtime','014ea52e952a2e03575257296f2b8ddbb17f3361b0924380cc7fda08c9586f4c')]:
                   assert hashlib.sha256(z.read('tools/w45/'+module+'.py').replace(b'\r\n',b'\n')).hexdigest()==expected
               assert all(k in z.read('tools/diagnostic_export.py') for k in (b'TargetLocations',b'worker_cap',b'unknown_requests',b'--recommend'))
               assert hashlib.sha256(z.read('tools/RebornVoice.C2.dll')).hexdigest() == '4eed2c353f1b2435755dbb5d32edae2eb0631be122082129093ce89b52c22968'
-              assert hashlib.sha256(z.read('tools/RebornOpponents.dll')).hexdigest() == 'ace030aa98196459f31ef1690a04fcf41673433b309a5840e7e56c0fa2aeb15f'
+              assert hashlib.sha256(z.read('tools/RebornOpponents.dll')).hexdigest() == 'f8f87be8f7696cf2bd0e672f949a6c9e46fb181babca49ec2c19e374882894e2'
               with zipfile.ZipFile('component-launcher.zip') as part:
+                  assert part.read('tools/RebornKegGold.dll') == z.read('tools/RebornKegGold.dll')
                   assert part.read('tools/RebornOpponents.dll') == z.read('tools/RebornOpponents.dll')
               with zipfile.ZipFile('component-ai-engine.zip') as part:
                   for sub in ('', 'host/', 'host-core/'):
@@ -103,7 +111,7 @@ jobs:
                       old = {r['path']:r['sha256'] for r in previous['components'][group]}
                       current = {r['path']:r['sha256'] for r in rows}
                       assert not old.keys() - current.keys()
-                      assert current.keys() - old.keys() == {'tools/RebornKegGold.dll'}
+                      assert current.keys() - old.keys() == set()
                   with zipfile.ZipFile(group) as component:
                       assert sorted(component.namelist()) == sorted(r['path'] for r in rows)
                       for row in rows:
@@ -121,22 +129,20 @@ jobs:
         run: |
           set -euo pipefail
           cat > notes.md <<EOF
-          W5.6.4 · Экспериментальное оформление золотой бочки в Windows
+          W5.6.5 · Проверка золотой бочки в Windows
 
-          Закройте игру и проверьте обновления в тестовом канале. Нажмите на имя игрока, выберите «Проверить оформление бочки…» и подтвердите переход в автономный режим. Нажмите «Играть». Оформление включается на один запуск.
+          В автономном режиме нажмите на имя игрока, выберите «Проверить оформление бочки…» и нажмите «Играть». Лаунчер создаст отдельный профиль для этой проверки. При повторном запуске он сохранит результаты. Прежние профили и награды остаются без изменений.
 
-          Для проверки выделен отдельный профиль KegTestGold с одной премиальной и тремя обычными бочками. В магазине проверьте надпись и вид первой бочки, а после выбора пятой карты откройте обычную. При повторном входе результат сохраняется. Синхронизация этого тестового профиля отключена. Старый KegTest сохраняется.
+          Перед открытием дождитесь надписи «ЗОЛОТАЯ БОЧКА». Проверьте цвет бочки у тролля и возврат к обычному виду после выбора пятой карты. Миниатюра в окне подтверждения остаётся стандартной. Если надписи нет, отмените открытие и нажмите «Собрать журналы» в лаунчере.
 
-          Если эффект недоступен, бочку можно открыть обычным способом. Для диагностики нажмите «Собрать журналы» после выхода. Для возврата выберите основной профиль и при необходимости снова подключитесь к Reborn Server.
-
-          Версии Reborn Server, macOS и пакета озвучки остаются прежними.
+          Сохранена автономная прогрессия W5.7. Обновлять Reborn Server и macOS для этой проверки не требуется.
 
           [Сборка и CI](https://github.com/$GH_REPO/actions/runs/$RUN) · $BUILD
           [Публикация](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID) · $GITHUB_SHA
           Файлы перенесены без пересборки. Коммит тега меняет только сценарий публикации.
           EOF
           gh release create "$RELEASE_TAG" assets/* --target "$GITHUB_SHA" --draft --prerelease \
-            --title "GWENT Reborn Windows 0.3.3-test.62" --notes-file notes.md
+            --title "GWENT Reborn Windows 0.3.3-test.64" --notes-file notes.md
           id=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -er --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag and .draft) | .id')
           verify() {
             gh api "repos/$GH_REPO/releases/$id" | jq -e --arg commit "$GITHUB_SHA" --slurpfile sums hashes.json --arg tag "$RELEASE_TAG" --argjson draft "$1" '
